@@ -5,7 +5,7 @@
 <style>body{font-family:system-ui,-apple-system,sans-serif;max-width:920px;margin:2rem auto;padding:0 1.2rem;line-height:1.65;color:#24292f}h1{border-bottom:1px solid #d0d7de;padding-bottom:.3rem}h2{margin-top:2rem;border-bottom:1px solid #eaecef;padding-bottom:.2rem}table{border-collapse:collapse;width:100%;margin:1rem 0;font-size:.9rem}th,td{border:1px solid #d0d7de;padding:.4rem .6rem;text-align:left}th{background:#f6f8fa}code{background:#eff1f3;padding:.1rem .35rem;border-radius:4px;font-size:.88em}.mermaid{margin:1.2rem 0;text-align:center}blockquote{color:#57606a;border-left:.25rem solid #d0d7de;padding:.2rem 1rem;margin:1rem 0}a{color:#0969da;text-decoration:none}a:hover{text-decoration:underline}small{color:#656d76}.rd{white-space:nowrap;cursor:help}#ready-note{background:#dafbe1;border:1px solid #4ac26b55;padding:.5rem .8rem;border-radius:6px;font-size:.9rem}</style></head><body>
 <p><a href="../../index.html">← 全部契约</a></p>
 <p id="ready-note" hidden></p>
-<script type="application/json" id="contract-fp">{"consumer":"checkout","ops":{"checkout/createCheckoutPayment":"3533694a02e790bd","checkout/createGiftcardAlipayPass":"8580ca289ea24c36","checkout/deleteCheckoutSavedCard":"05c9bebef48154eb","checkout/getCheckoutLaunch":"454f00719116c312","checkout/getCheckoutOrder":"bab3656fad25e278","checkout/getGiftcardOrder":"31f3441347a704cb","checkout/listCheckoutPaymentMethods":"a4ddff3410df8dc2","checkout/listGiftcardOrders":"cccb8de161efcf5d","checkout/openOrderCheckout":"e9a62892c5e9f864","checkout/openQrcodeCheckout":"1fae053461ea9566","checkout/requestGiftcardEmailOtp":"c2e620ec2b5a91fa","checkout/verifyGiftcardEmailOtp":"671a5d19322464be"}}</script>
+<script type="application/json" id="contract-fp">{"consumer":"checkout","ops":{"checkout/createCheckoutPayment":"3533694a02e790bd","checkout/createGiftcardAlipayPass":"8580ca289ea24c36","checkout/deleteCheckoutSavedCard":"05c9bebef48154eb","checkout/getCheckoutLaunch":"454f00719116c312","checkout/getCheckoutOrder":"bab3656fad25e278","checkout/getGiftcardOrder":"31f3441347a704cb","checkout/listCheckoutPaymentMethods":"a4ddff3410df8dc2","checkout/listGiftcardOrders":"cccb8de161efcf5d","checkout/openOrderCheckout":"61516790e1c8c567","checkout/openQrcodeCheckout":"486e8cf6e1d767c0","checkout/requestGiftcardEmailOtp":"c2e620ec2b5a91fa","checkout/verifyGiftcardEmailOtp":"671a5d19322464be"}}</script>
 <div id="content"></div>
 <script type="text/plain" id="src">
 # 收银台共用环节 —— 调用时序
@@ -157,7 +157,7 @@ sequenceDiagram
 - **`state`**：`PAYABLE` / `PAID` / `EXPIRED` / `INACTIVE`。不是 `PAYABLE` 时不签发新会话，但照常给商户名与 logo；带着有效令牌来的照常认回（比如账单在本会话付成功后刷新，仍能回到成功页）；付款后带着 `resumeCode` 回来的同样认回（见「流程：整页跳转与回跳」）。码已删除时，可认回且已有订单的会话照常认回（`state = INACTIVE`、`paymentStarted` 为 true）。礼卡例外：`INACTIVE` / `EXPIRED` 照样签发会话；还没有订单的这类会话只能用「我的订单」、存入支付宝卡包与邮箱验证（方式列表为空、不能发起支付），见 [05-giftcard.flows.md](05-giftcard.html#页面：我的订单)。已有订单的礼卡会话不受这条限制：照常进支付结果页查订单，要发起新的支付时被 `108300` / `108303` 拒。礼卡链接已删除的，认回的会话不能用「我的订单」（`404`），邮箱验证仍可用、只能验这笔订单的买家邮箱，存入支付宝卡包只能用于本会话的这笔订单。
 - **`paymentStarted`**：这个会话是否已经发起过支付。为 true 时页面直接进支付结果页。只看结果的订单（`productCode` 为 `APP_SDK` / `MINI`，商户在自己的 App / 小程序里付款的订单）只是不进付款页：别的订单会进付款页的情形（`state` 为 `PAYABLE`、`paymentStarted` 不为 true）改为直接进支付结果页、不调方式列表；其余照本节通用分流。
 - **`productCode`**：这个入口是哪种产品（店铺码、账单、商品、票务、礼卡、动态码等），页面按它渲染对应的付款页、选状态页文案。页面地址里的类型段只是前端路由用，与 `productCode` 不一致时以 `productCode` 为准。
-- **静默授权失败要自动重试**：接口发现需要标识但没拿到（没带授权码、授权码失效或已用过；会话令牌丢失或过期后重新进入、要签发新会话时同样要重新取得；商户在微信里要取多个公众号下的标识、还没取全时也是这样，`reauthorizeUrl` 指向下一个）时不签发会话、只返回 `reauthorizeUrl`，前端自动整页跳过去，回来后再调入口接口。带着 `reauthorizeUrl` 就先重新授权、不看 `state`：礼卡 `INACTIVE` / `EXPIRED` 在微信或支付宝里也是拿到标识后才签发会话。自动重试默认 2 次（可配置），次数记在本标签页 sessionStorage，拿到会话后清零；用尽仍失败进授权失败页，页上的「重试」重新计数再走一遍。
+- **静默授权失败要自动重试**：接口发现需要标识但没拿到（没带授权码、授权码失效或已用过；会话令牌丢失或过期后重新进入、要签发新会话时同样要重新取得）时不签发会话、只返回 `reauthorizeUrl`（`reauthorizeAdvances` 为 false），前端自动整页跳过去，回来后再调入口接口。商户在微信里要取多个公众号下的标识、还没取全时也这样返回，`reauthorizeUrl` 指向下一个，`reauthorizeAdvances` 为 true：上一个号的标识已经取得，这不是授权失败。带着 `reauthorizeUrl` 就先重新授权、不看 `state`：礼卡 `INACTIVE` / `EXPIRED` 在微信或支付宝里也是拿到标识后才签发会话。自动重试默认 2 次（可配置），次数按入口记在本标签页 sessionStorage：`reauthorizeAdvances` 不为 true 的每跳一次计一次；只有首次取标识那一跳不计：这次没带授权码（直接打开页面地址、令牌丢失后重新进入），本标签页这个入口又还没自动跳过授权，跳过一次回来仍没带授权码的照计。为 true 的那一跳不计、也不清零，取几个号途中的失败合起来算。不论哪种不计的跳，本入口还没有记录的，跳之前先记下（次数为 0），此后就算已自动跳过授权。拿到会话后删掉这个入口的记录（不是置 0），下次从头算；用尽仍失败进授权失败页，页上的「重试」同样删掉记录再走一遍。
 - **切换页面语言**：入口接口按 `Accept-Language` 给商户配的多语内容（说明与条款 `policies`），实际用的语言见响应头 `Content-Language`；商品名等商户录入的单语文本不随语言变；采集项标题系统项随语言、商户自撰项不随。付款人切换语言后，页面带新的 `Accept-Language` 重调本入口的入口接口，请求头照常带会话令牌，认回同一会话、不重新授权；之后发起支付也带新的 `Accept-Language`。
 
 ```mermaid
@@ -175,24 +175,28 @@ sequenceDiagram
         S->>C: #35;2 [openOrderCheckout]<br/>POST /sessions/order/{linkToken}
     end
     Note over C: 有授权码就换取并登记付款人标识<br/>认回或铸新会话
-    C-->>S: 200 / 201 { state, productCode, presentation,<br/>acceptanceEnv, grant?, reauthorizeUrl?, paymentStarted? }
+    C-->>S: 200 / 201 { state, productCode, presentation,<br/>acceptanceEnv, grant?, reauthorizeUrl?,<br/>reauthorizeAdvances?, paymentStarted? }
     S->>S: 用过授权码就去掉地址上的 code 与 state
     alt 拿到会话且 paymentStarted 为 true
         S->>P: 进支付结果页继续查结果
     else productCode 为 APP_SDK 或 MINI 且 state 为 PAYABLE
         S->>S: 令牌（grant）写入 sessionStorage
         S->>P: 进支付结果页查结果<br/>不进付款页、不调方式列表
+    else 有 reauthorizeUrl，reauthorizeAdvances 为 true 或是首次取标识
+        S->>S: 不计入重试次数<br/>本入口还没有记录的先记下（次数为 0）
+        S->>W: 整页跳 reauthorizeUrl
+        W-->>S: 302 回页面地址，带 code 与 state<br/>再调入口接口
     else 有 reauthorizeUrl，自动重试未用尽
         S->>S: 本标签页重试次数加一
         S->>W: 整页跳 reauthorizeUrl
         W-->>S: 302 回页面地址，带 code 与 state<br/>再调入口接口
     else 有 reauthorizeUrl，自动重试已用尽
-        S->>P: 授权失败页（「重试」重新计数）
+        S->>P: 授权失败页（「重试」删掉记录再走一遍）
     else state 不是 PAYABLE
-        S->>P: 链接状态页（显示商户名与 logo）<br/>礼卡另把令牌写入 sessionStorage、重试次数清零，给「我的订单」入口
+        S->>P: 链接状态页（显示商户名与 logo）<br/>礼卡另把令牌写入 sessionStorage、删掉重试记录，给「我的订单」入口
     else 其余
         S->>S: 令牌（grant）写入 sessionStorage
-        S->>S: 重试次数清零
+        S->>S: 删掉重试记录
         S->>P: 按 productCode 渲染对应产品的付款页
     end
 ```
@@ -203,7 +207,8 @@ sequenceDiagram
 | 码已删除，带着有效令牌或 `resumeCode`、该会话已有订单 | `200`，`state = INACTIVE`、`paymentStarted` 为 true | 进支付结果页 |
 | 限流 | `429` | 退避后重试 |
 | 带的令牌已过期或不属于本入口 | 按没带处理：签发新会话 `201`；`state` 不是 `PAYABLE` 或要重新授权时不签发 `200` | 拿到新令牌就覆盖 sessionStorage 里的旧令牌；没签发时按上面各支处理 |
-| 自动重新授权用尽仍拿不到标识 | 仍返回 `reauthorizeUrl` | 授权失败页；「重试」重新计数再走一遍 |
+| 微信里还要取下一个公众号下的标识 | `200`，`reauthorizeUrl` 指向下一个、`reauthorizeAdvances` 为 true，不带 `grant` | 整页跳过去，不计入自动重试、也不清零 |
+| 自动重新授权用尽仍拿不到标识 | 仍返回 `reauthorizeUrl`，`reauthorizeAdvances` 为 false | 授权失败页；「重试」删掉记录再走一遍 |
 | 付款人切换页面语言 | `200`，认回同一会话；`Content-Language` 是实际给的语言（挑不中时为英文） | 按新返回的内容重新渲染，令牌不变 |
 
 ## 页面：链接状态页
