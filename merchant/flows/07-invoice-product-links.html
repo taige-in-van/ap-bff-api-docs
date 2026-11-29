@@ -385,7 +385,7 @@ sequenceDiagram
 | 退款失败 | 见 [flows 04-payments-refunds「页面：Payments · Refund payment 弹窗」](04-payments-refunds.html#页面：Payments%20·%20Refund%20payment%20弹窗) | 同 Payments 页 |
 
 - 销售单详情弹窗也可以带 `linkId` + `salesOrderId` 直接打开（如从 Payments 的 Payment detail 跳过来）：这时只调 #18、不调 #14，链接已删除也能打开；链接类型与礼卡的履约模式取 #18 返回的 `linkType`、`giftcard.fulfillmentMode`；动作后只重调 #18。#18 返回 `404` 时提示销售单不存在，给回 Payments 的入口。
-- 一张销售单 = 付款人的一次选购。没发起支付就过期的是 `CLOSED`，没有 Refund 入口。
+- 一张销售单 = 付款人的一次选购，在付款人发起支付时和支付订单一起建立；只选不付不会留下销售单。支付订单还在等付款时是 `CREATED`（Unpaid）；支付订单过期、关闭、失败或被拒后，销售单转 `CLOSED`（Closed），占用的库存或名额放回，没有 Refund 入口。极少数 `CLOSED` 单会因对账确认了迟到的付款转为 `PAID`。
 - 详情弹窗的 Refund 走订单与退款契约的 `createRefund`，用行上的 `orderId`；退款弹窗与 Payments 页同一套。支付侧的通道交易号（`channelTxnNo`）、收据点 `orderId` 跳 Payments 详情看。
 - 详情里的几个号：销售单号 `salesOrderId`、支付订单号 `orderId`（Payment ID）、付款人标识 `customerId`（Customer ID）。Project ID 与礼卡的 Campaign ID 取的都是这条链接的 `linkId`。
 - 核销状态是销售单的一列。礼卡实体卡模式没有平台核销，这种链接不显示核销列，也不显示核销状态下拉。

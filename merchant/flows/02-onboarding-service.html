@@ -161,7 +161,7 @@ sequenceDiagram
 - Documents：选文件后先按 `MerchantFilePurpose` 用途表里 `onboarding_document` 的格式与大小上限拦一道（前端常量），再上传；最终以服务端 `204015` 为准，不合规提示换一个文件。保存 documents 步时引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`，正确页面下不会出现，出现就提示重新上传。只选了线上方式时，门店内照、外照不显示必填标记（必传规则见 `updateOnboardingStep`）。
 - 哪些字段只读看 `readonlyFields`（`<step>.<field>`），不要自己按入驻模式推。
 - Contact：姓名、职务、电话是 Owner 的账号资料，在这里可改、保存即写回账号资料；登录邮箱与 Merchant ID（`merchantCode`）只读，Referred By 有值即只读。Referred By 为 Moneris（不分大小写）时 Moneris MID 与客户经理名必填。
-- Business：先定币种与国家；改国家后省 / 州、邮编、时区重选，新国家用不上的旧值（没有省 / 州或邮编制度的国家）传 `null` 清掉（邮编格式按国家取前端参考数据预校；时区候选按省 / 州从 `listCountryOptions` 下发的候选里选）；已填的结算银行账户若制式对不上新国家（含新国家平台不出款）会被清掉，Settlement 步要重填。商户语言 `language`（English / Français / 中文）必填，和时区一起填，决定发给商户的通知（邮件、微信、站内信）与月对账单的语言；语言还没填时前端按浏览器语言预选（法语 → Français，中文 → 中文，其余 → English），商户可改，服务端不代填。线上服务类型与网址常显、选填。行业 / MCC 下拉在前端本地搜索（码前缀 + 当前语言名称子串），两级联动（选大类列出 MCC，搜到 MCC 反推大类），MCC 按「名称 (码)」显示。
+- Business：先定币种与国家；改国家后省 / 州、邮编、时区重选，新国家用不上的旧值（没有省 / 州或邮编制度的国家）传 `null` 清掉（邮编格式按国家取前端参考数据预校；时区候选按省 / 州从 `listCountryOptions` 下发的候选里选）；已填的结算银行账户若制式对不上新国家（含新国家平台不出款）会被清掉，Settlement 步要重填。商户语言 `language`（English / Français / 中文）必填，和时区一起填，决定发给商户的邮件、站内信与月对账单的语言（商户微信消息固定中文，不随商户语言）；语言还没填时前端按浏览器语言预选（法语 → Français，中文 → 中文，其余 → English），商户可改，服务端不代填。线上服务类型与网址常显、选填。行业 / MCC 下拉在前端本地搜索（码前缀 + 当前语言名称子串），两级联动（选大类列出 MCC，搜到 MCC 反推大类），MCC 按「名称 (码)」显示。
 - Services：候选用 Business 所选币种调 #5，改了币种重新取；按 `acceptanceMode` 分线下 / 线上两组展示；每项显示 `standardRate`（前端格式化成「1.5% + $0.10 per transaction」），`recommended` 为真的标 Recommended。勾了任一线上方式时，点 Next 先校验 Business 的线上服务类型与网址，缺了提示回 Business 补（服务端同样校验，见 `updateOnboardingStep`）。
 - Settlement：银行账号、Refund PIN 已填看 `accountNumberSet` / `refundPinSet`；两次 PIN 一致前端先校验。银行账户表单按 Business 步 `country` 在 `bankAccountTypes` 里对应的 `type` 渲染，只有一种。结算周期初始选中读申请返回的 `settlementCycle`（Branch 尚未保存时后端按主商户当前档位返回），没有不预选。Legal Business Name 只读回显 Business 的值。
 - 保存拿到 `409`·`208003`（申请已不在可编辑状态）时重调 #1，按新状态进对应页面。
@@ -363,7 +363,7 @@ sequenceDiagram
 - 卡片按 `modes[].status` 显示：`NOT_CONNECTED` 点开是开通弹窗，`UNDER_REVIEW` 不可点，`ACTIVATING` 不可点、显示开通中，`ACTIVE` 点开是管理弹窗。方式全关了的 `ACTIVE` 模式，卡片显示 Inactive、0 个方式，照常点进去再打开。
 - 弹窗的方式列表是 #5 里该模式的全部候选：读面 `ACTIVE` 的是开关、显示实际费率 `rate`（没有 `rate` 的不显示费率）；`UNDER_REVIEW` 的显示审核中、不可操作；`ACTIVATING` 的显示开通中、不可操作；其余显示标准费率，勾上即申请。该模式已有开通申请在审时，未开通的行置灰。
 - 本页显示费率的地方（实际费率、标准费率、电商集成的费率）都是比例与固定单笔费一起显示，固定费为 0 时只显示比例。
-- 线上模式：`typeOfOnlineService` 为 `WEBSITE` 时显示网址；管理弹窗的服务类型对所有类型都可改，选 `WEBSITE` 时出网址框、必填；`websiteUrlUnderReview` 为真时显示「审核中」标记，照常可用。
+- 线上模式：`typeOfOnlineService` 为 `WEBSITE` 时显示网址；管理弹窗的服务类型对所有类型都可改，选 `WEBSITE` 时出网址框、必填；开通弹窗里服务类型默认选中 `WEBSITE`；`websiteUrlUnderReview` 为真时显示「审核中」标记，照常可用。
 - Moneris / Clover：3DS 初始值取读面这家的 `threedsEnabled`，没有则关。管理在用的那家只改 3DS 时凭据框可以留空；停用后重连要重新输入凭据。
 - Shopify / Allvalue：弹窗的方式候选取读面该集成的 `paymentMethods`，逐个显示它的 `rate`（没有 `rate` 的不显示费率）；卡不在候选里，不受这个弹窗影响。候选为空时 Connect 置灰，提示先开通线上方式；要断开的提示联系客服。
 
@@ -373,7 +373,7 @@ sequenceDiagram
 |---|---|---|---|
 | 管理方式弹窗 | 整个目录都能拨 | 已开通的拨开关；未开通的勾上即申请，待审核 | 没进件的方式不能直接收款 |
 | 开通模式弹窗 | 只交材料 | 同时选方式；线下交门店内照、外照两张 | 与入驻 Services 步、Documents 步的线下材料一致，运营按所选进件 |
-| 线上模式开通弹窗 | 只填网址 | 先选线上服务类型，`WEBSITE` 才填网址 | 与入驻向导 Business 步同一组字段 |
+| 线上模式开通弹窗 | 只填网址 | 先选线上服务类型（默认选中 Website，入驻向导里不预选），`WEBSITE` 才填网址 | 与入驻向导 Business 步同一组字段 |
 | 改网址（线上模式、电商集成） | 卡片回到审核中、开关禁用 | 新网址即时生效，只显示「审核中」标记，照常可用 | 复审是平台的动作，不中断收款 |
 | 审核被拒 | 无此分支 | 回到未开通，可重新申请 | demo 只模拟了通过 |
 | 电商弹窗的费率 | 前端按基础费率加固定上浮算 | 取接口返回的该集成费率 | 费率由平台计费配置决定 |
