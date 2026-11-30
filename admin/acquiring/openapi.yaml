@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.12.3
+  version: 2.12.4
   contact:
     name: 管理后台 BFF
   description: |
@@ -839,7 +839,7 @@ paths:
         只提交要改的字段。
 
         - `billingModel`：此后成交的手续费按新模式；改前未结算的仍按其发生时的模式。
-        - `refundFeeReturnable`：关闭后，此后的退款不退还原支付手续费。
+        - `refundFeeReturnable`：关闭后，此后的退款不退还商户承担的原支付手续费（未加收客户服务费订单的整笔手续费、加收订单的固定单笔费）；加收订单中付款人承担的比例手续费不受它约束，仍随退款按比例退回。
         - `customerServiceFeeEnabled`：代商户开关客户服务费；适用范围用 `updateMerchantCsfCoverage`。
         - `appSubscriptionEnabled`：由关转开时，为该商户名下未解绑的 POS 设备补建收费计划。
         - `escrowReleaseClearingDays`：电商托管结算锁释放期（清算日数），改值对已加锁的托管明细同样生效；`null` = 用平台默认。
@@ -2375,7 +2375,7 @@ components:
           $ref: '#/components/schemas/BillingModel'
         refundFeeReturnable:
           type: boolean
-          description: 退款时是否退还原支付手续费。
+          description: 退款时是否退还商户承担的原支付手续费；加收客户服务费订单中付款人承担的比例手续费不受它约束，恒随退款按比例退回。
         customerServiceFeeEnabled:
           type: boolean
           description: 客户服务费总开关。

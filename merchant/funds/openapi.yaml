@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.1.5
+  version: 2.1.6
   contact:
     name: 商户后台 BFF
   description: |
@@ -266,7 +266,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 结算单列表
       description: |
-        当前商户的结算单，分页。一张结算单是某个清算日对本商户的一次出款。日期按结算日筛，两个都不传就不按日期筛。
+        当前商户的结算单，分页。一张结算单是某个清算日对本商户的一次出款；净额正好为 0 时是一张不出款的 0 元结算单，状态已结算、出款额为 0。日期按结算日筛，两个都不传就不按日期筛。
       parameters:
         - $ref: '#/components/parameters/SettlementFrom'
         - $ref: '#/components/parameters/SettlementTo'
@@ -810,7 +810,7 @@ components:
         status:
           $ref: '#/components/schemas/SettlementStatus'
         payoutAccount:
-          description: 这张结算单出款打到的结算账户，取最近一次有效出款尝试用的那个（出款文件被作废的那次不算），不随商户之后更换结算账户而变。还没有有效出款尝试（`PENDING` 且没有失败过，作废不算失败）时不返回本键。
+          description: 这张结算单出款打到的结算账户，取最近一次有效出款尝试用的那个（出款文件被作废的那次不算），不随商户之后更换结算账户而变。还没有有效出款尝试（`PENDING` 且没有失败过，作废不算失败）或是 0 元结算单（净额正好为 0、不出款）时不返回本键。
           allOf:
             - $ref: '#/components/schemas/PayoutAccount'
     PayoutAccount:

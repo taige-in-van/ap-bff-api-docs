@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.4.7
+  version: 2.4.8
   contact:
     name: 管理后台 BFF
   description: |
@@ -1020,7 +1020,7 @@ paths:
       description: |
         单张结算单：列表行的字段，加全部出款尝试（按序号从先到后）。逐笔明细另取 `listSettlementBatchLines`。结算单不存在或所属商户在本人数据范围外 → `404`。
 
-        出款失败后重新出款的结算单有多次出款尝试，失败的那次带失败类别与原因；所在文件被作废的那次照列、失败类别为 `VOIDED`；还没装进出款文件时 `payoutAttempts` 为空数组。
+        出款失败后重新出款的结算单有多次出款尝试，失败的那次带失败类别与原因；所在文件被作废的那次照列、失败类别为 `VOIDED`；还没装进出款文件或是 0 元结算单（不出款）时 `payoutAttempts` 为空数组。
       responses:
         '200':
           description: OK
@@ -2107,9 +2107,9 @@ paths:
       x-required-privilege: clr:report:view
       summary: 某清算日应发清算报告的商户
       description: |
-        某清算日（必填）本人数据范围内应发清算报告的商户，每个商户一行，分页，按商户码排序。应发 = 当天有结算单、且不属 T&T 商户组。
+        某清算日（必填）本人数据范围内应发清算报告的商户，每个商户一行，分页，按商户码排序。应发 = 当天有出款额大于 0 的结算单、且不属 T&T 商户组；只有 0 元结算单（净额正好为 0、不出款）的商户不发。
 
-        每个清算日到发送时刻，系统给这些商户各发一封清算报告（一商户一封，含当天全部结算单与合计），收件人与语言按商户的通知接收方。
+        每个清算日到发送时刻，系统给这些商户各发一封清算报告（一商户一封，含当天出款额大于 0 的全部结算单与合计），收件人与语言按商户的通知接收方。
 
         本接口不带投递结果。要看某商户的清算报告送没送达，跳到运维与审计的通知投递记录（`listNotificationDeliveries`），按该商户 `merchantId` 与 `scene = settlement_report.issued` 筛选；需要再发一封用 `redeliverSettlementReport`。
       parameters:
@@ -2167,12 +2167,12 @@ paths:
       x-required-privilege: clr:report:create
       summary: 补发清算报告
       description: |
-        对某商户某清算日再发一封清算报告（含该商户当天全部结算单），可重复；每次补发是一次新的投递，投递结果到运维与审计的通知投递记录查看（`listNotificationDeliveries`，按商户与 `scene = settlement_report.issued`）。
+        对某商户某清算日再发一封清算报告（含该商户当天出款额大于 0 的全部结算单），可重复；每次补发是一次新的投递，投递结果到运维与审计的通知投递记录查看（`listNotificationDeliveries`，按商户与 `scene = settlement_report.issued`）。
 
         **什么时候拒绝**：
 
         - `308616` 该商户属 T&T 商户组，不发清算报告。
-        - 该商户该清算日没有结算单、商户不存在，或商户在本人数据范围外 → `404`。
+        - 该商户该清算日没有出款额大于 0 的结算单（只有 0 元结算单也算没有）、商户不存在，或商户在本人数据范围外 → `404`。
 
         每次调用都发一封，不挂幂等键；页面在提交后到返回前禁用按钮，避免误点重复发。记入操作审计。
       parameters:
@@ -4435,7 +4435,7 @@ components:
     SettlementBatch:
       type: object
       x-parent: true
-      description: 清算记录的一行（一张结算单 = 商户某清算日的一次出款）；详情在它上面加字段。
+      description: 清算记录的一行（一张结算单 = 商户某清算日的一次出款；净额正好为 0 时是一张不出款的 0 元结算单，出款额为 0）；详情在它上面加字段。
       required:
         - batchId
         - merchant
@@ -4482,7 +4482,7 @@ components:
         status:
           $ref: '#/components/schemas/SettlementBatchStatus'
         finalizedAt:
-          description: 最近一次得出出款结果（已结算、出款失败或已退票）的时刻；还没有结果时不返回本键。
+          description: 最近一次得出出款结果（已结算、出款失败或已退票）的时刻，0 元结算单为建批的时刻；还没有结果时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
         payoutAccount:
@@ -4548,7 +4548,7 @@ components:
           properties:
             payoutAttempts:
               type: array
-              description: 全部出款尝试，按序号从先到后；还没装进出款文件时为空数组。
+              description: 全部出款尝试，按序号从先到后；还没装进出款文件或是 0 元结算单（不出款）时为空数组。
               items:
                 $ref: '#/components/schemas/PayoutAttempt'
     SettlementLine:
@@ -5215,7 +5215,7 @@ components:
         batchCount:
           type: integer
           minimum: 1
-          description: 该商户当天的结算单张数。
+          description: 该商户当天出款额大于 0 的结算单张数，不含 0 元结算单。
         payoutAmount:
           description: 该商户当天的出款额合计，结算币种。
           allOf:
