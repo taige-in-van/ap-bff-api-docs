@@ -28,7 +28,7 @@
 |---|---|---|---|
 | 1 | [`openQrcodeCheckout`](../checkout/index.html#tag/sessions/operation/openQrcodeCheckout) | `POST /sessions/qrcode/{qrcodeId}` | 入口：建立或认回会话，返回账单内容（账单号、金额、说明、截止时刻、备注项） |
 | 2 | [`listCheckoutPaymentMethods`](../checkout/index.html#tag/order/operation/listCheckoutPaymentMethods) | `GET /order/payment-methods` | 可用支付方式，每项带总应付 |
-| 3 | [`createCheckoutPayment`](../checkout/index.html#tag/order/operation/createCheckoutPayment) | `POST /order/payments` | 发起支付：首次发起时带付款人备注，连订单一起建；账单已付清、已过截止时刻或已删除时拒绝 |
+| 3 | [`createCheckoutPayment`](../checkout/index.html#tag/order/operation/createCheckoutPayment) | `POST /order/payments` | 发起支付：本次进入首次发起时带付款人备注，连订单一起建，或写到复用的在途订单上；账单已付清、已过截止时刻或已删除时拒绝 |
 | 4 | [`getCheckoutOrder`](../checkout/index.html#tag/order/operation/getCheckoutOrder) | `GET /order` | 本会话订单的当前状态，账单会话另带账单当前状态（结果页、收据） |
 
 ---
@@ -40,7 +40,7 @@
 - **倒计时**：商户设了 `invoice.expiresAt` 就倒计时到这一刻，没设不显示；归零显示「已过付款截止日」。`invoice.expiresAt` 只用来显示倒计时，不单独显示成截止日期（它是到期日结束的那一刻，格式化成日期会晚一天）。发起支付之后的等待页不再显示这个倒计时，可改用 `CheckoutOrder.expiresAt` 显示这次付款的剩余时间。
 - **总应付**：进页面就取方式列表，每项的 `payable` 是选该方式的总应付，`customerServiceFee` 是其中加收的客户服务费。
 - **备注**：付款人可填可不填，点付款时随发起支付的 `invoice.collectedFields` 提交，键用备注项的 `key`。
-- **一张账单只成交一次**：一张账单同时至多一笔在途订单。第一次发起支付时建这笔订单；它还能付的时候，「重新付款」、换设备重新扫码、别人打开同一个链接，发起的都是这笔订单的又一次付款（每次进入填的备注随这次进入的第一次付款照常提交，结果页与收据只显示本次进入自己填的）；这笔订单失败、过期或关闭后再发起，才建新订单。别人已经付清、账单过了截止时刻或被商户删除后，这里再发起会被拒；截止按时刻当场判。已经发出去的那次支付不受影响。
+- **一张账单只成交一次**：一张账单同时至多一笔在途订单。第一次发起支付时建这笔订单；它还能付的时候，「重新付款」、换设备重新扫码、别人打开同一个链接，发起的都是这笔订单的又一次付款（这次进入填的备注随这次进入的第一次付款照常提交，替换订单上原有的备注，结果页与收据显示的是订单上这一份）；这笔订单失败、过期或关闭后再发起，才建新订单。别人已经付清、账单过了截止时刻或被商户删除后，这里再发起会被拒；截止按时刻当场判。已经发出去的那次支付不受影响。
 - **预授权账单**：商户把账单标为预授权时，付款照常发起，成交的那笔订单按预授权挂起（钱照常扣、待商户释放后才参与结算）；付款页与结果页不因此不同。
 - **两个人同时付**：两人付的是同一笔订单。用不带 `cardForm` 的方式时，两边都在付款途中也不互相拦；用带 `cardForm` 的方式时，一人的卡付款已提交、结果还没回来（不是在等付款人完成），另一人再提交卡付款不会发起，`createCheckoutPayment` 返回 `200` 与订单现状，结果以 `getCheckoutOrder` 为准（见 `createCheckoutPayment` 说明第 3 条）。先成功的那次让订单付成、账单变为已付款，后成功的那次不生效、原路退回，后付的那人在结果页看到退款提示（`autoRefunded` 只对自己会话发起的那次为 true，见「页面：支付结果 · 收据」的判定表）。
 - **账单已付或已删后才付成**：前一笔订单过期后又迟到付成、而账单已被后来那笔付清，或付款途中账单被商户删除，这笔订单仍是付成（`SUCCEEDED`），由系统代商户退回，`autoRefunded` 为 true。
@@ -111,7 +111,7 @@ sequenceDiagram
 
 ## 页面：支付结果 · 收据
 
-用 `getCheckoutOrder` 的数据：`amount`（账单金额）、`customerServiceFee`、`payable`、`payerNote`（填了才返回）、`invoice`（`invoiceNo`、`status`）、`autoRefunded`（本会话这笔付款将原路退回时为 true：本会话那次扣款没生效，或订单付成时账单已由另一笔订单付清或已被删除）。等待付款时可用 `CheckoutOrder.expiresAt` 显示这次付款的剩余时间。成功页给「查看收据」，收据另带账单号 `invoice.invoiceNo`；账单没有凭证段。
+用 `getCheckoutOrder` 的数据：`amount`（账单金额）、`customerServiceFee`、`payable`、`payerNote`（订单上有备注才返回）、`invoice`（`invoiceNo`、`status`）、`autoRefunded`（本会话这笔付款将原路退回时为 true：本会话那次扣款没生效，或订单付成时账单已由另一笔订单付清或已被删除）。等待付款时可用 `CheckoutOrder.expiresAt` 显示这次付款的剩余时间。成功页给「查看收据」，收据另带账单号 `invoice.invoiceNo`；账单没有凭证段。
 
 结果页按这个顺序判：
 

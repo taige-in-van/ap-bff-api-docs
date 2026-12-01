@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.4.9
+  version: 2.5.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -603,6 +603,8 @@ paths:
         `from` / `to` 两端必填，`to` 早于 `from` → `400`；`note` 必填。
 
         重复提交时，上一次已核销的不再是待处理，本次返回 `0`，不挂幂等键。
+
+        单次核销条数有上限：区间内待处理的取整差汇总超过上限 → `308620`，整单不核销、不做部分核销；缩小区间或限定通道后再发。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -627,7 +629,8 @@ paths:
                 writtenOffCount: 23
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 308620
   /refund-confirmations:
     get:
       tags:
@@ -1518,10 +1521,10 @@ paths:
       x-required-privilege: clr:payout:manage
       summary: 登记出款文件受理结果
       description: |
-        对已提交的出款文件登记银行或渠道方的结果，一次登记一个结果：
+        对已提交的出款文件登记银行或渠道方的结果，一次登记一个结果。登记即定下文件结果；各结算单随后在后台逐张推进，其间仍是出款中，刷新可见：
 
-        - `ACCEPTED` 整份受理：`rejectedLines` 列出受理时被剔除的行（原因必填、原因码可填），这些行所属结算单转出款失败、明细不退回待结算池；其余行所属结算单转已结算。
-        - `REJECTED` 整份被拒：`rejectionReason` 必填；全部行记为被拒（钱未出），其所属结算单转出款失败。
+        - `ACCEPTED` 整份受理：`rejectedLines` 列出受理时被剔除的行（原因必填、原因码可填），这些行所属结算单随后转出款失败、明细不退回待结算池；其余行所属结算单随后转已结算，结算时刻是登记受理的时刻。
+        - `REJECTED` 整份被拒：`rejectionReason` 必填；全部行记为被拒（钱未出），其所属结算单随后转出款失败。
 
         **什么时候拒绝**（文件不变）：
 
@@ -1606,7 +1609,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308608` 所在文件未受理、该行受理时已被剔除，或已登记过退票，重读文件。
+        - `308608` 所在文件未受理、该行受理时已被剔除、所属结算单还未转已结算（受理后尚未推进到这一张，稍后再登记），或已登记过退票，重读文件。
         - 字段缺或超长、`failedOn` 格式不对 → `400`。
         - 出款行不存在 → `404`。
 
