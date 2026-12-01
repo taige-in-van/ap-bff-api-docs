@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 收款产品 — 前端契约面
-  version: 2.8.4
+  version: 2.8.6
   contact:
     name: 商户后台 BFF
   description: |
@@ -551,7 +551,7 @@ paths:
       x-required-privilege: products:invoice:manage
       summary: 删除账单（码与付款链接立即失效）
       description: |
-        任何状态都可以删除：付款链接立即失效，账单不再出现在列表、计数与汇总里；已付账单的收款不受影响。删除时正在进行的支付若之后成功，按非生效支付自动退款。
+        任何状态都可以删除：付款链接立即失效，账单不再出现在列表、计数与汇总里；已付账单的收款不受影响。删除时正在进行的支付若之后成功，这笔订单照常成交，由系统代商户全额退回付款人，这笔退款出现在退款记录里；商户账上的钱不够扣时也照常退款，差额记为商户欠平台的款，从之后的收入里先冲回。
 
         不存在或已删除 → `404`。
 
@@ -1071,7 +1071,7 @@ paths:
       x-required-privilege: products:link:manage
       summary: 删除 Product Link（链接与二维码立即失效）
       description: |
-        任何状态都可以删。删后不再出现在列表与计数里，已成交订单不受影响；已删的再删 `404`。
+        任何状态都可以删。删后不再出现在列表与计数里，已成交订单不受影响；删除前付款人已下单、之后才付成的订单照常成交、发出凭证；已删的再删 `404`。
 
         幂等：天然幂等，不挂 `Idempotency-Key`。
       parameters:
@@ -2587,7 +2587,7 @@ components:
           description: 换 Banner 传新的 `fileId`；`null` = 移除。
         enabled:
           type: boolean
-          description: 启停。停用后付款人打开链接看到活动已结束；礼卡切换会让限购计数重新开始。
+          description: 启停。停用后付款人打开链接看到活动已结束；停用前付款人已下单、之后才付成的订单照常成交、发出凭证；礼卡切换会让限购计数重新开始。
         giftcard:
           allOf:
             - $ref: '#/components/schemas/GiftcardContent'
