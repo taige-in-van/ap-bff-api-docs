@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.1.6
+  version: 2.1.7
   contact:
     name: 商户后台 BFF
   description: |
@@ -41,7 +41,7 @@ paths:
       description: |
         当前商户的账户余额、待结算金额、退款准备金与自动补足设置，结算币种。
 
-        `toSettle` 是可结算余额减去已占用的款项（已生成、待出款的结算单，处理中的退款等）和商户欠平台的钱，不含预授权挂起中的款项，可能为负。它是下一次结算大约会打出来的金额；手续费在结算时扣的商户，实际到账还要再减手续费。
+        `toSettle` 是可结算余额减去已占用的款项（已生成、待出款的结算单，处理中的退款等）和商户欠平台的钱，不含预授权挂起中的款项，可能为负。它是下一次结算大约会打出来的金额；手续费从结算款里扣的商户，已算出的手续费已经扣掉。
 
         `accountBalance` 是余额卡片上的账户余额，等于 `toSettle` 加上预授权挂起中的款项；挂起款项并在里面、不单列，可能为负。
       responses:
@@ -902,7 +902,7 @@ components:
         netAmount:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 这一行计入出款额的数，正负同 `type`。手续费在结算时扣的商户，带手续费的行是 `amount` 减 `fee`；手续费按月另收的商户，等于 `amount`。
+          description: 这一行计入出款额的数，正负同 `type`。手续费从结算款里扣的商户，带手续费的行是 `amount` 减 `fee`；手续费按月另收的商户，等于 `amount`。
         occurredAt:
           $ref: '#/components/schemas/Timestamp'
         note:

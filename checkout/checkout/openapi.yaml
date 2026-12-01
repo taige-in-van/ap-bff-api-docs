@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.12.1
+  version: 2.12.2
   contact:
     name: 收银台
   description: |
@@ -631,9 +631,9 @@ paths:
                     paidAt: '2026-09-01T12:16:08Z'
                     returnUrl: https://shop.example.com/orders/42
                 invoicePaidElsewhere:
-                  summary: 账单已由他人付清，本笔原路退回
+                  summary: 本笔付成时账单已由另一笔订单付清，本笔将原路退回
                   value:
-                    status: CLOSED
+                    status: SUCCEEDED
                     orderId: '202609021030001007'
                     amount:
                       amount: '128000'
@@ -643,6 +643,7 @@ paths:
                       currency: CAD
                     checkoutOption: alipay
                     checkoutOptionDisplayName: Alipay
+                    paidAt: '2026-09-02T10:41:15Z'
                     autoRefunded: true
                     invoice:
                       invoiceNo: 10031
@@ -873,6 +874,8 @@ paths:
       summary: 发起支付
       description: |
         以所选方式发起支付，返回订单此刻的状态与拉起动作，形状同 `getCheckoutOrder`，最终结果以它为准。请求体怎么带见 `CheckoutPaymentRequest`。一个会话只有一笔订单，换方式、失败后重试都在这笔订单上。
+
+        一张账单同时至多有一笔在途订单：账单会话还没有订单、而这张账单已有一笔还能付的订单（另一次进入发起的，可能是别人）时，不另建订单，本会话改用那笔订单，这次是它的又一次付款，请求里的 `invoice` 块不采信；之后同「会话已有订单」处理。
 
         请求体不合规（见各字段说明）返回 `400`，`details` 指到字段；所选方式要求的 `card.holderName`、`card.payerEmail` 没带也是 `400`，但要定下所选方式才判得出，下面第 1、2 条命中时不判。之后按顺序判：
 
@@ -2139,7 +2142,7 @@ components:
       description: |
         `checkoutOption` 与 `expectedPayable` 每次都带。
 
-        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信；别的产品的块一律不采信。
+        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信；账单会话这次改用这张账单的在途订单时（见 `createCheckoutPayment`），带的 `invoice` 块同样不采信；别的产品的块一律不采信。
 
         所选方式带 `cardForm` 时带 `card` 块，没带 → `400`；其余方式不带，带了不采信。
       required:
@@ -2380,7 +2383,13 @@ components:
           description: 订单的付款截止时刻；仅 `status` 为 `PENDING` 或 `UNPAID` 时返回。
         autoRefunded:
           type: boolean
-          description: 为 `true` 表示这笔订单的付款已扣款但没有生效，将原路退回给付款人。只在为 `true` 时返回。
+          description: |
+            为 `true` 表示本会话的这笔付款将原路退回给付款人，有两种情形：
+
+            - 本会话发起的付款已扣款但没有生效（同一订单已由另一次付款付成）；
+            - 账单会话：订单已付成，但账单已由另一笔订单付清或已被商户删除，这笔付款由系统代商户退回。
+
+            只在为 `true` 时返回。
         invoice:
           allOf:
             - $ref: '#/components/schemas/InvoiceOrderBlock'
@@ -2427,6 +2436,8 @@ components:
             - `PAID` 已付清（可能是本笔，也可能是别人付的那笔）；
             - `OVERDUE` 没付清，已过付款截止时刻；
             - `DELETED` 商户已删除这张账单。
+
+            本会话的订单已付成时只会是 `PAID` 或 `DELETED`：将由这笔订单付清的也按 `PAID` 返回；`DELETED` 只在这笔付款将退回时出现。
 
             遇到未列出的值按不可付处理。
     SalesOrderBlock:
