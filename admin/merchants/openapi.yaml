@@ -1,17 +1,17 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.4.2
+  version: 2.5.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、解绑微信、解锁、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接。
+    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、解锁、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
     - 关户、新增成员、新增资料挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 置值写（改状态、改角色、改资料、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、取用文件按流程语义不挂；上传每次产生新文件，不挂。
+    - 置值写（改状态、设合规结论、改角色、改资料、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **数据可见范围**：同管理后台约定「数据可见范围」：列表与导出只含范围内的商户（含本人生效中的临时授权），按标识访问范围外的商户及其成员、文件、设置一律 `404`。成员接口里的 `userId` 不是该商户的在册成员 → `404`。
@@ -25,10 +25,10 @@ security:
 tags:
   - name: merchants
     x-displayName: 商户
-    description: 商户列表、导出与详情，冻结 / 解冻、关户、代登，运营资料、结算、日切时刻与 KA 等级，发退款 PIN 设置链接。
+    description: 商户列表、导出与详情，设合规结论，冻结 / 解冻、关户、代登，运营资料、结算、日切时刻与 KA 等级，发退款 PIN 设置链接。
   - name: members
     x-displayName: 商户成员
-    description: 商户成员列表与新增、账号处理、代改 Owner 登录邮箱。
+    description: 商户成员列表与新增、账号处理、代绑微信、代改 Owner 登录邮箱。
   - name: documents
     x-displayName: 商户资料文件
     description: 资料文件的上传、新增、替换、移除与取用。
@@ -44,7 +44,7 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户列表（筛选、搜索、排序、分页）
       description: |
-        本人数据范围内、未关户的商户。每行带治理档位名所需的 `governanceTier`。
+        本人数据范围内、未关户的商户。每行带治理档位名所需的 `governanceTier`，以及近期统计 `recentTrade`：截至昨天的最近 N 天（N 由平台设定，默认 30；「昨天」按各商户的营业日）的成功收款金额、成功收款笔数与退款金额，按该商户结算币种，今天的交易不计入，没有交易为 0；待激活的商户不带 `recentTrade`。
       parameters:
         - name: status
           in: query
@@ -92,7 +92,7 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/MerchantSummary'
+                      $ref: '#/components/schemas/MerchantListRow'
               example:
                 total: 1
                 data:
@@ -112,6 +112,14 @@ paths:
                     signupSource: self_service
                     createdAt: '2026-03-02T10:00:00Z'
                     activatedAt: '2026-03-05T16:00:00Z'
+                    recentTrade:
+                      volume:
+                        amount: '30000'
+                        currency: CAD
+                      count: 3
+                      refunds:
+                        amount: '5000'
+                        currency: CAD
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -165,7 +173,7 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户详情
       description: |
-        商户的档案、Owner 联系人、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。成员与商户级设置各有接口；操作记录页签用操作审计接口按商户筛。
+        商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。成员与商户级设置各有接口；操作记录页签用操作审计接口按商户筛。
       responses:
         '200':
           description: OK
@@ -212,6 +220,12 @@ paths:
                   lastName: Merchant
                   email: jane@example.com
                   phone: '+16045550123'
+                complianceGate:
+                  status: ALLOWED
+                  setBy:
+                    userId: usr_a12
+                    displayName: Compliance Officer
+                  setAt: '2026-03-05T15:30:00Z'
                 settlement:
                   accountHolderName: Maple Coffee Inc.
                   bankName: Royal Bank of Canada
@@ -261,7 +275,7 @@ paths:
         **全量覆盖**：请求体就是目标状态，缺省不代表保持原样。
 
         - `FROZEN`：冻结，只对已激活的商户。冻结后的效果由商户状态决定，不逐个改通道开关。
-        - `ACTIVE`：解冻，只对已冻结的商户；通道开关不因解冻改变。
+        - `ACTIVE`：解冻，只对已冻结的商户；通道开关不因解冻改变。合规结论为拦截时不能解冻，未核与放行不拦。
 
         冻结确认框里勾选了「同时加入禁入名单」时，本接口成功后页面再调风控的 `createMerchantBlocklistEntryFromMerchant`（`reasonCategory = FROZEN`）；那一步失败只提示，商户状态不回滚。
 
@@ -270,6 +284,7 @@ paths:
         **什么时候拒绝**：
 
         - `308301` 商户当前状态既不是目标状态、也不能迁到目标状态（冻结未激活的商户、解冻未激活的商户），重读详情。
+        - `308209` 解冻已冻结的商户时其合规结论为拦截（`context.complianceGateStatus = BLOCKED`），商户仍冻结；先把合规结论改为放行或未核再解冻。商户已是 `ACTIVE` 时照常回 `204`、未激活时回 `308301`，都不看合规结论。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -297,7 +312,46 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 308209
         - 308301
+  /merchants/{merchantId}/compliance-gate:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    put:
+      tags:
+        - merchants
+      operationId: updateMerchantComplianceGate
+      x-required-privilege: mrev:compliance-gate:manage
+      summary: 设商户合规结论
+      description: |
+        把在 Hub 完成核验与决定后的结论记到商户上：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截，三个值之间可随时改。任何状态的商户（待激活、已激活、已冻结）都可设。
+
+        - 入驻申请通过须为放行（`decideApplication` 的 `308209`）；解冻遇拦截被拒（`updateMerchantStatus` 的 `308209`）。
+        - 改结论不改商户状态与已作的决定：已激活的商户改为拦截不冻结、不暂停结算。
+
+        **全量覆盖**，天然幂等的置值写，不挂幂等键：已是目标值时同样返回 `204`、不改动、不记审计。改了的记入操作审计，带前后值。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - status
+              properties:
+                status:
+                  $ref: '#/components/schemas/ComplianceGateStatus'
+            example:
+              status: ALLOWED
+      responses:
+        '204':
+          description: 已设为目标值
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /merchants/{merchantId}/closure:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -770,6 +824,42 @@ paths:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
       - $ref: '#/components/parameters/MemberUserId'
+    post:
+      tags:
+        - members
+      operationId: initiateMerchantMemberWechatBinding
+      x-required-privilege: mops:member:manage
+      summary: 为成员代绑微信 — 发起（返回二维码，成员本人扫码）
+      description: |
+        为该成员生成商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；页面把二维码给成员，成员用本人微信扫码并在微信里确认后建立绑定，后台用户不经手成员的微信授权。发起后用 `pollMerchantMemberWechatBinding` 轮询结果。二维码有效期由平台设定（默认 5 分钟）。
+
+        只对已激活（含冻结）商户的成员。每次发起生成新二维码，不挂幂等键；发起本身不记审计，绑定生效时记一条，操作人为发起的后台用户、带该商户。
+
+        **什么时候拒绝**：
+
+        - `968003` 该成员已绑定微信，须先解绑（`deleteMerchantMemberWechatBinding`）。
+        - `308313` 该成员同时是后台用户，到后台账号管理处理。
+        - `308314` 商户未激活。
+        - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 绑定二维码（用 `qrTicket` 轮询 `pollMerchantMemberWechatBinding`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WechatQrChallenge'
+              example:
+                qrTicket: wxb_2a7f9c1e04d63b8a52
+                qrContent: https://wechat.example.com/identity/wechat/v1/wechat/challenges/Qm7Yt4sV9eN3hJ0aZx5Wgu
+                expiresAt: '2026-06-22T14:10:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308313
+        - 308314
+        - 968003
     delete:
       tags:
         - members
@@ -792,6 +882,38 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308313
+  /merchants/{merchantId}/members/{userId}/wechat-binding/{qrTicket}:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+      - $ref: '#/components/parameters/MemberUserId'
+      - name: qrTicket
+        in: path
+        required: true
+        description: '`initiateMerchantMemberWechatBinding` 返回的轮询票据。'
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 64
+    get:
+      tags:
+        - members
+      operationId: pollMerchantMemberWechatBinding
+      x-required-privilege: mops:member:manage
+      summary: 为成员代绑微信 — 结果轮询
+      description: |
+        轮询这次代绑的结果，恒返回 `200` + 状态（同商户后台的成员绑微信）。未扫、未确认、扫码后被拒（如该微信已绑别的账号）、在微信里取消、确认后没能写入，都显示 `WAITING`；到发起时给的 `expiresAt` 仍未绑定的回 `EXPIRED`，票据不存在或不属该成员同样回 `EXPIRED`。拒绝原因只在扫码本人的微信里提示。微信绑定挂在成员的平台身份上、全局生效，同一成员经另一商户的路径轮询看到的是同一份绑定。
+      responses:
+        '200':
+          description: 轮询结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WechatBindingPollResult'
+              example:
+                status: WAITING
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /merchants/{merchantId}/members/{userId}/login-lock:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1412,7 +1534,7 @@ components:
     MerchantSummary:
       type: object
       x-parent: true
-      description: 商户列表的一行。
+      description: 商户摘要：列表行与详情共有的字段。
       required:
         - merchantId
         - merchantCode
@@ -1462,19 +1584,51 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
           description: 激活时刻；未激活不返回本键。
+    MerchantListRow:
+      type: object
+      description: 商户列表的一行 = 商户摘要 + 近期统计。
+      allOf:
+        - $ref: '#/components/schemas/MerchantSummary'
+        - type: object
+          properties:
+            recentTrade:
+              $ref: '#/components/schemas/MerchantRecentTrade'
+              description: 近期统计；待激活的商户还没有结算币种与营业日，不返回本键。
+    MerchantRecentTrade:
+      type: object
+      additionalProperties: false
+      description: 截至昨天的最近 N 天（N 由平台设定，默认 30；按该商户营业日）的交易统计，按该商户结算币种；没有交易时金额与笔数为 0。
+      required:
+        - volume
+        - count
+        - refunds
+      properties:
+        volume:
+          $ref: '#/components/schemas/NonNegativeMoney'
+          description: 成功收款金额。结算额尚未确定的收款计入笔数、不计入金额。
+        count:
+          type: integer
+          minimum: 0
+          description: 成功收款笔数。
+        refunds:
+          $ref: '#/components/schemas/Money'
+          description: 退款金额：受理成功的退款减受理后失败的回冲，口径同导出的累计退款金额。
     MerchantDetail:
       type: object
-      description: 商户详情 = 列表行 + 下列字段。
+      description: 商户详情 = 商户摘要 + 下列字段。
       allOf:
         - $ref: '#/components/schemas/MerchantSummary'
         - type: object
           required:
             - profile
             - owner
+            - complianceGate
             - documents
             - children
             - pendingSalesAssignments
           properties:
+            complianceGate:
+              $ref: '#/components/schemas/ComplianceGate'
             profile:
               $ref: '#/components/schemas/MerchantProfile'
             owner:
@@ -2218,6 +2372,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -2281,6 +2442,37 @@ components:
         展示由消费方按本地时区换算(浏览器端即浏览器时区)。
 
         需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
+    NonNegativeMoney:
+      description: 不为负的金额（amount = 最小币种单位非负整数字符串、可为 0，currency 同 Money）；schema 化收口「≥ 0」，区别于 PositiveMoney（> 0）与 Money（可正可负）。
+      allOf:
+        - $ref: '#/components/schemas/Money'
+        - type: object
+          properties:
+            amount:
+              type: string
+              pattern: ^[0-9]+$
+    ComplianceGateStatus:
+      type: string
+      enum:
+        - PENDING
+        - ALLOWED
+        - BLOCKED
+      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；解冻遇 `BLOCKED` 被拒。
+    ComplianceGate:
+      type: object
+      additionalProperties: false
+      description: 商户当前的合规结论。新建与迁入的商户为 `PENDING`、没有设置人与设置时刻。
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/ComplianceGateStatus'
+        setBy:
+          $ref: '#/components/schemas/UserRef'
+          description: 最近一次设置的后台用户；从未设置过不返回本键。
+        setAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 最近一次设置的时刻；从未设置过不返回本键。
     OwnershipType:
       type: string
       enum:
@@ -2434,6 +2626,55 @@ components:
           type: string
           minLength: 1
           description: 绑定账号的展示名快照，恒非空；取值与何时刷新随提供方：公众号微信为微信昵称（拿不到时为通用展示名），用户授权微信资料后会更新；企业微信为成员姓名（取不到时为成员账号），绑定时写入、之后不刷新。
+    WechatQrContent:
+      type: string
+      description: |
+        微信二维码的**待编码内容**（短时、不透明串）——前端据此**自行渲染二维码图片**。 **不是图片 URL**，不要当 `<img src>` 用；内容对前端不透明，不要解析、拼接或复用。 各扫码入口（扫码登录与各类扫码绑定）共用同一形状与渲染方式。
+    WechatQrChallenge:
+      type: object
+      additionalProperties: false
+      description: |
+        微信扫码类入口「发起」的统一响应：客户端用 `qrContent` 渲染二维码，再拿 `qrTicket` 轮询该入口的结果端点。
+
+        各入口的轮询状态用同一套词，见 `WechatPollStatus`。
+      required:
+        - qrTicket
+        - qrContent
+        - expiresAt
+      properties:
+        qrTicket:
+          type: string
+          description: 本次扫码的短时票据，只用于轮询结果，可重复轮询；过期后重新发起得到新票据。与 `qrContent` 不可互推
+        qrContent:
+          $ref: '#/components/schemas/WechatQrContent'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: |
+            二维码有效期截止。**到期只表示这张二维码不能再扫**，**不必然**表示本次交互已有定论—— 到期后结果是否还可能变化，**各入口不同、由各入口的轮询状态说明，不由本字段推断**。
+    WechatPollStatus:
+      type: string
+      description: |
+        微信扫码轮询（扫码登录与各类扫码绑定）共用的状态词：`WAITING` 继续轮询、`EXPIRED` 终态需重新发起、各入口一个成功态（登录 `ESTABLISHED` / 绑定 `BOUND`）。各入口实际取值见各自 `enum`。
+
+        未列出的取值按仍在进行中处理，继续轮询。
+
+        状态查询恒返回 `200` + 状态：票据不存在 / 非法 / 已过期一律归为 `EXPIRED`，不用 `4xx` 表达；
+        `4xx` 只表示调用方自身问题（未登录 / 无权限 / 请求过频 / 会话上下文已变 / 本浏览器已登录（登录轮询））。
+    WechatBindingPollResult:
+      type: object
+      description: 微信扫码绑定类入口轮询的统一响应。
+      required:
+        - status
+      properties:
+        status:
+          allOf:
+            - $ref: '#/components/schemas/WechatPollStatus'
+          enum:
+            - WAITING
+            - BOUND
+            - EXPIRED
+          readOnly: true
+          description: '`WAITING` = 继续轮询；`BOUND` = 用户已在微信内确认、绑定已生效（绑定生效后在哪里呈现见各入口）；`EXPIRED` 是终态，需重新发起（含二维码过期、票据非法）。未知值按 `WAITING` 继续轮询。'
     ResendCooldown:
       type: object
       description: 只回重发冷却秒数。

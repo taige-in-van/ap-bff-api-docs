@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.1.2
+  version: 2.2.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的平台设置契约：平台参数（`/settings/parameters`）、平台级收单参数（`/settings/acquiring-parameters`）、平台退款参数（`/settings/refund-parameters`）、平台清结算参数（`/settings/clearing-parameters`）、风控参数（平台层 `/settings/risk-parameters` 与支付方式层 `/settings/risk-payment-method-parameters` 的单笔上限）与发给全体商户的公告（`/announcements`）。
+    管理后台 React SPA 消费的平台设置契约：平台参数（`/settings/parameters`）、平台级收单参数（`/settings/acquiring-parameters`）、平台退款参数（`/settings/refund-parameters`）、平台清结算参数（`/settings/clearing-parameters`）、风控参数（平台层 `/settings/risk-parameters` 与支付方式层 `/settings/risk-payment-method-parameters` 的单笔上限）、发给全体商户的公告（`/announcements`）与通知邮件模板的预览和测试发送（`/email-templates`）。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
@@ -37,6 +37,9 @@ tags:
   - name: announcements
     x-displayName: 公告
     description: 发给全体商户的公告：草稿、发布、撤回。
+  - name: email-templates
+    x-displayName: 通知邮件模板
+    description: 随版本发布的通知邮件模板：按场景与语言预览，向本人登录邮箱发测试邮件；不编辑、不启停。
 paths:
   /settings/parameters:
     get:
@@ -46,7 +49,7 @@ paths:
       x-required-privilege: syscfg:parameter:view
       summary: 平台参数列表（含生效值、默认值与写入用的版本）
       description: |
-        平台参数页上的全部参数，按分组给出。每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`，没有 `value` 即当前用的是默认值。收单相关的平台参数在平台收单参数页（`listAcquiringPlatformParameters`）；退款审核开关、审核金额阈值与最大退款期限在平台退款参数页（`listRefundPlatformParameters`）；清结算相关的在平台清结算参数页（`listClearingPlatformParameters`）；单笔上限在风控参数页（`listRiskPlatformParameters`），都不在本列表。
+        通用参数页：全部已声明的平台级运营参数，按分组给出。每项带展示名与写入用的版本；有默认值的带 `defaultValue`，平台设过值的带 `value`，有生效值的带 `effectiveValue`。有默认值而没有 `value` 的，当前用的是默认值；没有默认值的参数（如清结算参数中除三个金额参数外的各项）没录入时三者都不返回。已有专门维护页的参数同样列在本列表：收单相关的（平台收单参数页 `listAcquiringPlatformParameters`）、退款审核开关、审核金额阈值与最大退款期限（平台退款参数页 `listRefundPlatformParameters`）、清结算相关的（平台清结算参数页 `listClearingPlatformParameters`）、单笔上限（风控参数页 `listRiskPlatformParameters`）。两处读写的是同一个值、同一个版本：在一处改过，另一处读到的是新值与新版本。
 
         顺序即展示顺序。
       responses:
@@ -1105,6 +1108,129 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308104
+  /email-templates:
+    get:
+      tags:
+        - email-templates
+      operationId: listEmailTemplates
+      x-required-privilege: syscfg:template:view
+      summary: 通知邮件模板目录（场景与已有语言）
+      description: |
+        随版本发布的通知邮件模板目录：每个场景一项，带场景名与该场景已有的语言。模板不在这里编辑，也不按场景启停。
+
+        顺序即展示顺序。
+
+        依赖通知能力补齐模板目录（40-05 `XCUT-NOTIF-CON-10`），补齐前不实施。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EmailTemplateScene'
+              example:
+                items:
+                  - sceneKey: settlement.report
+                    sceneName: 清算报告
+                    locales:
+                      - en
+                      - fr
+                      - zh
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /email-templates/{sceneKey}/preview:
+    parameters:
+      - name: sceneKey
+        in: path
+        required: true
+        description: 场景标识，取目录里的 `sceneKey`。
+        schema:
+          $ref: '#/components/schemas/EmailTemplateSceneKey'
+    get:
+      tags:
+        - email-templates
+      operationId: getEmailTemplatePreview
+      x-required-privilege: syscfg:template:view
+      summary: 按场景与语言预览模板
+      description: |
+        用示例数据把该场景按所选语言渲染出主题与正文。示例数据随模板发布，不取真实商户或付款人的数据；预览不发邮件、不留投递记录。
+
+        - 场景不存在，或该场景没有所选语言的模板 → `404`；不回退到别的语言。
+
+        依赖通知能力补齐模板预览（40-05 `XCUT-NOTIF-CON-11`），补齐前不实施。
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          description: 预览用的语言，取该场景 `locales` 里的一个。
+          schema:
+            $ref: '#/components/schemas/Language'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailTemplatePreview'
+              example:
+                sceneKey: settlement.report
+                locale: zh
+                subject: 清算报告（2026-11-30）
+                body: <p>您好，附件为 2026-11-30 的清算报告。</p>
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /email-templates/{sceneKey}/test-emails:
+    parameters:
+      - name: sceneKey
+        in: path
+        required: true
+        description: 场景标识，取目录里的 `sceneKey`。
+        schema:
+          $ref: '#/components/schemas/EmailTemplateSceneKey'
+    post:
+      tags:
+        - email-templates
+      operationId: createEmailTemplateTestEmail
+      x-required-privilege: syscfg:template-test:create
+      summary: 向本人登录邮箱发一封测试邮件
+      description: |
+        用示例数据把该场景按所选语言渲染后，发一封到当前登录用户本人的登录邮箱。收件人由服务端取，请求里不能带收件地址；商户与付款人都收不到。
+
+        - 测试邮件不产生业务事件，不进操作审计；发送失败不进发送失败记录、不通知运营，也不能人工重投。
+        - 请求体带了 `locale` 以外的字段（如收件地址）→ `400`，不发送。
+        - 当前账号没有登录邮箱（用户名登录的账号）→ `409`·`308004`，不发送。
+        - 场景不存在，或该场景没有所选语言的模板 → `404`，不发送。
+
+        **重复提交**：不带幂等键，每次请求发一封；重复提交即多收一封。
+
+        依赖通知能力补齐测试发送（40-05 `XCUT-NOTIF-CON-12`），补齐前不实施。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailTemplateTestEmailCreate'
+            example:
+              locale: en
+      responses:
+        '202':
+          description: 已受理，邮件随后发出
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308004
 components:
   securitySchemes:
     cookieAuth:
@@ -1162,7 +1288,7 @@ components:
         value:
           allOf:
             - $ref: '#/components/schemas/ParameterValue'
-          description: 平台设过的值。没设过时不返回本键，即当前用的是默认值。
+          description: 平台设过的值。没设过时不返回本键；有默认值的参数此时用默认值。
         effectiveValue:
           allOf:
             - $ref: '#/components/schemas/ParameterValue'
@@ -1310,6 +1436,63 @@ components:
           properties:
             body:
               $ref: '#/components/schemas/AnnouncementBody'
+    EmailTemplateSceneKey:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 邮件场景标识，随模板目录发布。
+    EmailTemplateScene:
+      type: object
+      additionalProperties: false
+      required:
+        - sceneKey
+        - sceneName
+        - locales
+      properties:
+        sceneKey:
+          $ref: '#/components/schemas/EmailTemplateSceneKey'
+        sceneName:
+          type: string
+          minLength: 1
+          description: 场景的展示名。
+        locales:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Language'
+          description: 该场景已有模板的语言。
+    EmailTemplatePreview:
+      type: object
+      additionalProperties: false
+      required:
+        - sceneKey
+        - locale
+        - subject
+        - body
+      properties:
+        sceneKey:
+          $ref: '#/components/schemas/EmailTemplateSceneKey'
+        locale:
+          $ref: '#/components/schemas/Language'
+        subject:
+          type: string
+          minLength: 1
+          description: 用示例数据渲染出的邮件主题。
+        body:
+          type: string
+          minLength: 1
+          description: 用示例数据渲染出的邮件正文（HTML），只作预览展示。
+    EmailTemplateTestEmailCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - locale
+      properties:
+        locale:
+          allOf:
+            - $ref: '#/components/schemas/Language'
+          description: 测试邮件用的语言，取该场景 `locales` 里的一个。
     DiagnosticDetail:
       type: string
       description: '**诊断描述的单一口径**——凡叫「detail / resultDetail」这类的字段都用本类型，语义只此一份、各处不再复述。 面向排查（日志 / 客服 / 配合 `traceId` 定位），**不是给终端用户看的文案、也不做本地化**。 **不要直接展示本字段，也不要拿它做分支依据**；用户可见文案与分支依据另有结构化来源 （失败响应看 `code`，`200` 响应体内的失败态看该端点自己的原因枚举）。'
@@ -1481,6 +1664,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -1547,6 +1737,13 @@ components:
         displayName:
           type: string
           minLength: 1
+    Language:
+      type: string
+      enum:
+        - en
+        - fr
+        - zh
+      description: 平台支持的语言。
   responses:
     AdminBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见管理后台约定与 API 基础约定「错误响应体」。

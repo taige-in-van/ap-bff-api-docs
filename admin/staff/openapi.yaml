@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.6.1
+  version: 2.7.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（邀请建号、编辑、改登录邮箱、停用启用、移除加回、为他人重置密码 / 重置验证器 / 解锁）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
+    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（列表导出、邀请建号、编辑、改登录邮箱、停用启用、移除加回、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
@@ -203,6 +203,37 @@ paths:
         - 308007
         - 308701
         - 968001
+  /staff-exports:
+    post:
+      tags:
+        - staff
+      operationId: createStaffExport
+      x-required-privilege: opacc:user:view
+      summary: 导出后台账号列表（xlsx）
+      description: |
+        按所给筛选导出命中的全部账号，不只是当前页；筛选字段与 `listStaff` 相同，不传 `status` 时同样不含已移除的账号。同步返回文件流。
+
+        - 列与列表相同：登录邮箱、显示名、姓名、角色、账号状态、数据范围、所属机构、最近登录时间、创建时间；不含密码与验证器密钥。
+        - 表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+
+        按读处理：不记操作审计，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StaffListFilter'
+            example:
+              status: DISABLED
+      responses:
+        '200':
+          $ref: '#/components/responses/XlsxFile'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /role-options:
     get:
       tags:
@@ -539,10 +570,13 @@ paths:
       description: |
         把该账号的登录密码设为所给的新密码：其全平台会话失效、受信浏览器全部失效，其登录邮箱收到密码已修改通知。不改验证器绑定、不解除登录锁定（解锁另调 `deleteStaffLoginLock`）。
 
-        幂等基准：`Idempotency-Key`。
+        `totpCode` 是操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才重置。
+
+        幂等基准：`Idempotency-Key`。比对不看 `totpCode`：动态码错后改码重提、网络重试都用原键；改了新密码 → 换新键，沿用旧键 → `409`·`908003`。
 
         **什么时候拒绝**：
 
+        - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
         - `308001` 对自己的账号（本人改密走 `changeMyPassword`）。
         - `308004` 账号还在邀请中（没有密码可重置，改为重发邀请）或已移除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
@@ -559,48 +593,77 @@ paths:
               additionalProperties: false
               required:
                 - newPassword
+                - totpCode
               properties:
                 newPassword:
                   type: string
                   format: password
                   minLength: 8
                   description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；下限 8 = 其中的长度那条，其余四条由前端校验并提示，服务端兜底拒绝（`400`）。
+                totpCode:
+                  allOf:
+                    - $ref: '#/components/schemas/OtpCode'
+                  description: 操作人本人验证器上的当前 6 位动态码。
             example:
               newPassword: Tmp!Pass2026
+              totpCode: '123456'
       responses:
         '204':
           description: 已重置；该账号全部会话失效
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 306004
         - 306007
         - 308001
         - 308004
-  /staff/{userId}/mfa:
+  /staff/{userId}/mfa-resets:
     parameters:
       - $ref: '#/components/parameters/StaffUserId'
-    delete:
+    post:
       tags:
         - staff
-      operationId: deleteStaffMfa
+      operationId: createStaffMfaReset
       x-required-privilege: opacc:credential:manage
-      summary: 为他人重置验证器
+      summary: 为他人重置验证器（带操作人本人动态码）
       description: |
-        清除该账号的验证器绑定：其全平台会话失效、受信浏览器全部失效；下次登录密码通过后先在登录内重新绑定，绑定前不能使用其他功能。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
+        清除该账号的验证器绑定：其全平台会话失效、受信浏览器全部失效；下次登录密码通过后先在登录内重新绑定，绑定前不能使用其他功能。本无绑定同样返回 `204`。
+
+        `totpCode` 是操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才重置。
+
+        置值写，天然幂等，不挂幂等键：重复提交结果相同。
 
         **什么时候拒绝**：
 
+        - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
         - `308001` 对自己的账号。
         - `308004` 账号已移除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - totpCode
+              properties:
+                totpCode:
+                  allOf:
+                    - $ref: '#/components/schemas/OtpCode'
+                  description: 操作人本人验证器上的当前 6 位动态码。
+            example:
+              totpCode: '123456'
       responses:
         '204':
           description: 已重置
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 306004
         - 306007
         - 308001
         - 308004
@@ -1450,6 +1513,18 @@ components:
         type: string
         minLength: 1
         pattern: .*\S.*
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      description: |
+        页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
+
+        响应带 `Content-Language` 的接口，实际用的语言以该头为准。
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 256
   schemas:
     AccessGrantId:
       type: string
@@ -1510,6 +1585,26 @@ components:
           $ref: '#/components/schemas/RoleId'
         name:
           $ref: '#/components/schemas/RoleName'
+    StaffListFilter:
+      type: object
+      additionalProperties: false
+      description: 后台账号导出的筛选，字段与 `listStaff` 的同名查询参数相同；都不传 = 全部未移除的账号。
+      properties:
+        keyword:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 按显示名、姓名、登录邮箱包含匹配。
+        roleId:
+          allOf:
+            - $ref: '#/components/schemas/RoleId'
+          description: 只导出持有该角色的账号；取值取 `listStaffRoleOptions`。
+        status:
+          $ref: '#/components/schemas/StaffStatus'
+        partnerId:
+          allOf:
+            - $ref: '#/components/schemas/PartnerId'
+          description: 按所属机构。
     StaffSummary:
       type: object
       x-parent: true
@@ -2193,6 +2288,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -2280,6 +2382,15 @@ components:
           minimum: 0
           readOnly: true
           description: 重发冷却秒数（部署可配）；前端从收到响应起本地倒计时。
+    OtpCode:
+      type: string
+      pattern: ^[0-9]{6}$
+      description: |
+        **一次性验证码**:恒为 **6 位纯数字**,长度固定、不随部署变化 —— 客户端可据此做输入框长度限制与"填满即可提交"的交互。
+
+        **邮箱验证码与 authenticator 动态码同形状**,故接受二者之一的字段共用本类型;具体某个端点收哪一种,看该端点自己的说明。
+
+        本形状只约束**码本身**;有效期、重发冷却、错误尝试上限是各端点自己的业务参数(取值随部署),由对应端点的响应与错误上下文告知,不在这里表达。
     MerchantId:
       type: string
       minLength: 1
@@ -2335,3 +2446,21 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
+    XlsxFile:
+      description: Excel 文件（xlsx）
+      headers:
+        Content-Disposition:
+          required: true
+          description: '`attachment; filename=...xlsx`（下载；filename 编码 RFC 5987）。'
+          schema:
+            type: string
+        Content-Language:
+          required: true
+          description: 文件实际用的语言（BCP-47）。
+          schema:
+            type: string
+      content:
+        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+          schema:
+            type: string
+            format: binary

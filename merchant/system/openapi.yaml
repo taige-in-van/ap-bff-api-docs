@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 系统 — 前端契约面
-  version: 2.4.4
+  version: 2.5.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -9,6 +9,7 @@ info:
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
+    - 代客建档续填页（免登录）取入驻候选的几个 `/config/*` 接口凭请求头 `X-Resume-Token` 里的续填令牌代替会话，不带 cookie、不要求 CSRF。
     - 参考数据与当前商户无关；站内信与开发者接入以会话的当前商户为准、不看请求体，当前商户不可访问时返回 `409`·`208022`。
 servers:
   - url: /api/merchant/v1
@@ -34,9 +35,12 @@ paths:
       x-required-privilege: session
       summary: 结算币种及各币种可选的国家
       description: |
-        有效的结算币种 × 国家组合，平台配置、和当前商户无关。用在 Add Merchant 弹窗与入驻向导 Business 步：先选币种或国家，另一项按组合联动；提交的组合不在这里 → 400。
+        有效的结算币种 × 国家组合，平台配置、和当前商户无关。用在 Add Merchant 弹窗与入驻向导 Business 步：先选币种或国家，另一项按组合联动；提交的组合不在这里 → 400。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
 
         需要时就调，前端不必缓存。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
       responses:
         '200':
           description: OK
@@ -64,7 +68,8 @@ paths:
                       - US
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /config/countries:
     get:
       tags:
@@ -73,9 +78,12 @@ paths:
       x-required-privilege: session
       summary: 国家及其省州（省州带三语展示名）（含时区候选）
       description: |
-        可选国家及其省 / 州，平台配置、和当前商户无关。用在入驻向导 Business 步、Business Profile 显示省州名与编辑地址。国家展示名由前端按 ISO 码解析，省州展示名取 `label`；邮编格式取前端参考数据预校、服务端重校；时区候选随省 / 州项下发（无省 / 州的国家在国家项上）。没有省 / 州的国家 `provinces` 为空数组。
+        可选国家及其省 / 州，平台配置、和当前商户无关。用在入驻向导 Business 步、Business Profile 显示省州名与编辑地址。国家展示名由前端按 ISO 码解析，省州展示名取 `label`；邮编格式取前端参考数据预校、服务端重校；时区候选随省 / 州项下发（无省 / 州的国家在国家项上）。没有省 / 州的国家 `provinces` 为空数组。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
 
         需要时就调，前端不必缓存。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
       responses:
         '200':
           description: OK
@@ -133,7 +141,8 @@ paths:
                       - Asia/Hong_Kong
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /config/industries:
     get:
       tags:
@@ -144,9 +153,12 @@ paths:
       description: |
         行业大类 → MCC 两级候选，平台配置、和当前商户无关。用在入驻向导 Business 步（选择）与 Business Profile（按码显示行业与 MCC 的名称）。
 
-        展示名按语言分组给出各语言的名称，前端按当前界面语言取用；缺该语言时回落英文名。
+        展示名按语言分组给出各语言的名称，前端按当前界面语言取用；缺该语言时回落英文名。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
 
         需要时就调，前端不必缓存。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
       responses:
         '200':
           description: OK
@@ -177,7 +189,8 @@ paths:
                           en: Orthopaedic goods and prosthetic devices
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /config/payment-methods/{currency}:
     get:
       tags:
@@ -190,7 +203,12 @@ paths:
 
         不含信用卡：卡不按支付方式申请开通，由 Service 页的卡终端连接管。
 
+        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
+
         本部署不支持的币种 → `404`。需要时就调，前端不必缓存。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
       parameters:
         - name: currency
           in: path
@@ -232,7 +250,8 @@ paths:
                     recommended: false
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /config/payment-method-catalog:
     get:
       tags:
@@ -290,9 +309,12 @@ paths:
       x-required-privilege: session
       summary: 结算周期与各国结算银行账户制式
       description: |
-        填结算信息用的两组候选，平台配置、和当前商户无关。用在入驻向导 Settlement 步与 Business Profile 编辑 Settlement。
+        填结算信息用的两组候选，平台配置、和当前商户无关。用在入驻向导 Settlement 步与 Business Profile 编辑 Settlement。代客建档续填页（免登录）的 Settlement 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
 
         需要时就调，前端不必缓存。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
       responses:
         '200':
           description: OK
@@ -317,7 +339,8 @@ paths:
                     type: us_local
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /notices:
     get:
       tags:
@@ -591,6 +614,11 @@ components:
 
         - 写接口（非安全方法，含 `PATCH`）另需 CSRF 防护：读**可读伴生 cookie** `__Host-mcsrf`、原样放进 `X-CSRF-Token`（详见公共约定「鉴权与 CSRF」）；
         - 依赖当前商户的接口在当前商户不可访问时返回 `409`·`208022`（见公共约定「当前商户」）。
+    onboardingResumeToken:
+      type: apiKey
+      in: header
+      name: X-Resume-Token
+      description: 代客建档续填页的续填令牌（同 `auth.openapi.yaml` 的 `onboardingResumeToken`）；只用于续填页 Business、Services、Settlement 步取候选的几个 `/config/*` 接口，令牌无效 → `206018`。
   schemas:
     SettlementConfig:
       type: object
@@ -991,6 +1019,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$

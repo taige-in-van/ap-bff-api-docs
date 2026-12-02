@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.5.3
+  version: 2.6.0
   contact:
     name: 商户后台 BFF
   description: |
-    商户后台 React SPA 消费的认证契约：登录与会话（密码、MFA、微信扫码、代登落地、当前会话、切换当前商户、登出）、忘记密码、注册与邮件链接落地页（邮箱激活、设密链接、确认新登录邮箱、代客建档确认页、退款 PIN 设置链接）。
+    商户后台 React SPA 消费的认证契约：登录与会话（密码、MFA、微信扫码、代登落地、当前会话、切换当前商户、登出）、忘记密码、注册与邮件链接落地页（邮箱激活、设密链接、确认新登录邮箱、代客建档续填页与确认页、退款 PIN 设置链接）。
     浏览器持 httpOnly 会话 cookie（登录后 set-cookie），字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
@@ -13,6 +13,7 @@ info:
     - 认证类（登录、登出、MFA、扫码）与多步挑战类（找回密码、激活链接、确认新邮箱、退款 PIN 设置链接）按流程语义不挂 `Idempotency-Key`；注册按注册邮箱去重、不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`；公开端点（`security: []`）不要求会话、不带。
     - 代客建档确认页三个接口不要求会话，凭请求头 `X-Confirmation-Token` 里的确认令牌（`onboardingConfirmationToken`），不带 cookie 凭据、不要求 CSRF；签署与提异议以确认令牌去重，不挂 `Idempotency-Key`。
+    - 代客建档续填页四个接口同样不要求会话，凭请求头 `X-Resume-Token` 里的续填令牌（`onboardingResumeToken`），不带 cookie 凭据、不要求 CSRF；分步保存是置值写，提交以续填令牌去重，均不挂 `Idempotency-Key`。
 
     **登录类公开端点读会话 cookie**：`login`、`completeMfaChallenge`、`initiateWechatLogin`、`pollWechatLogin`、`establishImpersonationSession` 是公开端点、不要求会话，但会读请求带的会话 cookie 做已登录检查——本浏览器会话仍有效时不处理这次提交、回 `409`·`208042`。
 servers:
@@ -33,6 +34,9 @@ tags:
   - name: onboarding-confirmation
     x-displayName: 代客建档确认页
     description: 工作人员代为建档后，Owner 凭确认邮件里的链接免登录核对资料与合同，签署提交或提异议。不建会话。
+  - name: onboarding-resume
+    x-displayName: 代客建档续填页
+    description: 工作人员代为建档后，Owner 凭继续填写邮件里的链接免登录查看并补填入驻资料与文件，提交后收到确认邮件。不建会话。
   - name: refund-pin-reset-links
     x-displayName: 退款 PIN 设置链接
     description: 工作人员向商户 Owner 发出退款 PIN 设置链接后，Owner 凭链接免登录设新的退款 PIN。不建会话。
@@ -924,6 +928,202 @@ paths:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 206018
+  /auth/onboarding-resume:
+    get:
+      tags:
+        - onboarding-resume
+      operationId: getOnboardingResume
+      summary: 取代客建档续填页内容（当前申请资料）
+      description: |
+        链接形如 `/resume-onboarding#token=…`：续填页从页面地址的 fragment 取续填令牌，放在请求头 `X-Resume-Token` 里调用本页四个接口。本接口返回这份草稿申请当前的五步资料、已绑定文档与议价条款（只读），供 Owner 查看与补填。链接有效期内打开、刷新、重复读取与分步保存都不消费令牌，提交成功才失效。
+
+        - 字段、完整性与只读规则同商户后台入驻向导的读侧（`getOnboardingApplication`），但不含退款密码：`steps.settlement` 不返回 `refundPinSet`。
+        - `readonlyFields` 同入驻向导 / 代客建档的只读字段规则（另：为已有主商户建的关联商户，Contact 步全部只读）。
+        - 每份已绑定文档带 `previewUrl`（短时效）。
+
+        错误码：
+
+        - `206018` 链接无效：令牌不存在、已过期、已被新的继续填写邮件顶掉、已发起确认，或这份申请已撤回。各情形同一外观、不返回任何申请资料；页面提示联系为其建档的工作人员。
+      security:
+        - onboardingResumeToken: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OnboardingResume'
+              example:
+                merchantCode: C3BM68
+                completedSteps:
+                  - contact
+                  - business
+                readonlyFields:
+                  - contact.email
+                steps:
+                  contact:
+                    email: owner@maplevet.example.com
+                    firstName: Jane
+                    lastName: Doe
+                  business:
+                    currency: CAD
+                    country: CA
+                    legalBusinessName: Maple Veterinary Inc.
+                    tradeName: Maple Vet Clinic
+                terms:
+                  feeTerms:
+                    - paymentMethod: wechat_instore
+                      rate:
+                        percentageRate: '0.022'
+                        fixedFee: '0'
+                expiresAt: '2026-10-30T15:00:00Z'
+        default:
+          $ref: '#/components/responses/MerchantBffDefaultError'
+      x-error-codes:
+        - 206018
+  /auth/onboarding-resume/steps/{step}:
+    put:
+      tags:
+        - onboarding-resume
+      operationId: updateOnboardingResumeStep
+      summary: 续填页分步保存一个步骤
+      description: |
+        字段、完整性、格式与 `mode` 语义同商户后台入驻向导的分步保存（`updateOnboardingStep`），写入同一份草稿申请，工作人员在此期间同样可改。差别：
+
+        - 不含退款密码：`settlement` 步的字段集里没有退款密码，完整性不看 `refundPinSet`。
+        - 议价条款只读：`{step}` 没有 `terms`，带议价条款保存 → `400`。
+        - `readonlyFields` 里的字段服务端忽略写入（规则同入驻向导 / 代客建档；另：为已有主商户建的关联商户，Contact 步全部只读）。
+        - 主商户 Owner 的 Contact 步保存后写回 Owner 的联系人资料，同商户后台入驻向导。
+
+        幂等：置值写，同一步同内容重复保存结果相同，不挂 `Idempotency-Key`；续填令牌在有效期内可反复使用，保存不使它失效。
+
+        错误码：
+
+        - `206018` 链接无效（情形同 `getOnboardingResume`），本次保存不写入任何改动。
+        - `204001` 字段缺失或格式错，`details` 逐项指到 `<step>.<field>`。
+        - `204017` 结算周期不在候选内。
+        - `208040` `documents` 步引用的文件不存在、不是本商户上传的或用途不符，`details` 逐项指到 `documents.<docKey>`。
+      security:
+        - onboardingResumeToken: []
+      parameters:
+        - name: step
+          in: path
+          required: true
+          description: 要保存的步骤（入驻五步，不含议价条款）。
+          schema:
+            type: string
+            enum:
+              - contact
+              - business
+              - services
+              - settlement
+              - documents
+        - name: mode
+          in: query
+          required: false
+          description: 保存语义：next = 校验本步完整（默认）；draft = 离开前保存未完成的草稿
+          schema:
+            type: string
+            enum:
+              - next
+              - draft
+            default: next
+      requestBody:
+        required: true
+        description: 单个步骤的字段体
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OnboardingResumeStepSaveRequest'
+            example:
+              documents:
+                docIncorporation:
+                  fileId: a04d78e2915c4b36bf8e2107d63a95f1
+                docOwnerId:
+                  fileId: 9a17be40d5c34f28b6e1027c9df3a85b
+      responses:
+        '204':
+          description: 已保存
+        default:
+          $ref: '#/components/responses/MerchantBffDefaultError'
+      x-error-codes:
+        - 204001
+        - 204017
+        - 206018
+        - 208040
+  /auth/onboarding-resume/files:
+    post:
+      tags:
+        - onboarding-resume
+      operationId: uploadOnboardingResumeFile
+      summary: 续填页上传入驻文档（随 documents 步保存时绑定）
+      description: |
+        同 `uploadOnboardingDocumentFile`：文件属主为该申请的商户，返回的 `fileId` 在续填页保存 documents 步时绑定到具体文档位。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦；不合规 → `400`·`204015`（以服务端判定为准）。非幂等：每次上传产生新 `fileId`。
+
+        错误码：
+
+        - `206018` 链接无效（情形同 `getOnboardingResume`），不接收本次文件、不返回 `fileId`。
+        - `204015` 格式或大小不合。
+      security:
+        - onboardingResumeToken: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/FileUploadForm'
+                - type: object
+                  properties:
+                    purpose:
+                      allOf:
+                        - $ref: '#/components/schemas/MerchantFilePurpose'
+                      enum:
+                        - onboarding_document
+      responses:
+        '201':
+          description: 已上传（尚未绑定）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadedFile'
+              example:
+                fileId: 9a17be40d5c34f28b6e1027c9df3a85b
+                fileName: owner-id.jpg
+                fileSize: 880640
+                contentType: image/jpeg
+                previewUrl: https://files.example.com/o/9a17be40?exp=1755331200&sig=REDACTED&disp=inline
+        default:
+          $ref: '#/components/responses/MerchantBffDefaultError'
+      x-error-codes:
+        - 204015
+        - 206018
+  /auth/onboarding-resume/submission:
+    post:
+      tags:
+        - onboarding-resume
+      operationId: submitOnboardingResume
+      summary: 续填页提交（发起商户确认）
+      description: |
+        Owner 补完资料后提交：按工作人员发起确认的提交要求校验整份申请（同商户自助提交的校验，退款密码除外），通过后系统按申请资料与议价条款生成合同、向 Owner 发确认邮件（与工作人员发起确认同一逻辑，这次确认的发起人记为发出继续填写链接的工作人员，Owner 提异议时由他收到通知），继续填写链接随之失效。页面提示去邮箱查收确认邮件；之后再打开续填链接按无效处理。
+
+        同一链接提交至多发起一次确认：链接发出后这份申请已发起过确认（本链接已提交过，或工作人员已发起确认），再提交得到 `206018`、不再发起，也不会作废已发出的确认。
+
+        错误码：
+
+        - `206018` 链接无效（情形同 `getOnboardingResume`），含重复提交与已发起确认后的提交。
+        - `204001` 字段缺失或格式错、`204002` 必传文档不全，`details` 指到缺项；申请不变、链接仍有效。
+      security:
+        - onboardingResumeToken: []
+      responses:
+        '204':
+          description: 已提交；确认邮件已发往 Owner 邮箱
+        default:
+          $ref: '#/components/responses/MerchantBffDefaultError'
+      x-error-codes:
+        - 204001
+        - 204002
+        - 206018
 components:
   securitySchemes:
     cookieAuth:
@@ -942,6 +1142,11 @@ components:
       in: header
       name: X-Confirmation-Token
       description: 确认页从页面地址 fragment 取到的确认令牌；一次性用于签署或提异议，有效期内可多次读取页面内容。不放进 URL 或 query。
+    onboardingResumeToken:
+      type: apiKey
+      in: header
+      name: X-Resume-Token
+      description: 续填页从页面地址 fragment 取到的续填令牌；有效期内可多次读取、分步保存与上传，提交成功即失效。不放进 URL 或 query。
   parameters:
     PreLoginAcceptLanguage:
       name: Accept-Language
@@ -960,6 +1165,61 @@ components:
         minLength: 1
         pattern: .*\S.*
   schemas:
+    OnboardingResume:
+      type: object
+      additionalProperties: false
+      description: 续填页内容：草稿申请当前的入驻五步资料与议价条款（只读）。不含退款密码。
+      required:
+        - merchantCode
+        - completedSteps
+        - readonlyFields
+        - steps
+        - expiresAt
+      properties:
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+          description: 对外商户号，只读。
+        completedSteps:
+          type: array
+          description: 必填项已齐全的步骤（按已存字段推导，Settlement 步不看退款密码）。
+          items:
+            type: string
+            enum:
+              - contact
+              - business
+              - services
+              - settlement
+              - documents
+        readonlyFields:
+          type: array
+          description: 本申请在续填页只读的字段，写作 `<step>.<field>`；规则同入驻向导 / 代客建档的 `readonlyFields`（另：为已有主商户建的关联商户，Contact 步全部只读）。议价条款整块只读，不进此列表。
+          items:
+            type: string
+        steps:
+          $ref: '#/components/schemas/ApplicationSteps'
+        terms:
+          $ref: '#/components/schemas/ApplicationTermsStep'
+          description: 工作人员录入的议价条款，只读；未录入时不返回本键。
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 继续填写链接过期时刻。
+    OnboardingResumeStepSaveRequest:
+      type: object
+      description: 续填页分步保存请求体；恰含一个步骤键，且须与 path 的 `{step}` 一致（不一致 → 400）。字段同入驻向导各步，`settlement` 用不含退款密码的 Settlement 步（同代客建档）。
+      additionalProperties: false
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        contact:
+          $ref: '#/components/schemas/ContactStep'
+        services:
+          $ref: '#/components/schemas/ServicesStep'
+        business:
+          $ref: '#/components/schemas/BusinessStep'
+        settlement:
+          $ref: '#/components/schemas/SettlementStepWithoutPin'
+        documents:
+          $ref: '#/components/schemas/DocumentsStep'
     OnboardingConfirmation:
       type: object
       additionalProperties: false
@@ -1415,6 +1675,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -1792,6 +2059,377 @@ components:
       type: string
       pattern: ^https?://\S+$
       description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
+    FileId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 文件引用：上传后返回的稳定标识。
+    DocumentRef:
+      type: object
+      description: Documents step 保存时绑定的文档引用（按 fileId 关联已上传的文件）。
+      additionalProperties: false
+      required:
+        - fileId
+      properties:
+        fileId:
+          $ref: '#/components/schemas/FileId'
+          description: 上传接口返回的 fileId，提交本 step 时用它完成绑定。
+        fileName:
+          type: string
+          readOnly: true
+          description: 原始文件名（文档卡片据此显示名称）；提交时不必传。
+        fileSize:
+          type: integer
+          format: int64
+          readOnly: true
+          description: 字节数；提交时不必传。
+        uploadedAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+          description: 上传时刻；提交时不必传。
+        previewUrl:
+          $ref: '#/components/schemas/WebUrl'
+          readOnly: true
+          description: 该文档的**内联展示地址**（**只出不入**），供卡片缩略图 / 预览。**短时效**，过期后重新加载本申请取新值； **不要持久化、不要分享**——入驻文档含身份与银行资料。哪些面必返本键，见各面自己的读形态。
+    DocumentRefFeRead:
+      description: '`DocumentRef` 的**前端**读侧形态：元数据 + `previewUrl` 全部必返（写侧只需 `fileId`，故收紧只在读面做）。服务面的审核读不返访问地址、不用本形态。'
+      required:
+        - fileId
+        - fileName
+        - fileSize
+        - uploadedAt
+        - previewUrl
+      allOf:
+        - $ref: '#/components/schemas/DocumentRef'
+    DocumentsStepRead:
+      type: object
+      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。'
+      additionalProperties: false
+      properties:
+        docStoreInside:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docStoreOutside:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docIncorporation:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOwnerId:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docVoidCheque:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther1:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther2:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+    ApplicationSteps:
+      type: object
+      description: 各 step 的已保存草稿字段聚合（GET 加载时返回）。**读侧聚合**——各 step 用读侧变体，未填字段不返回本键。
+      additionalProperties: false
+      properties:
+        contact:
+          $ref: '#/components/schemas/ContactStep'
+        services:
+          $ref: '#/components/schemas/ServicesStep'
+        business:
+          $ref: '#/components/schemas/BusinessStepRead'
+        settlement:
+          $ref: '#/components/schemas/SettlementStepRead'
+        documents:
+          $ref: '#/components/schemas/DocumentsStepRead'
+    FeeRateEntryPoint:
+      type: string
+      enum:
+        - plugin_shopify
+        - plugin_allvalue
+        - plugin_allvalue_xhs
+      description: 费率专用行所属的插件入口。
+    LocalDate:
+      type: string
+      format: date
+      description: |
+        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
+      examples:
+        - '2026-08-01'
+    FeeRateWrite:
+      type: object
+      additionalProperties: false
+      description: 写入商户费率时给出的费率：比例费率、固定单笔费与固定费免收截止日。
+      required:
+        - percentageRate
+        - fixedFee
+      properties:
+        percentageRate:
+          type: string
+          pattern: ^0(\.[0-9]{1,4})?$
+          description: 比例费率，小数、最多四位小数（即百分数两位，`0.0225` = 2.25%）；须大于 0，为 0 → 通用 `400`。
+          examples:
+            - '0.022'
+        fixedFee:
+          type: string
+          pattern: ^[0-9]+$
+          description: 固定单笔费，商户结算币种最小单位整数串；没有为 `0`。
+          examples:
+            - '30'
+        fixedFeeWaivedUntil:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 固定单笔费免收截止日（含）；不带 = 不免。
+    ApplicationFeeTerm:
+      type: object
+      additionalProperties: false
+      required:
+        - paymentMethod
+        - rate
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        entryPoint:
+          allOf:
+            - $ref: '#/components/schemas/FeeRateEntryPoint'
+          description: 专用行所属的插件入口；不带即通用行。
+        rate:
+          $ref: '#/components/schemas/FeeRateWrite'
+    BillingModel:
+      type: string
+      enum:
+        - standard
+        - postpaid
+      description: 手续费结算模式：`standard` 轧差（从结算款里扣）、`postpaid` 月结。
+    ApplicationTermsStep:
+      type: object
+      description: |
+        议价条款步，只用于代客建档的入驻申请。
+
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
+        - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
+        - `billingModel` 不传即轧差。
+      additionalProperties: false
+      properties:
+        feeTerms:
+          type: array
+          description: 约定费率，一行一个支付方式（或其插件入口专用行）。
+          items:
+            $ref: '#/components/schemas/ApplicationFeeTerm'
+        billingModel:
+          allOf:
+            - $ref: '#/components/schemas/BillingModel'
+          description: 手续费结算模式；不传即轧差。
+    BusinessStep:
+      type: object
+      description: Business 步（向导第 2 步）。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在 Services 步保存与提交时校验）。
+      additionalProperties: false
+      properties:
+        currency:
+          $ref: '#/components/schemas/Currency'
+        country:
+          type: string
+          maxLength: 2
+          description: ISO-3166 国家码（有效 Currency × Country 组合以后端配置为准）。
+        legalBusinessName:
+          type: string
+          maxLength: 128
+          description: 身份字段（激活后不可改）。
+        tradeName:
+          type: string
+          maxLength: 128
+        typeOfOwnership:
+          allOf:
+            - $ref: '#/components/schemas/OwnershipType'
+          description: 身份字段（激活后不可改）。
+        registrationNumber:
+          type: string
+          maxLength: 64
+        businessAddress:
+          type: string
+          maxLength: 256
+        city:
+          type: string
+          maxLength: 64
+        province:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+          description: 取自 `/config/countries` 里所选 country 那一组的 `provinces[].code`（ISO 3166-2 地区部分），展示名取同项的 `label`；改 country 后须重选。所选国家有省 / 州候选时必填；没有的国家不设值：新填不传，已存的旧值传 `null` 清掉。
+        postalCode:
+          type:
+            - string
+            - 'null'
+          maxLength: 16
+          description: 邮编，按所选国家的格式校验（前端参考数据预校，服务端重校）；加拿大邮编先去掉空格与连字符、转大写再校验，按规整后的值保存，前端预校时同样先规整。所选国家有邮编制度时必填；没有的国家不设值：新填不传，改 country 后已存的旧值传 `null` 清掉。
+        timeZone:
+          type:
+            - string
+            - 'null'
+          maxLength: 64
+          description: 商户 IANA 时区（如 `America/Toronto`，不用 PT / ET 缩写）。候选随所选省 / 州、无省 / 州的国家按国家，取 `/config/countries` 下发的 `timeZones`，服务端按同一候选校验。改 country 后须重选，还没选定时传 `null` 清掉旧值。
+        language:
+          allOf:
+            - $ref: '#/components/schemas/Language'
+          description: 商户语言：发给商户的通知（邮件、微信、站内信）与月对账单 PDF 按它出；界面语言、收据与导出文件、发给某个人本人的邮件不看它，按用户自己的语言。
+        businessPhone:
+          allOf:
+            - $ref: '#/components/schemas/Phone'
+          description: 商户营业电话。区号候选取自前端参考数据，服务端校验区号在白名单内。
+        industryCategory:
+          type: string
+          maxLength: 64
+          description: 行业大类码（`/config/industries` 的 `items[].code`，即微信行业类目码，如 `533`），不是展示名，展示名取同项的 `label`。身份字段（激活后不可改）。
+        mcc:
+          type: string
+          maxLength: 4
+          description: 四位 MCC，级联 Industry（取自所选大类的 `mccOptions[].code`，展示名取同项的 `label`）；身份字段（激活后不可改）。
+        typeOfOnlineService:
+          oneOf:
+            - $ref: '#/components/schemas/OnlineServiceType'
+            - type: 'null'
+          description: 线上服务类型。本步选填、无默认值；Services 步选了任一线上支付方式时必填。`null` = 清空。
+        websiteUrl:
+          oneOf:
+            - $ref: '#/components/schemas/WebsiteUrl'
+            - type: 'null'
+          description: 经营网址（http / https）。typeOfOnlineService = WEBSITE 且选了线上支付方式时必填。`null` = 清空。
+        note:
+          type:
+            - string
+            - 'null'
+          maxLength: 300
+    SettlementStepWithoutPin:
+      type: object
+      additionalProperties: false
+      description: 代客建档录入与续填页的 Settlement 步，字段集不含退款密码。字段与规则同商户后台入驻向导，但不含退款密码（商户激活后在商户后台自设）。平台不对该商户出款时本步无可采字段。
+      properties:
+        bankName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        bankAccount:
+          $ref: '#/components/schemas/BankAccountIdentification'
+          description: 结算银行账户；银行账户组（`bankName` + 制式与该制式全部字段含账号）齐全才保存，缺任一项整组不保存；账号为只写字段，已保存（`accountNumberSet = true`）且本次未传时沿用已存值，其余字段以本次提交为准；`storeId` 随该组保存。`mode=next` 的完整性按账号是否已填判。
+        settlementCycle:
+          $ref: '#/components/schemas/SettlementCycleCode'
+          description: 结算周期档位 code。
+        storeId:
+          description: 店铺编号；`null` = 清空。
+          oneOf:
+            - $ref: '#/components/schemas/StoreId'
+            - type: 'null'
+    DocumentsStep:
+      type: object
+      description: Step 5 Documents。docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传；docOther1 / docOther2 可选。绑定按 fileId。
+      additionalProperties: false
+      properties:
+        docStoreInside:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docStoreOutside:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docIncorporation:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOwnerId:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docVoidCheque:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther1:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther2:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+    FileUploadForm:
+      type: object
+      additionalProperties: false
+      description: |
+        上传入参(`multipart/form-data`)。文件经本平台中转存入对象存储;按 `purpose` 校验实际文件的格式与大小,不合规 → 400。
+
+        不要手设 `Content-Type`:直接提交 `FormData`,由客户端带上 `boundary`。
+      required:
+        - file
+        - purpose
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 文件本体。
+        purpose:
+          type: string
+          description: 文件用途,决定允许的格式、大小上限与取用方式;每个上传入口只接受它所属业务范围内的用途。
+    MerchantFilePurpose:
+      type: string
+      description: |
+        文件用途目录——用途决定允许的格式、大小上限与取用方式；每个上传入口只接受它列出的子集，传入其他用途 → 400。
+
+        | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
+        |---|---|---|---|
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
+        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `channel_application_material` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（渠道报备用的营业执照与网站截图，仅授权主体可取） |
+
+        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+      enum:
+        - onboarding_document
+        - void_cheque
+        - store_photo
+        - office_photo
+        - merchant_logo
+        - payment_page_logo
+        - link_banner
+        - giftcard_brand_logo
+        - product_image
+        - channel_application_material
+    UploadedFile:
+      type: object
+      additionalProperties: false
+      description: |
+        已上传的文件。上传成功不等于生效:`fileId` 要随对应的业务写操作提交,文件才归属该业务对象;从未被引用的文件不生效,前端无需处理。
+      required:
+        - fileId
+        - fileName
+        - fileSize
+        - contentType
+        - previewUrl
+      properties:
+        fileId:
+          $ref: '#/components/schemas/FileId'
+          description: 该文件的稳定引用,业务写操作提交它;不要保存任何物理地址。
+          examples:
+            - 0f8c2a6e4b1d47f0a9c3e5d7b2148a6f
+        fileName:
+          type: string
+          description: 原始文件名。
+        fileSize:
+          type: integer
+          format: int64
+          description: 字节数。
+        contentType:
+          type: string
+          description: 服务端判定的内容类型。
+        previewUrl:
+          $ref: '#/components/schemas/WebUrl'
+          description: 可渲染地址(只出不入),供上传后立即回显。按用途分长效公开地址或短时效地址,短时效的不要持久化。
   responses:
     MerchantBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见 API 基础约定「错误响应体」。

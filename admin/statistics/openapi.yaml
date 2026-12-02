@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.0.1
+  version: 2.1.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的统计分析契约：运营首页（交易总览与对比、趋势、商户数、支付来源与支付方式族分布、交易排行），商户概览，平台交易报表，财务报表，通道流量，清算统计、逐日序列与按日导出，清算金额趋势与月历，月度清算报表，授信退款商户，机构与 BD 销售排行与导出，直清商户 × 月导出。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。本面全部是读。
+    管理后台 React SPA 消费的统计分析契约：运营首页（交易总览与对比、趋势、商户数、支付来源与支付方式族分布、交易排行），商户概览，平台交易报表，财务报表，通道流量，清算统计、逐日序列与按日导出，清算金额趋势与月历，月度清算报表，授信退款商户，机构与 BD 销售排行与导出，直清商户 × 月导出，下载中心（异步导出任务）。
+    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。除下载中心的导出任务外，本面全部是读。
 
     **金额口径**：金额是对应币种最小单位的整数串，带币种，一律是结算币种。不同结算币种分组给出，不跨币种相加、不折算。退款金额 = 受理成功的退款减受理后失败的回冲；净额 = 成功收款金额减退款金额。通道成本是按费率估算的成本，不是通道声明的手续费。
 
@@ -24,7 +24,9 @@ info:
 
     **导出**：导出与页面同范围、同口径、同列，同步返回 xlsx 文件流，表头与文案按 `Accept-Language`、实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键；带 `X-CSRF-Token`。
 
-    **操作审计**：查询、详情与导出都不记操作审计。
+    **下载中心**：建任务后在后台生成，生成完成后在任务列表下载；任务只对建任务人可见，范围按建任务人在生成时的数据范围求值。与上面的同步导出并存、互不替代。
+
+    **操作审计**：查询、详情、导出与下载中心都不记操作审计。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -70,6 +72,9 @@ tags:
   - name: statistics-filter-options
     x-displayName: 筛选候选
     description: 报表的支付方式与通道筛选候选。
+  - name: export-tasks
+    x-displayName: 下载中心
+    description: 按数据集建异步导出任务，看本人的任务，取消、重试、删除与下载。
 paths:
   /dashboard/trade-overview:
     get:
@@ -323,6 +328,7 @@ paths:
         - 首次与最近交易日期（含今天）；从未交易的不返回这两项，金额与笔数为 0。
         - 结算额待定的收款计入笔数，不计入金额与最大单笔。
         - 未清算金额 `unsettledAmount` = 该商户当前的待结算，与清算结算页商户资金概览的「待结算」同口径、同为现值。
+        - 基础信息 `basicInfo`：商户码、经营名、法定名称、此刻生效的所属机构与归属销售、开户时间（激活时刻）。各支付方式的通道子商户号与清算记录不在本接口：有 `chcfg:config:view` 的另调 `listMerchantChannelContracts`，有 `clr:settlement:view` 的另调 `listSettlementBatches`（固定该商户），没有对应权限的不调、页面不显示该块。
 
         商户不存在或不在本人数据范围内 → `404`。
       responses:
@@ -333,6 +339,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/MerchantTradeOverview'
               example:
+                basicInfo:
+                  merchantCode: '100234'
+                  tradeName: Maple Tea House
+                  legalName: Maple Tea House Inc.
+                  partner:
+                    partnerId: ptn_08
+                    partnerName: North Partners
+                  bdUser:
+                    userId: usr_b07
+                    displayName: Bob Ops
+                  activatedAt: '2025-03-01T16:20:00Z'
                 windowDays: 30
                 paymentAmount:
                   amount: '300000'
@@ -1210,6 +1227,280 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /export-datasets:
+    get:
+      tags:
+        - export-tasks
+      operationId: listExportDatasets
+      x-required-privilege: stat:export-task:create
+      summary: 可选的数据集与字段目录
+      description: |
+        本人可选的数据集，每个带字段目录（字段码、展示名，顺序即默认列序）与是否必填日期范围。数据集另要对应列表的权限点，没有的不在本列表：商户档案与商户经营汇总要 `mops:merchant-export:create`，商户服务开通要 `chcfg:config:view`，交易要 `txadm:payment-export:create`，清算要 `clr:settlement-export:create`。
+
+        字段展示名按 `Accept-Language`。
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExportDataset'
+              example:
+                items:
+                  - dataType: TRANSACTIONS
+                    displayName: 交易
+                    dateRangeRequired: true
+                    fields:
+                      - fieldKey: orderNo
+                        displayName: 订单号
+                      - fieldKey: paidAt
+                        displayName: 支付时间
+                  - dataType: SUMMARY
+                    displayName: 商户经营汇总
+                    dateRangeRequired: false
+                    fields:
+                      - fieldKey: merchantCode
+                        displayName: 商户码
+                      - fieldKey: netAmount
+                        displayName: 净额
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /export-tasks:
+    get:
+      tags:
+        - export-tasks
+      operationId: listExportTasks
+      x-required-privilege: stat:export-task:create
+      summary: 本人的导出任务（分页）
+      description: |
+        本人建的、未删除的任务，按建任务时间从新到旧。他人的任务不出现。状态见 `ExportTaskStatus`；只有 `DONE` 的可下载。
+      parameters:
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ExportTask'
+              example:
+                total: 1
+                data:
+                  - exportTaskId: ext_0k3m
+                    taskName: 交易 2026-11-30
+                    dataType: TRANSACTIONS
+                    from: '2026-01-01'
+                    to: '2026-10-31'
+                    fieldKeys:
+                      - orderNo
+                      - paidAt
+                    format: XLSX
+                    status: DONE
+                    rowCount: 250000
+                    fileFormat: ZIP
+                    fileSize: 18350112
+                    createdAt: '2026-11-30T15:02:00Z'
+                    finishedAt: '2026-11-30T15:09:40Z'
+                    expiresAt: '2026-12-07T15:09:40Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+    post:
+      tags:
+        - export-tasks
+      operationId: createExportTask
+      x-required-privilege: stat:export-task:create
+      summary: 建导出任务
+      description: |
+        建一条排队中的任务，在后台生成；生成时读当时的数据，范围按本人在生成时的数据范围求值。表头与枚举按本人的用户语言。不受各页列表导出的行数上限约束，列表导出超上限时也不会自动转成这里的任务。
+
+        **产物**：`CSV` 行数超过单文件上限时按行拆成多个 CSV、打成一个 zip；`XLSX` 行数超过 XLSX 行数上限时改出 CSV、再按 CSV 拆分，未超的出一个 XLSX 文件。两个上限都是平台设定。
+
+        **什么时候拒绝**（不建任务）：
+
+        - 没有该数据集要的权限点 → `403`。
+        - 交易与清算缺 `from` 或 `to`、`to` 早于 `from`、跨度超过平台设定的自然月数（默认 12；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
+        - `fieldKeys` 为空、有目录外的字段码或重复 → `400`。
+
+        **生成时失败**：本人到生成时已停用、已移除或已无该数据集的权限点，或读数失败，任务转 `FAILED`，不出文件、不出部分文件。
+
+        **幂等**：`Idempotency-Key`。同键同请求体重发返回首次建的那条；同键改请求体 → `409`·`908003`；首次请求还在处理 → `409`·`908002`，稍后同键同请求体重发。
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportTaskCreate'
+            example:
+              dataType: TRANSACTIONS
+              from: '2026-01-01'
+              to: '2026-10-31'
+              fieldKeys:
+                - orderNo
+                - paidAt
+              format: XLSX
+      responses:
+        '201':
+          description: 已建，排队中
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportTask'
+              example:
+                exportTaskId: ext_0k3m
+                taskName: 交易 2026-11-30
+                dataType: TRANSACTIONS
+                from: '2026-01-01'
+                to: '2026-10-31'
+                fieldKeys:
+                  - orderNo
+                  - paidAt
+                format: XLSX
+                status: QUEUED
+                createdAt: '2026-11-30T15:02:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /export-tasks/{exportTaskId}:
+    parameters:
+      - $ref: '#/components/parameters/ExportTaskIdPath'
+    delete:
+      tags:
+        - export-tasks
+      operationId: deleteExportTask
+      x-required-privilege: stat:export-task:create
+      summary: 删除任务
+      description: |
+        删除后任务不再出现在列表里，产物不可下载。生成中的不能删，先取消。
+
+        - 任务在生成中 → `409`·`308901`，任务不变。
+        - 任务不存在、已删除或不是本人建的 → `404`。
+
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `404`，说明已经删除。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已删除
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308901
+  /export-tasks/{exportTaskId}/cancellation:
+    parameters:
+      - $ref: '#/components/parameters/ExportTaskIdPath'
+    post:
+      tags:
+        - export-tasks
+      operationId: cancelExportTask
+      x-required-privilege: stat:export-task:create
+      summary: 取消任务
+      description: |
+        排队中与生成中的任务可取消，转 `CANCELED`；生成中取消的不出文件。
+
+        - 任务不在排队中或生成中 → `409`·`308901`，任务不变。
+        - 任务不存在、已删除或不是本人建的 → `404`。
+
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`；重读列表即可看到已取消。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 已取消，返回任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportTask'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308901
+  /export-tasks/{exportTaskId}/retries:
+    parameters:
+      - $ref: '#/components/parameters/ExportTaskIdPath'
+    post:
+      tags:
+        - export-tasks
+      operationId: retryExportTask
+      x-required-privilege: stat:export-task:create
+      summary: 重试任务
+      description: |
+        失败、已取消与已过期的任务可重试：按原数据集、日期范围、字段与格式重新排队，生成时读当时的数据，不复现上次的结果。
+
+        - 任务不存在、已删除或不是本人建的 → `404`，先于下面两条判定。
+        - 本人已没有该数据集要的权限点（见 `listExportDatasets`）→ `403`，任务不变。
+        - 任务不在失败、已取消或已过期 → `409`·`308901`，任务不变。
+
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`；重读列表即可看到已重新排队。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 已重新排队，返回任务
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportTask'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308901
+  /export-tasks/{exportTaskId}/file:
+    parameters:
+      - $ref: '#/components/parameters/ExportTaskIdPath'
+    get:
+      tags:
+        - export-tasks
+      operationId: getExportTaskFile
+      x-required-privilege: stat:export-task:create
+      summary: 产物的下载地址
+      description: |
+        返回已完成任务产物的短时下载地址，到 `expiresAt` 失效；失效后重调取新地址，文件不变。产物自任务完成起保留平台设定的天数（默认 7），过了即不可下载、任务转 `EXPIRED`。
+
+        - 任务不存在、已删除或不是本人建的 → `404`，先于下面两条判定。
+        - 本人已没有该数据集要的权限点（见 `listExportDatasets`）→ `403`。
+        - 任务未完成，或已过保留期 → `409`·`308902`。
+      responses:
+        '200':
+          description: 短时下载地址
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileAccessUrl'
+              example:
+                url: https://storage.example.com/private/exports/2026/11/fil_8x2q.zip?X-Amz-Expires=300&X-Amz-Signature=...
+                expiresAt: '2026-11-30T15:20:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308902
 components:
   securitySchemes:
     cookieAuth:
@@ -1379,6 +1670,13 @@ components:
       description: 机构标识。不存在或不在本人可见范围内 → `404`。
       schema:
         $ref: '#/components/schemas/PartnerId'
+    ExportTaskIdPath:
+      name: exportTaskId
+      in: path
+      required: true
+      description: 任务编号。不存在、已删除或不是本人建的 → `404`。
+      schema:
+        $ref: '#/components/schemas/ExportTaskId'
     PageNum:
       name: pageNum
       in: query
@@ -1417,6 +1715,15 @@ components:
         type: string
         minLength: 2
         maxLength: 256
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 幂等键(写接口;两段命中语义——同键同 payload → 返首次结果 / 同键异 payload → 拒 409·908003;同键首次请求还在处理 → 409·908002。缺键 → 400·904002)
+      schema:
+        type: string
+        minLength: 1
+        pattern: .*\S.*
   schemas:
     StatPeriod:
       type: string
@@ -1663,6 +1970,7 @@ components:
       type: object
       additionalProperties: false
       required:
+        - basicInfo
         - windowDays
         - paymentAmount
         - paymentCount
@@ -1674,6 +1982,8 @@ components:
         - familyDistribution
         - unsettledAmount
       properties:
+        basicInfo:
+          $ref: '#/components/schemas/MerchantOverviewBasicInfo'
         windowDays:
           type: integer
           minimum: 1
@@ -1736,6 +2046,35 @@ components:
         unsettledAmount:
           $ref: '#/components/schemas/Money'
           description: 未清算金额 = 当前待结算（现值，同商户资金概览的「待结算」）；从未过账为 0。
+    MerchantOverviewBasicInfo:
+      type: object
+      additionalProperties: false
+      description: 商户概览的基础信息，取商户主档与此刻生效的归属。
+      required:
+        - merchantCode
+      properties:
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+        tradeName:
+          type: string
+          minLength: 1
+          description: 经营名；未激活的商户可能没有，此时不返回。
+        legalName:
+          type: string
+          minLength: 1
+          description: 法定名称；未填时不返回。
+        partner:
+          allOf:
+            - $ref: '#/components/schemas/PartnerRef'
+          description: 此刻生效的所属机构；直营或无归属时不返回。
+        bdUser:
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
+          description: 此刻生效的归属销售；无归属时不返回。
+        activatedAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 开户时间（激活时刻）；未激活时不返回。
     PlatformTradeMonthlyReportList:
       type: object
       additionalProperties: false
@@ -2446,6 +2785,170 @@ components:
               enabled:
                 type: boolean
                 description: 是否启用。
+    ExportTaskId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 任务编号。
+    ExportDataType:
+      type: string
+      enum:
+        - MERCHANTS
+        - SERVICES
+        - TRANSACTIONS
+        - SETTLEMENTS
+        - SUMMARY
+      description: 数据集：`MERCHANTS` 商户档案 / `SERVICES` 商户服务开通 / `TRANSACTIONS` 交易 / `SETTLEMENTS` 清算 / `SUMMARY` 商户经营汇总。
+    ExportFormat:
+      type: string
+      enum:
+        - CSV
+        - XLSX
+      description: 建任务时选的格式。
+    ExportTaskStatus:
+      type: string
+      enum:
+        - QUEUED
+        - RUNNING
+        - DONE
+        - FAILED
+        - CANCELED
+        - EXPIRED
+      description: '`QUEUED` 排队中 / `RUNNING` 生成中 / `DONE` 已完成（可下载）/ `FAILED` 失败 / `CANCELED` 已取消 / `EXPIRED` 已过期（过了保留期，不可下载）。'
+    ExportFieldKey:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 字段码，取数据集字段目录里的 `fieldKey`。
+    ExportDataset:
+      type: object
+      additionalProperties: false
+      required:
+        - dataType
+        - displayName
+        - dateRangeRequired
+        - fields
+      properties:
+        dataType:
+          $ref: '#/components/schemas/ExportDataType'
+        displayName:
+          type: string
+          minLength: 1
+          description: 数据集展示名。
+        dateRangeRequired:
+          type: boolean
+          description: 是否必填日期范围。必填的建任务时带 `from` / `to`；不必填的不选日期、取生成时的当前数据。
+        fields:
+          type: array
+          minItems: 1
+          description: 字段目录，顺序即默认列序。
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - fieldKey
+              - displayName
+            properties:
+              fieldKey:
+                $ref: '#/components/schemas/ExportFieldKey'
+              displayName:
+                type: string
+                minLength: 1
+                description: 字段展示名。
+    ExportTaskCreate:
+      type: object
+      additionalProperties: false
+      required:
+        - dataType
+        - fieldKeys
+        - format
+      properties:
+        dataType:
+          $ref: '#/components/schemas/ExportDataType'
+        taskName:
+          type: string
+          minLength: 1
+          maxLength: 255
+          pattern: ^.*\S.*$
+          description: 任务名，选填；不填按「数据集名 + 建任务当日」生成。
+        from:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 日期范围起（含）。只有必填日期的数据集带；与 `to` 同带。
+        to:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 日期范围止（含）。
+        fieldKeys:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/ExportFieldKey'
+          description: 选中的字段，顺序即列序；至少一个。
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+    ExportTask:
+      type: object
+      additionalProperties: false
+      required:
+        - exportTaskId
+        - taskName
+        - dataType
+        - fieldKeys
+        - format
+        - status
+        - createdAt
+      properties:
+        exportTaskId:
+          $ref: '#/components/schemas/ExportTaskId'
+        taskName:
+          type: string
+          minLength: 1
+        dataType:
+          $ref: '#/components/schemas/ExportDataType'
+        from:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 日期范围起；不选日期的数据集不返回。
+        to:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 日期范围止；同上。
+        fieldKeys:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ExportFieldKey'
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+        status:
+          $ref: '#/components/schemas/ExportTaskStatus'
+        rowCount:
+          type: integer
+          minimum: 0
+          description: 产物数据行数（不含表头）；`DONE` / `EXPIRED` 时返回。
+        fileFormat:
+          type: string
+          enum:
+            - CSV
+            - XLSX
+            - ZIP
+          description: 产物的实际形态：`ZIP` = 多个 CSV 打成的压缩包；XLSX 任务超行数上限改出 CSV 时为 `CSV` 或 `ZIP`。`DONE` / `EXPIRED` 时返回。
+        fileSize:
+          type: integer
+          minimum: 0
+          description: 产物字节数；`DONE` / `EXPIRED` 时返回。
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        finishedAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 生成结束时刻；`DONE` / `EXPIRED` / `FAILED` 时返回。
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 产物到期时刻；`DONE` / `EXPIRED` 时返回，已过期的是过期那一刻。
     YearMonth:
       type: string
       pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -2630,6 +3133,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -2678,39 +3188,16 @@ components:
         merchantName:
           type: string
           minLength: 1
-    PaymentMethod:
-      type: string
-      minLength: 1
-      maxLength: 64
-      description: 支付方式目录标识（商户开通与定价的粒度，受理模式是它的属性，如 `wechat_instore` / `wechat_online`）。取值由后端目录决定，调用方从候选集取来原样回传，按未知值安全处理。
-      examples:
-        - wechat_instore
-    ChannelId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 通道标识。
-    PartnerId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 机构标识。
-    SettlementCycleCode:
-      type: string
-      minLength: 1
-      description: 结算周期档位的**稳定取值**（`SettlementCycleOption.code`）。**对客户端不透明**——从候选集里取来原样回传， 不要解析、拼接或据其分支；**不要传展示名**（那是展示文案、不是取值）。 服务端按**提交时点**的候选集校验：不在集内 → 拒绝（错误码见所在面，带 `details` 字段级明细），**不静默回落到候选集第一项**；前端应重取候选集让用户重选。 ⚠️ **你当前选中的取值不会凭空失效**——「打开编辑框却选不中自己现在的档位」「草稿存不回去」这类情形不会发生，无需为此写兜底。
     MerchantCode:
       type: string
       minLength: 1
       maxLength: 20
       description: 对外商户码。
-    MerchantStatus:
+    PartnerId:
       type: string
-      enum:
-        - PENDING_ACTIVATION
-        - ACTIVE
-        - FROZEN
-      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。已关户的商户不出现。
+      minLength: 1
+      maxLength: 32
+      description: 机构标识。
     PartnerRef:
       type: object
       additionalProperties: false
@@ -2742,6 +3229,60 @@ components:
         displayName:
           type: string
           minLength: 1
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
+    PaymentMethod:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 支付方式目录标识（商户开通与定价的粒度，受理模式是它的属性，如 `wechat_instore` / `wechat_online`）。取值由后端目录决定，调用方从候选集取来原样回传，按未知值安全处理。
+      examples:
+        - wechat_instore
+    ChannelId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 通道标识。
+    SettlementCycleCode:
+      type: string
+      minLength: 1
+      description: 结算周期档位的**稳定取值**（`SettlementCycleOption.code`）。**对客户端不透明**——从候选集里取来原样回传， 不要解析、拼接或据其分支；**不要传展示名**（那是展示文案、不是取值）。 服务端按**提交时点**的候选集校验：不在集内 → 拒绝（错误码见所在面，带 `details` 字段级明细），**不静默回落到候选集第一项**；前端应重取候选集让用户重选。 ⚠️ **你当前选中的取值不会凭空失效**——「打开编辑框却选不中自己现在的档位」「草稿存不回去」这类情形不会发生，无需为此写兜底。
+    MerchantStatus:
+      type: string
+      enum:
+        - PENDING_ACTIVATION
+        - ACTIVE
+        - FROZEN
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。已关户的商户不出现。
+    WebUrl:
+      type: string
+      pattern: ^https?://\S+$
+      description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
+    FileAccessUrl:
+      type: object
+      additionalProperties: false
+      description: 现签的短时效文件访问地址。
+      required:
+        - url
+        - expiresAt
+      properties:
+        url:
+          $ref: '#/components/schemas/WebUrl'
+          description: 访问地址，不要持久化、不要分享。
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 地址到期的时刻。
   responses:
     AdminBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见管理后台约定与 API 基础约定「错误响应体」。

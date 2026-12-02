@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.0.4
+  version: 2.1.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -126,7 +126,7 @@ paths:
       x-required-privilege: orgbd:partner:manage
       summary: 新建机构
       description: |
-        新建一个机构。只有机构名称必填；不传 `commissionEnabled` = 计算分润。新机构为启用中。机构名称不要求唯一。
+        新建一个机构。机构名称与联系电话必填；不传 `commissionEnabled` = 计算分润。新机构为启用中。机构名称不要求唯一。
 
         建成后可随即邀请该机构的首个机构账号：另调 staff 契约的 `createStaff`（数据范围 `partner`、`partnerId` 为新机构）。两次调用互相独立，邀请失败时机构保留，之后在后台账号处以该机构为所属机构再邀请；邀请另需建号权限，没有时只建机构。
 
@@ -135,7 +135,7 @@ paths:
         **什么时候拒绝**（不建）：
 
         - `308754` 所选上级机构不可选：不存在、已停用，或本身已有上级（只两层）。
-        - 名称缺失、字段超长、邮箱格式不对 → `400`。
+        - 名称或联系电话缺失、字段超长、邮箱格式不对 → `400`。
 
         记入操作审计。
       parameters:
@@ -217,7 +217,7 @@ paths:
         **什么时候拒绝**（机构不变）：
 
         - `308754` 上级机构不可选：不存在、已停用、本身已有上级、就是本机构，或本机构已有下级机构（只两层）。只在新设或更换上级时判；`parentPartnerId` 与现值相同时不判，上级已停用的机构照常可改其他资料。
-        - 名称缺失、`commissionEnabled` 缺失、字段超长、邮箱格式不对 → `400`。
+        - 名称、联系电话或 `commissionEnabled` 缺失、字段超长、邮箱格式不对 → `400`。迁入时没有电话的机构，改其他资料也须同时补上电话。
 
         按目标值写，不挂幂等键。有改动时记入操作审计（带改动字段的前后值）。
       parameters:
@@ -232,6 +232,7 @@ paths:
               partnerName: Maple Partners
               commissionEnabled: false
               contactName: Linda Wu
+              contactPhone: '+16045550188'
       responses:
         '200':
           description: 改后的机构详情
@@ -1622,6 +1623,7 @@ components:
       description: 新建机构。不传 `commissionEnabled` = 计算分润。
       required:
         - partnerName
+        - contactPhone
       properties:
         partnerName:
           type: string
@@ -1643,7 +1645,7 @@ components:
           type: string
           minLength: 1
           maxLength: 40
-          description: 联系电话。
+          description: 联系电话，必填。
         contactEmail:
           type: string
           format: email
@@ -1666,6 +1668,7 @@ components:
         - $ref: '#/components/schemas/PartnerCreate'
       required:
         - partnerName
+        - contactPhone
         - commissionEnabled
       unevaluatedProperties: false
     PartnerCreated:
@@ -2479,6 +2482,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$

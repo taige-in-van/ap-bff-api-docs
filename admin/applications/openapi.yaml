@@ -1,16 +1,16 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.8.1
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的审核中心与代客建档契约：四类申请（入驻、受理模式开通、插件入口开通、结算信息变更）的审核队列、详情、文件取用与决定，通过入驻申请前的禁入名单比对；代客建档（新建商户，或为已有主商户建子商户）的检查、建档、逐步填资料（含议价条款）、一键复制主商户资料、上传、生成合同并发确认链接、代补料后代提交、撤回；线上平台标识补录待办。
+    管理后台 React SPA 消费的审核中心与代客建档契约：四类申请（入驻、受理模式开通、插件入口开通、结算信息变更）的审核队列、详情、文件取用与决定，通过入驻申请前的禁入名单比对；代客建档（新建商户，或为已有主商户建子商户）的检查、建档、逐步填资料（含议价条款）、一键复制主商户资料、上传、给 Owner 发继续填写链接、生成合同并发确认链接、代补料后代提交、撤回；线上平台标识补录待办。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
-    - 代客建档、发起确认挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
+    - 代客建档、发继续填写链接、发起确认挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
     - 决定、代提交、撤回带状态前置，同一申请重复提交时后到者按状态不符拒绝，不挂幂等键；逐步保存与一键复制主商户资料是置值写，不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
@@ -28,7 +28,7 @@ tags:
     description: 四类申请的审核队列、详情、文件取用与决定。
   - name: assisted-onboarding
     x-displayName: 代客建档
-    description: 代客建档：检查、建档、逐步填资料、一键复制主商户资料、上传、发起确认、代提交、撤回（按使用顺序排列）。
+    description: 代客建档：检查、建档、逐步填资料、一键复制主商户资料、上传、发继续填写链接、发起确认、代提交、撤回（按使用顺序排列）。
 paths:
   /applications:
     get:
@@ -39,6 +39,8 @@ paths:
       summary: 审核队列（筛选、排序、分页）
       description: |
         四类申请同一个列表，每行带申请类型。不传 `status` 时只列审核中的申请；草稿与已撤回的申请不进待审列表，要看须显式按状态筛。
+
+        按决定日期筛（`decidedFrom` / `decidedTo`）可与状态组合，如某段时间内被拒的入驻申请；两端成对传或都不传，不设默认区间（默认队列只列审核中的申请，它们还没有决定时间）。只传一端、`decidedTo` 早于 `decidedFrom` → `400`。按决定日期筛时没决定过的申请不出现。
       parameters:
         - name: applicationType
           in: query
@@ -80,6 +82,18 @@ paths:
             type: string
             minLength: 1
             maxLength: 128
+        - name: decidedFrom
+          in: query
+          required: false
+          description: 最近一次决定的起始日期（含当日，平台运营时区）。与 `decidedTo` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: decidedTo
+          in: query
+          required: false
+          description: 最近一次决定的截止日期（含当日，平台运营时区）。与 `decidedFrom` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
         - name: sortField
           in: query
           required: false
@@ -226,7 +240,7 @@ paths:
         - 受理模式开通：`acceptanceMode` 与 `paymentMethods`；线上模式另带 `typeOfOnlineService` 与 `websiteUrl`（商户资料当前值）。改线上服务类型或网址触发的复审也是这一类，`paymentMethods` 为空。
         - 插件入口开通：`entryPoint` 与 `storeUrl`；改店铺网址触发的复审也是这一类。
 
-        `blocklistHits` 是本次读取时与禁入名单比对的命中项（仅入驻申请比对，无命中为空数组）；`history` 按时间列出每次提交、决定与代客建档的操作。查看不进操作审计。
+        `complianceGate` 是商户当前的合规结论（各类申请都带）；代客建档的入驻申请 Owner 签署过的，另带 `complianceDeclaration`：最近一次签署时在签字页填的合规声明与确认项，只读。`blocklistHits` 是本次读取时与禁入名单比对的命中项（仅入驻申请比对，无命中为空数组）；`history` 按时间列出每次提交、决定与代客建档的操作。查看不进操作审计。
       responses:
         '200':
           description: OK
@@ -292,6 +306,12 @@ paths:
                       fileName: owner-id.jpg
                       fileSize: 880640
                       uploadedAt: '2026-10-15T14:08:00Z'
+                complianceGate:
+                  status: ALLOWED
+                  setBy:
+                    userId: usr_a12
+                    displayName: Compliance Officer
+                  setAt: '2026-10-16T07:30:00Z'
                 blocklistHits: []
                 history:
                   - at: '2026-10-16T08:00:00Z'
@@ -396,7 +416,7 @@ paths:
       description: |
         对审核中的申请下决定：
 
-        - `APPROVED`：通过。入驻申请通过即商户激活，同一次完成；结算信息变更通过即新账户生效、新周期随后生效；开通申请通过后，入口能否使用由通道进件与产品配置后续置位决定；线上服务类型或网址复审（无支付方式）通过后无变化、不建签约。入驻申请通过前与禁入名单比对，命中即拒绝。
+        - `APPROVED`：通过。入驻申请通过即商户激活，同一次完成；结算信息变更通过即新账户生效、新周期随后生效；开通申请通过后，入口能否使用由通道进件与产品配置后续置位决定；线上服务类型或网址复审（无支付方式）通过后无变化、不建签约。入驻申请通过须商户合规结论为放行（`ALLOWED`），并与禁入名单比对，命中即拒绝；其余三类申请不看合规结论。
         - `REJECTED`：拒绝，`remark` 必填，作为拒绝说明。结算信息变更被拒，旧值保留。
         - `MORE_INFO_REQUIRED`：要求补料，只用于入驻申请；`missingFields` 至少一项，不带原因、不给商户发邮件。
 
@@ -411,6 +431,7 @@ paths:
 
         - `308201` 申请已不在审核中（他人先决定过，或已撤回），或同一申请另一决定正在处理，重读详情；已通过但新周期尚未同步的结算信息变更再次「通过」不算，见上。
         - `308207` 结算信息变更申请已通过、新周期尚未同步，不能拒绝；重发「通过」即补做同步。
+        - `308209` 通过入驻申请时商户合规结论不是放行（未核或拦截），`context.complianceGateStatus` 带当前结论；申请不变。先在商户详情设合规结论为放行，再通过。
         - `308202` 入驻申请禁入名单命中，`context.blocklistHits` 列出命中项（法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上相同的注册号、联系人或电话一并列出）；不能通过。确属误伤时，先在风控的商户禁入名单里解除该名单项，再通过。
         - `304201` 对非入驻申请要求补料。
         - 拒绝没填说明、要求补料没给待补项 → `400`。
@@ -455,6 +476,7 @@ paths:
         - 308201
         - 308202
         - 308207
+        - 308209
   /assisted-onboarding-checks:
     post:
       tags:
@@ -704,6 +726,49 @@ paths:
         - 304205
         - 308201
         - 308204
+  /applications/{applicationId}/resume-links:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationIdPath'
+    post:
+      tags:
+        - assisted-onboarding
+      operationId: createApplicationResumeLink
+      x-required-privilege: mrev:assisted-onboarding:manage
+      summary: 代客建档：给 Owner 发继续填写链接
+      description: |
+        把建了一半的草稿交给 Owner 自己补完：向 Owner 登录邮箱（为已有主商户建的子商户即主商户 Owner 的登录邮箱）发一个免登录的继续填写链接，返回链接到期时刻。链接有效期由平台设定（默认 7 天）。
+
+        - Owner 凭链接查看并修改入驻五步资料与文件，议价条款与登录邮箱只读；改动写入同一份草稿，运营在此期间同样可改。
+        - Owner 提交后系统即生成合同、发确认链接（同 `createApplicationSignatureRequest`），这次确认的发起人记为发继续填写链接的人；继续填写链接随之失效。
+        - 再发一次即生成新链接，前一封里的链接失效；发起确认、撤回或到期后链接失效。
+
+        只对草稿、且没有待签署的确认（未发起过、或最近一次已作废、已过期或已提异议）的代客建档申请可用；待补料的申请由运营代补，不发本链接；Owner 已签署、因开通准备暂未完成仍为草稿的，由运营代提交（`submitAssistedApplication`），也不发本链接。
+
+        幂等基准：`Idempotency-Key`。同键重放回首次结果、不再发信；换键即发新链接。记入操作审计。
+
+        **什么时候拒绝**：
+
+        - `308201` 申请不是草稿，或 Owner 已签署（含签署后仍为草稿的）。
+        - `308204` 不是代客建档的申请。
+        - `308210` 已发起确认、确认链接未到期，Owner 还没签署也没提异议；先等 Owner 处理或改资料使其作废。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: 已发出继续填写链接
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResumeLinkCreated'
+              example:
+                expiresAt: '2026-10-23T08:00:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308201
+        - 308204
+        - 308210
   /applications/{applicationId}/signature-requests:
     parameters:
       - $ref: '#/components/parameters/ApplicationIdPath'
@@ -949,6 +1014,7 @@ components:
         - type: object
           required:
             - missingFields
+            - complianceGate
             - blocklistHits
             - history
           properties:
@@ -1005,6 +1071,11 @@ components:
               description: 每次发起确认的记录，从新到旧；仅代客建档的入驻申请返回。
               items:
                 $ref: '#/components/schemas/SignatureRequest'
+            complianceGate:
+              $ref: '#/components/schemas/ComplianceGate'
+            complianceDeclaration:
+              $ref: '#/components/schemas/ComplianceDeclaration'
+              description: 最近一次签署时 Owner 在签字页填的合规声明与确认项；仅代客建档的入驻申请、且 Owner 签署过时返回。
             blocklistHits:
               type: array
               description: 与禁入名单比对的命中项；仅入驻申请比对，其余类型与无命中均为空数组。只列法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
@@ -1204,11 +1275,12 @@ components:
         - approved
         - rejected
         - more_info_required
+        - resume_link_sent
         - signature_requested
         - signed
         - disputed
         - withdrawn
-      description: 申请历史的动作：`created` 代客建档 / `updated` 代客建档改资料 / `submitted` 提交 / `resubmitted` 补料后重提 / `approved` 通过 / `rejected` 拒绝 / `more_info_required` 要求补料 / `signature_requested` 发起确认 / `signed` Owner 签署 / `disputed` Owner 提异议 / `withdrawn` 撤回。
+      description: 申请历史的动作：`created` 代客建档 / `updated` 代客建档改资料 / `submitted` 提交 / `resubmitted` 补料后重提 / `approved` 通过 / `rejected` 拒绝 / `more_info_required` 要求补料 / `resume_link_sent` 发继续填写链接 / `signature_requested` 发起确认 / `signed` Owner 签署 / `disputed` Owner 提异议 / `withdrawn` 撤回。
     ApplicationHistoryEntry:
       type: object
       additionalProperties: false
@@ -1473,6 +1545,112 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           description: 确认链接到期的时刻。
+    ResumeLinkCreated:
+      type: object
+      additionalProperties: false
+      required:
+        - expiresAt
+      properties:
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 继续填写链接到期的时刻。
+    DeclarationAnswer:
+      type: object
+      additionalProperties: false
+      description: 签字页的一问：答「是」或「否」，答「是」时带说明。
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          enum:
+            - 'yes'
+            - 'no'
+          description: '`yes` 是 / `no` 否。'
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 说明；仅 `answer = yes` 返回。境外往来一问的说明是往来的国家或地区。
+    ComplianceDeclaration:
+      type: object
+      additionalProperties: false
+      description: Owner 在代客建档签字页随签署填的合规声明与确认项（一次签署一份，随签署件留存）。六条确认签署时须全部勾选，所以签署过的都为 `true`。
+      required:
+        - signatureRequestId
+        - signedAt
+        - thirdParty
+        - pep
+        - foreignTies
+        - bankruptcy
+        - legalActions
+        - confirmations
+        - signerName
+        - signerTitle
+      properties:
+        signatureRequestId:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: 这份声明所在的签署请求，对应 `signatureRequests` 里状态为 `SIGNED` 的那一条。
+        signedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 签署时刻。
+        thirdParty:
+          $ref: '#/components/schemas/DeclarationAnswer'
+          description: 是否代他人收款（代表他人或按他人指示行事）。
+        pep:
+          $ref: '#/components/schemas/DeclarationAnswer'
+          description: 董事、受益所有人、授权签署人或实际控制人中是否有政治公众人物（PEP）、国际组织负责人或其家属、密切关系人。
+        foreignTies:
+          $ref: '#/components/schemas/DeclarationAnswer'
+          description: 公司或其所有人、董事、签署人是否有加拿大境外的业务、供应商或银行往来。
+        bankruptcy:
+          $ref: '#/components/schemas/DeclarationAnswer'
+          description: 是否已申请破产或有未决的破产程序。
+        legalActions:
+          $ref: '#/components/schemas/DeclarationAnswer'
+          description: 是否有未了结的判决、索赔或监管处罚。
+        confirmations:
+          type: object
+          additionalProperties: false
+          description: 六条确认。
+          required:
+            - authorized
+            - notifyChanges
+            - eSign
+            - privacy
+            - individualsConsent
+            - pad
+          properties:
+            authorized:
+              type: boolean
+              description: 有权代表公司签署，所填资料真实完整。
+            notifyChanges:
+              type: boolean
+              description: 董事、所有人、签署人、业务、地址或银行账户变化时及时通知。
+            eSign:
+              type: boolean
+              description: 同意以电子方式签署与交付。
+            privacy:
+              type: boolean
+              description: 同意按隐私政策收集、使用与披露个人信息，含身份核验与名单筛查。
+            individualsConsent:
+              type: boolean
+              description: 已取得申请所列各人的同意。
+            pad:
+              type: boolean
+              description: 有权代表结算账户签署并同意预授权扣款（PAD）协议。
+        signerName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 签署人全名。
+        signerTitle:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 签署人职位。
     MerchantAppIdTodo:
       type: object
       additionalProperties: false
@@ -1516,6 +1694,13 @@ components:
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
+    LocalDate:
+      type: string
+      format: date
+      description: |
+        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
+      examples:
+        - '2026-08-01'
     DiagnosticDetail:
       type: string
       description: '**诊断描述的单一口径**——凡叫「detail / resultDetail」这类的字段都用本类型，语义只此一份、各处不再复述。 面向排查（日志 / 客服 / 配合 `traceId` 定位），**不是给终端用户看的文案、也不做本地化**。 **不要直接展示本字段，也不要拿它做分支依据**；用户可见文案与分支依据另有结构化来源 （失败响应看 `code`，`200` 响应体内的失败态看该端点自己的原因枚举）。'
@@ -1687,6 +1872,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -1998,13 +2190,6 @@ components:
         - plugin_allvalue
         - plugin_allvalue_xhs
       description: 费率专用行所属的插件入口。
-    LocalDate:
-      type: string
-      format: date
-      description: |
-        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
-      examples:
-        - '2026-08-01'
     FeeRateWrite:
       type: object
       additionalProperties: false
@@ -2089,6 +2274,28 @@ components:
         - plugin_allvalue
         - plugin_allvalue_xhs
         - system
+    ComplianceGateStatus:
+      type: string
+      enum:
+        - PENDING
+        - ALLOWED
+        - BLOCKED
+      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；解冻遇 `BLOCKED` 被拒。
+    ComplianceGate:
+      type: object
+      additionalProperties: false
+      description: 商户当前的合规结论。新建与迁入的商户为 `PENDING`、没有设置人与设置时刻。
+      required:
+        - status
+      properties:
+        status:
+          $ref: '#/components/schemas/ComplianceGateStatus'
+        setBy:
+          $ref: '#/components/schemas/UserRef'
+          description: 最近一次设置的后台用户；从未设置过不返回本键。
+        setAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 最近一次设置的时刻；从未设置过不返回本键。
     FileAccessUrl:
       type: object
       additionalProperties: false

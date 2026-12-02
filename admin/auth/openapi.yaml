@@ -1,16 +1,16 @@
 openapi: 3.1.0
 info:
   title: 管理后台 登录与个人设置 — 前端契约面
-  version: 2.6.1
+  version: 2.7.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的登录与个人设置契约：登录与会话（密码 + 动态码、首次登录内绑定验证器、受信浏览器、企业微信扫码、当前会话、登出）、忘记密码、邮件链接落地页（受邀设密、确认新登录邮箱），以及本人资料、改密、重绑验证器、企业微信绑定与本人登录 IP 白名单。
+    管理后台 React SPA 消费的登录与个人设置契约：登录与会话（密码 + 动态码、首次登录内绑定验证器、受信浏览器、企业微信扫码、当前会话、登出、换发受众为 Hub 的短时令牌）、忘记密码、邮件链接落地页（受邀设密、确认新登录邮箱），以及本人资料、更换登录邮箱、改密、重绑验证器、企业微信绑定与本人登录 IP 白名单。
     浏览器持 httpOnly 会话 cookie（登录后 set-cookie），字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
-    - 认证类（登录、动态码、扫码、登出）与多步挑战类（找回密码、邮件链接、重绑验证器）按流程语义不挂 `Idempotency-Key`；改密挂；天然幂等的改资料、改白名单、解绑不挂。
+    - 认证类（登录、动态码、扫码、登出、换发 Hub 令牌）与多步挑战类（找回密码、邮件链接、重绑验证器、更换登录邮箱）按流程语义不挂 `Idempotency-Key`；改密挂；天然幂等的改资料、改白名单、解绑不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`；公开端点（`security: []`）无会话、不带。
 servers:
   - url: /api/admin/v1
@@ -33,6 +33,9 @@ tags:
   - name: me
     x-displayName: 本人资料
     description: 本人资料与本人登录 IP 白名单。
+  - name: email
+    x-displayName: 更换登录邮箱
+    description: 本人更换自己的登录邮箱：先核本人身份（验证器动态码；验证器未绑定时为当前邮箱的验证码），再验证新邮箱。
   - name: security
     x-displayName: 账户安全
     description: 改密与重绑验证器。管理后台账号必须启用验证器，没有关闭入口。
@@ -283,6 +286,43 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /auth/sessions/current/hub-tokens:
+    post:
+      tags:
+        - sessions
+      operationId: createHubToken
+      x-required-privilege: session
+      summary: 换发受众为 Hub 的短时令牌（页面带给 Hub 服务端）
+      description: |
+        页面要用 Hub 的功能时调用：为当前会话的后台用户换发一张令牌，页面把它带给 Hub 服务端，Hub 用配置下发的公钥离线验签、按令牌里的登录邮箱认人。
+
+        - 令牌只说明是哪一个后台用户（用户标识、登录邮箱），不带 v2 的角色与权限点；Hub 功能谁能用由 Hub 按自己的角色判。
+        - 有效期由平台设定（默认 15 分钟），不续期；到 `expiresAt` 前页面可再调一次换新的。
+        - 本接口只认会话 cookie：拿这张令牌调管理后台的任何接口（含本接口）都按未登录拒绝。
+        - 换发后账号被停用、会话被强制下线或登出，已换出的令牌到期前 Hub 仍可能接受；此后再换发即拒。
+
+        **什么时候拒绝**：
+
+        - 会话已失效、账号已停用或管理后台身份已移除 → `401`（同其他受保护接口）。
+        - `308004` 账号没有登录邮箱，Hub 无从认人。
+
+        换发不进操作审计。认证类签发，不挂幂等键，重试即重新换发。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: 已换发
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HubToken'
+              example:
+                token: eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Imh1Yi0xIn0.PAYLOAD.SIGNATURE
+                expiresAt: '2026-12-01T08:15:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308004
   /auth/password-resets:
     post:
       tags:
@@ -534,6 +574,211 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /me/email/changes:
+    post:
+      tags:
+        - email
+      operationId: requestMyLoginEmailChange
+      x-required-privilege: session
+      summary: 更换登录邮箱 — 发起（返回身份校验方式）
+      description: |
+        发起本人更换登录邮箱，返回 `challengeId` 串起后续步骤。身份校验方式按 `identityVerification`：
+
+        - `MFA_TOTP`：已绑定验证器，下一步填验证器上的动态码，本步不发邮件。
+        - `OLD_EMAIL_OTP`：验证器未绑定（重绑验证器第 1 步后没做完），本步即向当前登录邮箱发 6 位验证码，投递信息见 `otpDelivery`。
+
+        同一个人的登录邮箱同时只有一笔改动在途，含管理员在后台账号里为本人发起的那一笔：新发起顶掉上一笔，上一笔再提交返回 `306002`。改登录邮箱不影响本人现有会话。
+
+        **什么时候拒绝**：
+
+        - `966006` 冷却未到，等 `context.cooldownSeconds` 秒后再发起；在途那一笔不被顶掉。
+        - `308004` 账号没有登录邮箱（用户名登录的账号），不能自助改。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '201':
+          description: 改登录邮箱的请求已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginEmailChangeChallenge'
+              examples:
+                totp:
+                  summary: 已绑定验证器
+                  value:
+                    challengeId: chg_6b1d3f8a90
+                    identityVerification: MFA_TOTP
+                oldEmail:
+                  summary: 验证器未绑定，已向当前邮箱发码
+                  value:
+                    challengeId: chg_6b1d3f8a91
+                    identityVerification: OLD_EMAIL_OTP
+                    otpDelivery:
+                      deliveredTo: a***@example.com
+                      cooldownSeconds: 60
+                      expiresAt: '2026-12-01T10:04:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308004
+        - 966006
+  /me/email/changes/{challengeId}/identity:
+    post:
+      tags:
+        - email
+      operationId: verifyMyLoginEmailChangeIdentity
+      x-required-privilege: session
+      summary: 更换登录邮箱 — 第 1 步身份校验（动态码或当前邮箱的验证码）
+      description: |-
+        发起时返回 `MFA_TOTP` 的填验证器上的当前 6 位动态码，返回 `OLD_EMAIL_OTP` 的填当前登录邮箱收到的验证码。通过后才能提交新邮箱；已通过、还没提交新邮箱时再提交，视同通过。
+
+        **什么时候拒绝**：
+
+        - `304001` 码错、还有次数；剩余次数见 `context.attemptsRemaining`。
+        - `306003` 错到上限，这笔改动作废，须重新发起。
+        - `306002` 这笔改动已过期、已完成或已被顶掉。
+      parameters:
+        - $ref: '#/components/parameters/EmailChangeChallengeId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpCodeSubmission'
+            example:
+              code: '123456'
+      responses:
+        '204':
+          description: 身份已校验，可提交新邮箱
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 304001
+        - 306002
+        - 306003
+  /me/email/changes/{challengeId}/address:
+    post:
+      tags:
+        - email
+      operationId: submitMyNewLoginEmail
+      x-required-privilege: session
+      summary: 更换登录邮箱 — 第 2 步提交新邮箱（向新邮箱发验证码）
+      description: |-
+        提交新邮箱，校验格式、与当前不同、未被别人使用，通过后向新邮箱发 6 位验证码。新邮箱在确认前不占用，旧邮箱照常登录。每笔改动只受理一次新邮箱，提交成功后要换邮箱须重新发起。
+
+        **什么时候拒绝**：
+
+        - `968001` 新邮箱已被别的账号使用，不发验证码。
+        - `306002` 这笔改动已过期、已完成、已被顶掉、还没过身份校验，或已提交过新邮箱。
+        - 新邮箱格式不对或与当前登录邮箱相同 → `400`（`details` 指 `newEmail`），不发验证码。
+      parameters:
+        - $ref: '#/components/parameters/EmailChangeChallengeId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - newEmail
+              properties:
+                newEmail:
+                  type: string
+                  format: email
+                  maxLength: 254
+            example:
+              newEmail: alice.new@example.com
+      responses:
+        '202':
+          description: 已受理，验证码邮件随后发到新邮箱（投递目标与重发冷却）。重发走 `resendMyLoginEmailChangeCode`。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpDelivery'
+              example:
+                deliveredTo: a***@example.com
+                cooldownSeconds: 60
+                expiresAt: '2026-12-01T10:04:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 306002
+        - 968001
+  /me/email/changes/{challengeId}/code:
+    post:
+      tags:
+        - email
+      operationId: resendMyLoginEmailChangeCode
+      x-required-privilege: session
+      summary: 更换登录邮箱 — 重发当前这一步的验证码
+      description: |-
+        重发这笔改动当前停在的那一步的验证码，旧码作废：待身份校验且方式为 `OLD_EMAIL_OTP` 时重发到当前登录邮箱，已提交新邮箱、待确认时重发到新邮箱。
+
+        **什么时候拒绝**：
+
+        - `966006` 冷却未到，等 `context.cooldownSeconds` 秒后再发。
+        - `306002` 这笔改动已过期、已完成或已被顶掉。
+        - 待身份校验且方式为 `MFA_TOTP`（没有码可重发）→ `400`。
+      parameters:
+        - $ref: '#/components/parameters/EmailChangeChallengeId'
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: 已受理，新验证码邮件随后发出
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OtpDelivery'
+              example:
+                deliveredTo: a***@example.com
+                cooldownSeconds: 60
+                expiresAt: '2026-12-01T10:08:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 306002
+        - 966006
+  /me/email/changes/{challengeId}/confirmation:
+    post:
+      tags:
+        - email
+      operationId: confirmMyLoginEmailChange
+      x-required-privilege: session
+      summary: 更换登录邮箱 — 第 3 步确认（新邮箱的验证码）
+      description: |-
+        凭新邮箱收到的验证码完成更换：登录邮箱改为新邮箱，旧邮箱收到变更通知，本人现有会话不受影响。已完成后再提交，保留期内返回同一 `204`。
+
+        **什么时候拒绝**：
+
+        - `304001` 验证码错、还有次数；剩余次数见 `context.attemptsRemaining`。
+        - `306003` 错到上限，这笔改动作废，须重新发起。
+        - `968001` 确认前新邮箱已被别的账号抢先使用，这笔改动作废，须重新发起。
+        - `306002` 这笔改动已过期、已被顶掉。
+      parameters:
+        - $ref: '#/components/parameters/EmailChangeChallengeId'
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        description: '`code` 是发到新邮箱的验证码。'
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OtpCodeSubmission'
+            example:
+              code: '654321'
+      responses:
+        '204':
+          description: 登录邮箱已更换（旧邮箱已收到变更通知）
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 304001
+        - 306002
+        - 306003
+        - 968001
   /me/login-ip-allowlist:
     put:
       tags:
@@ -805,6 +1050,13 @@ components:
       schema:
         type: string
       description: 页面当前的语言（BCP-47，如 `zh-Hans` / `fr-CA`），服务端归到 `en` / `fr` / `zh` 之一，认不出按 `en`。
+    EmailChangeChallengeId:
+      name: challengeId
+      in: path
+      required: true
+      description: 更换登录邮箱的 `challengeId`（发起时返回）。
+      schema:
+        $ref: '#/components/schemas/ChallengeId'
     CsrfToken:
       name: X-CSRF-Token
       in: header
@@ -824,6 +1076,21 @@ components:
         minLength: 1
         pattern: .*\S.*
   schemas:
+    HubToken:
+      type: object
+      additionalProperties: false
+      required:
+        - token
+        - expiresAt
+      description: 受众为 Hub 的短时令牌；页面原样带给 Hub 服务端，不要存起来复用到期后的令牌。
+      properties:
+        token:
+          type: string
+          minLength: 1
+          description: 令牌原文，页面不解析、不改动。
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 令牌到期时刻；到期前页面可再换一张。
     NewPassword:
       type: string
       format: password
@@ -1015,7 +1282,7 @@ components:
         loginId:
           $ref: '#/components/schemas/LoginId'
           readOnly: true
-          description: 登录名，本人只读；登录邮箱由管理员在后台账号里改。
+          description: 登录名：有邮箱时返回邮箱，否则返回用户名。本资料接口不改它；有登录邮箱的账号本人经 `requestMyLoginEmailChange` 起的更换流程改，管理员也可在后台账号里改。
         displayName:
           type: string
           minLength: 1
@@ -1278,6 +1545,13 @@ components:
               type: integer
               minimum: 1
               description: 导出命中行数超过上限时，当时的上限行数（上限由平台设定，前端不写死，按本键提示超过 N 行）。
+            complianceGateStatus:
+              type: string
+              enum:
+                - PENDING
+                - ALLOWED
+                - BLOCKED
+              description: 商户合规结论不允许该操作被拒时，商户当前的合规结论（`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截；页面据此提示先改结论）。
             earliestAllowedMonth:
               type: string
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
@@ -1376,6 +1650,54 @@ components:
         examples:
           - 10.0.0.0/24
           - 2001:db8::/32
+    EmailChangeVerificationMethod:
+      type: string
+      enum:
+        - MFA_TOTP
+        - OLD_EMAIL_OTP
+      description: 改登录邮箱时的身份校验方式：`MFA_TOTP` 用验证器上的码 / `OLD_EMAIL_OTP` 用发到旧邮箱的码。
+    OtpDelivery:
+      type: object
+      additionalProperties: false
+      description: 「一次性验证码已发出」的三件事（各发码入口共用同一形状）：发到哪里、多久能重发、多久失效。 客户端用 `cooldownSeconds` 启动重发倒计时、用 `expiresAt` 判断码是否仍有效；**两个都是部署可配、客户端不要写死**。 码过期 / 已用后再提交 → `410`（须重新发起，不是重输）；冷却中重发 → `429`。 ⚠️ **反枚举入口不用本形状**——若「投递目标存不存在」本身是要隐藏的事实（如找回密码）， 那里只回冷却秒数、不回 `deliveredTo`，见各自端点说明。
+      required:
+        - deliveredTo
+        - cooldownSeconds
+        - expiresAt
+      properties:
+        deliveredTo:
+          type: string
+          minLength: 1
+          readOnly: true
+          description: 脱敏投递目标（如 `o***@e***.com`）——供客户端提示「码发到哪里」。
+        cooldownSeconds:
+          type: integer
+          readOnly: true
+          minimum: 0
+          description: 重发冷却秒数（部署可配）。
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+          description: 该码的失效时间（部署可配）。
+    LoginEmailChangeChallenge:
+      type: object
+      required:
+        - challengeId
+        - identityVerification
+      description: 改登录邮箱挑战：`challengeId` 串起后续步骤；`identityVerification = OLD_EMAIL_OTP` 时带 `otpDelivery`。
+      properties:
+        challengeId:
+          $ref: '#/components/schemas/ChallengeId'
+          description: 本次改登录邮箱的挑战标识，串起后续步骤。
+        identityVerification:
+          allOf:
+            - $ref: '#/components/schemas/EmailChangeVerificationMethod'
+          description: 本次要用哪个身份因子。`OLD_EMAIL_OTP` = **旧邮箱的码已随本步发出**（见 `otpDelivery`）；`MFA_TOTP` = 无码可发，用户打开 Authenticator 取。
+        otpDelivery:
+          allOf:
+            - $ref: '#/components/schemas/OtpDelivery'
+          description: '**仅 `identityVerification = OLD_EMAIL_OTP` 时返回本键**——旧邮箱码已发出（投递目标与重发冷却）。`MFA_TOTP` 时不返回。重发走 `resendLoginEmailChangeCode`。'
     OtpCodeSubmission:
       type: object
       additionalProperties: false
