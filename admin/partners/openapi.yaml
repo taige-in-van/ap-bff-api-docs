@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.1.0
+  version: 2.2.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1105,46 +1105,6 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308503
-  /commission-report-transaction-exports:
-    post:
-      tags:
-        - commission-reports
-      operationId: createCommissionReportTransactionExport
-      x-required-privilege: orgbd:commission-export:create
-      summary: 导出提成报表的逐笔明细（xlsx）
-      description: |
-        导出一份报表的行背后的每笔收款、退款与退款回冲：商户（商户码、经营名）、归属销售、类型、订单号 / 退款号、日期、支付方式、入口、结算金额、手续费；可按 `merchantId` 缩小到一家商户。入口与报表行同一口径：专用入口照记，其余入口记为默认，不写实际受理入口。只含按当前计提判据会计入某一行的交易，落在空档、尚未算出手续费等未计提的交易不列出。
-
-        逐笔明细按导出时的归属与配置取交易：按商户 × 支付方式 × 入口 × 归属销售汇总后的流水与手续费，等于这四项都相同的报表行之和（同一组可因费率区间或方案版本不同分成多行）。报表计算之后若有改派、配置变更或交易明细变动，下一次计算之前两者可能对不上，下一次计算之后一致；报表的计算时刻见 `computedAt`。
-
-        从现有管理后台迁入的历史月份只有报表行、没有逐笔明细。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键，不记操作审计。
-
-        **什么时候拒绝**：
-
-        - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，可按商户缩小后重试。
-        - 报表不存在或在本人可见范围外 → `404`。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/AcceptLanguage'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CommissionReportTransactionExportFilter'
-            example:
-              subjectType: partner
-              subjectId: ptn_0031
-              reportMonth: 2026-10
-              settleCurrency: CAD
-              merchantId: mch_8812
-      responses:
-        '200':
-          $ref: '#/components/responses/XlsxFile'
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308503
   /staff-commission-exports:
     post:
       tags:
@@ -2192,31 +2152,6 @@ components:
           description: 交易月。
         settleCurrency:
           $ref: '#/components/schemas/Currency'
-    CommissionReportTransactionExportFilter:
-      type: object
-      additionalProperties: false
-      description: 逐笔明细导出：一份报表的四个键，可按商户缩小。
-      required:
-        - subjectType
-        - subjectId
-        - reportMonth
-        - settleCurrency
-      properties:
-        subjectType:
-          $ref: '#/components/schemas/CommissionSubjectType'
-        subjectId:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 主体：机构标识或后台用户标识。
-        reportMonth:
-          $ref: '#/components/schemas/YearMonth'
-          description: 交易月。
-        settleCurrency:
-          $ref: '#/components/schemas/Currency'
-        merchantId:
-          $ref: '#/components/schemas/MerchantId'
-          description: 只导这家商户的明细；不传 = 全部。
     StaffCommissionFilter:
       type: object
       additionalProperties: false

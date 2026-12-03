@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: POS 终端 — 终端面契约
-  version: 1.0.4
+  version: 1.0.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -224,6 +224,8 @@ paths:
         - `108014` 设备已在其他商户名下使用或停用（不是登录者可以访问的商户），须由原商户先解绑。
         - `108015` 这台设备已被停用。
         - `108018` 上报的终端序列号不能用作设备标识（为空，或是运行环境返回的固定占位值）。
+        - `108070` 这台设备已锁定在别的商户（不在它所绑定商户的主商户与子商户之内），`message` 为「该设备已绑定其他商户，请联系 Platform / This device is registered to another merchant. Please contact Platform.」。
+        - `108071` 这台设备已被平台停用，任何商户名下都不能登记，`message` 为「该设备已停用，请联系 Platform / This device has been deactivated. Please contact Platform.」。
         - `906004` 这台设备的登录正在进行，稍后再试。
         - `208028` 商户已被冻结。
         - 请求体解不开，或解开后缺 `client_device_id`、`sign_key`。
@@ -270,6 +272,8 @@ paths:
         - 108014
         - 108015
         - 108018
+        - 108070
+        - 108071
         - 206014
         - 206016
         - 208028
@@ -670,12 +674,13 @@ paths:
         - 范围：当前商户全部设备的核销，不按设备分，不含子商户。
         - 一次核销一行。
         - `productKind` 只看一种产品，不带时三种都列。
-        - 分页：`page` 从 `1` 起，`limit` 默认 `20`。没有数据时 `data` 为 `[]`。
+        - 分页：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有数据时 `data` 为 `[]`。
         - 看一行的详情用它的 `voucherNo` 调 `getVoucher`。
 
         下列情形返回 `400`：
 
         - `productKind` 的取值不认识。
+        - `limit` 超过 200。
         - 当前账号没有看销售单的权限。
       parameters:
         - name: productKind
@@ -698,8 +703,9 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 200
             default: 20
-          description: 每页行数
+          description: 每页行数，最大 200
       responses:
         '200':
           description: 一页核销记录与分页信息（裸 JSON）
@@ -1365,6 +1371,7 @@ paths:
         - 范围：只含当前商户自己的流水，不含子商户。`app_client_ids` 收下不用，带了哪个商户号都按当前商户查，不因它报错。
         - 收银员查询天数：登录账号的 `role` 为 `3`（不是 Owner、也不持 Admin 或店长角色）、且运营给商户设了查询天数 N 时，只返回营业日不早于「当前营业日往前 N 天」的流水；不带 `begin` 或 `begin` 更早时都按这一天起算，不报错。没设时不限。流水汇总与日结不受这条限制。
         - 分页：`page` 从 `1` 起，`limit` 默认 `20`。没有数据时 `data` 为 `[]`。
+        - 一次读回超过 1 万行时不截断，回 `500`、`code` 为 `905001`；`limit` 与命中的行数取小不超过 1 万即照常返回。
         - 金额是数值，单位是元；时间按当前商户的时区。
         - 键盘机（`Device-Type` 为 `ingenico`）上的行另有改写：退款行的 `order_id` 是流水号与订单号拼成的串、`total_amount` 为 `0`、`refund_fee` 为这笔退款的金额；收款行的 `refund_fee` 为 `0`；标价币种为 `CNY` 的订单的收款行，`total_amount` 为 `clearing_amount` 的值。细节见行的字段说明。
 
@@ -1495,6 +1502,7 @@ paths:
       description: |
         返回流水的合计。条件同 `listOrders`：行集相同（成交的收款与已受理的退款），每一行按它所属商户的营业日落入 `begin`、`end`，不分页，没有按单号找单的 `order_id`，也不受收银员查询天数的限制。
 
+        - 日期：`begin`、`end` 必填，含首尾不超过 31 天（`end` 不晚于 `begin` 加 30 天）。
         - 范围与 `listOrders` 不同：不带 `app_client_ids` 时含当前商户及与它结算币种相同的全部子商户（已冻结的子商户也算在内，已删除的不算）；带了时只算所填的那一个商户，见 `app_client_ids`。
         - 金额是数值，单位是元；计数是整数。汇总键都返回，没有流水时为 `0`。
         - `total_surcharge`、`total_settle_amount` 只计已计费的流水，刚成交的几笔手续费可能尚未计入。
@@ -1503,12 +1511,25 @@ paths:
 
         下列情形返回 `400`：
 
-        - `app_client_ids` 不是当前商户，也不是 `listSubMerchants` 返回的子商户。
+        - `app_client_ids` 不是当前商户，也不是当前商户名下与它结算币种相同、未删除的子商户。
+        - 缺 `begin` 或 `end`，或 `begin` 到 `end` 超过 31 天。
         - `begin`、`end` 不是合法的 `yyyyMMdd`，或 `status`、`channel`、`gateway_app` 的取值不认识。
         - 当前账号没有看支付订单的权限。
       parameters:
-        - $ref: '#/components/parameters/ReportBegin'
-        - $ref: '#/components/parameters/ReportEnd'
+        - name: begin
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{8}$
+          description: 起始的商户营业日，格式 `yyyyMMdd`，含当天。按字面匹配，不按设备时区换算
+        - name: end
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]{8}$
+          description: 截止的商户营业日，格式 `yyyyMMdd`，含当天。按字面匹配，不按设备时区换算
         - $ref: '#/components/parameters/ReportStatus'
         - $ref: '#/components/parameters/ReportChannel'
         - $ref: '#/components/parameters/ReportGatewayApp'
@@ -1583,6 +1604,7 @@ paths:
         返回当前商户的子商户，每个只给商户号与简称。没有参数。
 
         - 不含当前商户自己；已删除的子商户不列，已冻结、入驻被拒的照列；结算币种与当前商户不同的子商户不列。没有子商户时返回 `[]`。
+        - 按创建时间从早到晚排，至多 1000 个；超过 1000 个时只返回排在前面的 1000 个。
       responses:
         '200':
           description: 子商户（裸 JSON 数组）
@@ -1646,10 +1668,11 @@ paths:
       x-required-privilege: orders:payment:view
       summary: 某一天的日结报表，用于预览与打印
       description: |
-        返回某一营业日的日结报表，三块：当天的每笔流水（`transactions`）、整体汇总（`analysis`）、按支付方式的汇总（`channel_analysis`）。
+        返回某一营业日的日结报表，三块：当天的流水（`transactions`）、整体汇总（`analysis`）、按支付方式的汇总（`channel_analysis`）。
 
         - 日期：路径上的 `yyyyMMdd` 是商户营业日，按字面匹配，不按设备时区换算；每一行按当前商户的营业日算。`transDate` 为 `HH:mm:ss-HH:mm:ss` 时，在这一营业日内只取该时段，时段按当前商户的时区；时段的选项取自登录响应里的 `client.business_hours`。
         - 行集：同 `listOrders`，成交的收款一单一行，已受理的退款一笔一行，按时间先后排列。`thisdevice` 为 `true` 时只取本机建的订单，退款跟随原订单的发起设备。
+        - 条数：`transactions` 至多 1000 行，超过时只返回按时间先后排在前面的 1000 行；`analysis`、`channel_analysis` 照常按全部流水算，不受这一上限影响。
         - 范围：同 `listOrders`，只含当前商户自己的流水，不含子商户；`app_client_ids` 收下不用。
         - `analysis` 的汇总键与口径同 `getTradeSummary`，另加 `date`；`total_surcharge`、`total_settle_amount` 只计已计费的流水，刚成交的几笔手续费可能尚未计入。
         - `channel_analysis` 按支付方式一行，最后一行的 `channel` 为 `All`，是前面各行的合计。
@@ -1776,8 +1799,10 @@ paths:
         返回所选时刻区间（或某一笔订单）的流水打印数据，结构同 `getDailyReport`，每行多一个 `transaction_date`。
 
         - 区间：`transDate` 为 `yyyyMMdd HH:mm:ss-yyyyMMdd HH:mm:ss`，按请求里的 `timezone` 解释，`timezone` 不带或为空时按当前商户的时区。取付款成功（收款行）或退款受理（退款行）的时刻晚于起点、早于终点的流水。这里按时刻取，与 `getDailyReport` 按营业日取不同。
+        - 区间跨度：带 `transDate` 时，结束时刻不得晚于开始时刻加 31 天（恰好 31 天可以）；只带 `order_id` 时不判。
         - 单笔：带 `order_id` 时只取这笔订单的流水（收款与退款），按订单号精确匹配；可与 `transDate` 同时带，不带 `transDate` 时不限时间。订单不属于当前商户时，按没有流水处理。
         - 行集、`thisdevice` 与范围同 `getDailyReport`：只含当前商户自己的流水，不含子商户，`app_client_ids` 收下不用；行按时间先后排列。
+        - 条数上限同 `getDailyReport`：`transactions` 至多 1000 行，超过时只返回按时间先后排在前面的 1000 行；`analysis`、`channel_analysis` 照常按全部流水算。
         - `transactions[].transaction_date`（`yyyy-MM-dd`）与 `transaction_time`（`HH:mm:ss`）按当前商户的时区。
         - `analysis` 同 `getDailyReport`；`analysis.date` 带了 `transDate` 时为区间，只带 `order_id` 时为第一笔流水的 `HH:mm:ss`。
         - 收银员查询天数不限制本接口。
@@ -1787,6 +1812,7 @@ paths:
         - 区间内（或这笔订单）没有流水，`message` 为 `No Transactions`。
         - `transDate` 与 `order_id` 都没带。
         - `transDate` 不是 `yyyyMMdd HH:mm:ss-yyyyMMdd HH:mm:ss`，或 `timezone` 不是合法的时区名。
+        - 带了 `transDate`，结束时刻晚于开始时刻加 31 天。
         - 当前账号没有看支付订单的权限。
       parameters:
         - name: transDate
@@ -2002,11 +2028,11 @@ components:
       description: |
         只算哪个商户的流水，填一个商户号（`client_id`）：
 
-        - 不带或为空：当前商户及 `listSubMerchants` 返回的全部子商户（与当前商户结算币种相同、未删除的，已冻结的也在内）。
+        - 不带或为空：当前商户及其名下与它结算币种相同的全部子商户（未删除的，已冻结的也在内），不受 `listSubMerchants` 只列 1000 个的限制。
         - 当前商户自己的商户号：只算当前商户。
-        - `listSubMerchants` 返回的某个子商户的商户号：只算该子商户。
+        - 当前商户名下与它结算币种相同、未删除的某个子商户的商户号：只算该子商户。
 
-        填的商户号不是当前商户、也不在 `listSubMerchants` 返回的子商户里时返回 `400`。
+        填的商户号不是当前商户、也不是上面这样的子商户时返回 `400`。
     IgnoredReportMerchant:
       name: app_client_ids
       in: query
@@ -2580,7 +2606,7 @@ components:
     RetailTransaction:
       type: object
       description: |
-        流水的一行：一笔成交的收款，或一笔已受理的退款（处理中或成功）。金额是数值，单位是元；时间按这一行所属商户的时区。`status` 是所属订单的当前状态，退款行也一样。
+        流水的一行：一笔成交的收款，或一笔已受理的退款（处理中或成功）。金额是数值，单位是元；时间按当前商户的时区。`status` 是所属订单的当前状态，退款行也一样。
 
         没有值的字段不返回键、不返回 `null`；`required` 里的是每行都返回的字段。键盘机（`Device-Type` 为 `ingenico`）上 `order_id`、`total_amount`、`refund_fee` 另有改写，见各字段说明。
       required:
@@ -2631,7 +2657,7 @@ components:
           description: 这一行所属的商户营业日，`yyyy-MM-dd`，与请求的 `begin`、`end` 同一个日期；拿它调 `getDailyReport` 取的就是这一天
         trade_time:
           type: string
-          description: 这一行的时分秒，`HH:mm:ss`，按这一行所属商户的时区。收款行取付款成功的时刻，退款行取退款受理的时刻
+          description: 这一行的时分秒，`HH:mm:ss`，按当前商户的时区。收款行取付款成功的时刻，退款行取退款受理的时刻
         create_time:
           type: string
           description: 所属订单的建单时间，格式 `yyyy-MM-dd HH:mm:ss`
@@ -2853,7 +2879,7 @@ components:
       properties:
         transaction_time:
           type: string
-          description: 这一行的时刻，`HH:mm:ss`，按这一行所属商户的时区。收款行取付款成功的时刻，退款行取退款受理的时刻
+          description: 这一行的时刻，`HH:mm:ss`，按当前商户的时区。收款行取付款成功的时刻，退款行取退款受理的时刻
         clearing_amount:
           type: number
           description: 这一行的清算金额，按结算币种：收款行为收款额，退款行为这笔退款额
@@ -2937,7 +2963,7 @@ components:
       properties:
         transaction_date:
           type: string
-          description: 这一行时刻的日历日期，`yyyy-MM-dd`，按这一行所属商户的时区，取法同 `transaction_time`；不是营业日
+          description: 这一行时刻的日历日期，`yyyy-MM-dd`，按当前商户的时区，取法同 `transaction_time`；不是营业日
     RetailReportAnalysis:
       description: 日结的整体汇总：键与口径同 `getTradeSummary` 的流水合计，另加 `date`。
       required:
@@ -2951,7 +2977,7 @@ components:
             报表覆盖的范围：
 
             - `getDailyReport`：按当前商户的时区标注。取全天时为营业日 `dd/MMM/yyyy`，例如 `06/Oct/2026`；取时段时为 `dd/MMM/yyyy HH:mm:ss~dd/MMM/yyyy HH:mm:ss`。
-            - `getTransactionPrintData`：带了 `transDate` 时原样给出所请求的区间，不换算时区，格式同上；只带 `order_id` 时为第一笔流水在其所属商户时区里的 `HH:mm:ss`。
+            - `getTransactionPrintData`：带了 `transDate` 时原样给出所请求的区间，不换算时区，格式同上；只带 `order_id` 时为第一笔流水在当前商户时区里的 `HH:mm:ss`。
     RetailChannelSummary:
       type: object
       description: |
@@ -3010,7 +3036,7 @@ components:
       properties:
         transactions:
           type: array
-          description: 这一天（或所选时段）的每笔流水，按时间先后排列
+          description: 这一天（或所选时段）的流水，按时间先后排列，至多 1000 行，超过时只给前 1000 行；合计见 `analysis`、`channel_analysis`，按全部流水算
           items:
             $ref: '#/components/schemas/RetailReportTransaction'
     RetailPrintData:
@@ -3022,7 +3048,7 @@ components:
       properties:
         transactions:
           type: array
-          description: 区间内（或这笔订单）的每笔流水，按时间先后排列
+          description: 区间内（或这笔订单）的流水，按时间先后排列，至多 1000 行，超过时只给前 1000 行；合计见 `analysis`、`channel_analysis`，按全部流水算
           items:
             $ref: '#/components/schemas/RetailPrintTransaction'
     VoucherLine:

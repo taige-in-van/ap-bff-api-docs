@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.1.0
+  version: 2.2.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的统计分析契约：运营首页（交易总览与对比、趋势、商户数、支付来源与支付方式族分布、交易排行），商户概览，平台交易报表，财务报表，通道流量，清算统计、逐日序列与按日导出，清算金额趋势与月历，月度清算报表，授信退款商户，机构与 BD 销售排行与导出，直清商户 × 月导出，下载中心（异步导出任务）。
+    管理后台 React SPA 消费的统计分析契约：运营首页（交易总览与对比、趋势、商户数、支付来源与支付方式族分布、交易排行），商户概览，平台交易报表，财务报表，清算统计、逐日序列与按日导出，清算金额趋势与月历，月度清算报表，授信退款商户，机构与 BD 销售排行与导出，下载中心（异步导出任务）。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。除下载中心的导出任务外，本面全部是读。
 
     **金额口径**：金额是对应币种最小单位的整数串，带币种，一律是结算币种。不同结算币种分组给出，不跨币种相加、不折算。退款金额 = 受理成功的退款减受理后失败的回冲；净额 = 成功收款金额减退款金额。通道成本是按费率估算的成本，不是通道声明的手续费。
@@ -14,13 +14,13 @@ info:
 
     **日期口径**：
 
-    - 日期按字面收发（同基础约定「日期」）。平台交易报表、财务报表、通道流量与全部商户范围下的运营首页按平台的日界；带商户粒度的统计（商户概览、交易排行、有交易商户数、数据范围不是全部商户时的运营首页、机构与 BD 排行、直清商户导出）按各商户自己的日界；清算类统计按清算日。同一笔交易在两种日界下可落不同日期，两边按日对比不相等属正常。
+    - 日期按字面收发（同基础约定「日期」）。平台交易报表、财务报表与全部商户范围下的运营首页按平台的日界；带商户粒度的统计（商户概览、交易排行、有交易商户数、数据范围不是全部商户时的运营首页、机构与 BD 排行）按各商户自己的日界；清算类统计按清算日。同一笔交易在两种日界下可落不同日期，两边按日对比不相等属正常。
     - 新增商户（按激活时刻）与新增达标商户一律按平台的日界，任何数据范围都一样。
     - 「今天」「昨天」「本月」「上月」「近 7 天」由服务端在每次查询时求出；近 7 天 = 截至昨天的 7 个完整日。按各商户日界的统计里，各商户按各自的今天求，跨商户合计没有单一的「今天」边界。
     - 当天的交易实时计入；已结束的日子为日终汇总。
     - 日期或月份区间两端必填的，缺一端、`to` 早于 `from` → `400`。区间跨度不设上限。
 
-    **可见范围**：平台交易报表、财务报表、通道流量、清算金额趋势与月历、月度清算报表是平台级页面，只看功能权限。运营首页、商户概览、清算统计（含逐日序列与按日导出）、授信退款商户、直清商户导出按本人数据范围求值：范围外商户不计入任何合计、计数与排行，按标识访问一律 `404`。机构销售排行与机构详情只出本人可见的机构（全部商户 → 全部机构；所属机构 → 所属机构及其直接下级；本人名下 → 无机构），BD 销售排行与导出只出本人可见的销售（全部商户 → 全部；所属机构 → 所属组织为所属机构及其直接下级的销售；本人名下 → 本人）；可见机构或销售之下的商户不再按商户过滤，跨范围临时授权不作用于排行。
+    **可见范围**：平台交易报表、财务报表、清算金额趋势与月历、月度清算报表是平台级页面，只看功能权限。运营首页、商户概览、清算统计（含逐日序列与按日导出）、授信退款商户按本人数据范围求值：范围外商户不计入任何合计、计数与排行，按标识访问一律 `404`。机构销售排行与机构详情只出本人可见的机构（全部商户 → 全部机构；所属机构 → 所属机构及其直接下级；本人名下 → 无机构），BD 销售排行与导出只出本人可见的销售（全部商户 → 全部；所属机构 → 所属组织为所属机构及其直接下级的销售；本人名下 → 本人）；可见机构或销售之下的商户不再按商户过滤，跨范围临时授权不作用于排行。
 
     **导出**：导出与页面同范围、同口径、同列，同步返回 xlsx 文件流，表头与文案按 `Accept-Language`、实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键；带 `X-CSRF-Token`。
 
@@ -45,9 +45,6 @@ tags:
   - name: finance-reports
     x-displayName: 财务报表
     description: 按通道与支付方式的商户手续费收入、通道成本与平台留存。
-  - name: channel-traffic
-    x-displayName: 通道流量
-    description: 按日 × 支付方式 × 通道的成交与占比。
   - name: settlement-statistics
     x-displayName: 清算统计
     description: 结算单的汇总、按商户分组、逐日序列与按日导出。
@@ -66,9 +63,6 @@ tags:
   - name: sales-rankings
     x-displayName: BD 销售
     description: BD 销售排行与导出。
-  - name: direct-clearing-merchant-exports
-    x-displayName: 直清商户导出
-    description: 当前签约在直清通道上的商户支付方式，按月导出成功收款。
   - name: statistics-filter-options
     x-displayName: 筛选候选
     description: 报表的支付方式与通道筛选候选。
@@ -600,55 +594,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /channel-traffic:
-    get:
-      tags:
-        - channel-traffic
-      operationId: listChannelTraffic
-      x-required-privilege: stat:channel-traffic:view
-      summary: 通道流量
-      description: |
-        所选日期区间每日 × 支付方式 × 通道一行（按结算币种），按日期从新到旧：成功收款笔数与金额，以及该通道在当日同一支付方式、同一结算币种收款金额中的占比 `amountShareBasisPoints`（万分比整数；同组各行之和 = 10000，按最大余数法分配尾差）。当日无交易的通道不出行。可按支付方式筛选。
-      parameters:
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
-        - $ref: '#/components/parameters/PaymentMethodFilter'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ChannelTrafficList'
-              example:
-                items:
-                  - date: '2026-11-07'
-                    paymentMethod: wechat_instore
-                    paymentMethodName: WeChat Pay
-                    channel:
-                      channelId: CH0012
-                      channelName: 微信 CAD 服务商
-                    settleCurrency: CAD
-                    paymentCount: 240
-                    paymentAmount:
-                      amount: '600000'
-                      currency: CAD
-                    amountShareBasisPoints: 6000
-                  - date: '2026-11-07'
-                    paymentMethod: wechat_instore
-                    paymentMethodName: WeChat Pay
-                    channel:
-                      channelId: CH0031
-                      channelName: 微信 CAD 新服务商
-                    settleCurrency: CAD
-                    paymentCount: 160
-                    paymentAmount:
-                      amount: '400000'
-                      currency: CAD
-                    amountShareBasisPoints: 4000
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
   /settlement-statistics/summary:
     get:
       tags:
@@ -1161,38 +1106,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /direct-clearing-merchant-exports:
-    post:
-      tags:
-        - direct-clearing-merchant-exports
-      operationId: createDirectClearingMerchantExport
-      x-required-privilege: stat:direct-clearing-export:create
-      summary: 导出直清商户按月成交（xlsx）
-      description: |
-        所选月份区间（两端必填，月份按各商户自己的日界）内，本人数据范围内的商户每商户 × 月 × 支付方式一行：商户码、商户名、月份、支付方式、结算币种、成功收款笔数、成功收款金额。
-
-        - 只出该商户该支付方式当前签约在直清通道上的组合；当前签约在非直清通道上的支付方式不出行。
-        - 直清按当前签约判，过去的月份也按现签约出：改签到直清的，改签前的月份也出；改签离开直清的，此前月份也不出。
-        - 笔数与金额是该商户该支付方式当月的全部成功收款；当月没有收款的组合不出行。
-        - 区间含本月时，本月含今天的交易。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/AcceptLanguage'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DirectClearingMerchantExportFilter'
-            example:
-              fromMonth: 2026-08
-              toMonth: 2026-10
-      responses:
-        '200':
-          $ref: '#/components/responses/XlsxFile'
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
   /statistics-filter-options:
     get:
       tags:
@@ -1201,7 +1114,7 @@ paths:
       x-required-privilege: session
       summary: 报表筛选候选（支付方式与通道）
       description: |
-        平台交易报表、财务报表与通道流量的筛选候选，不分页：
+        平台交易报表与财务报表的筛选候选，不分页：
 
         - `paymentMethods`：启用中的支付方式，按目录顺序。
         - `channels`：全部通道（含已停用的，带 `enabled`），带结算币种。
@@ -2278,52 +2191,6 @@ components:
         platformRetainedAmount:
           $ref: '#/components/schemas/Money'
           description: 平台留存；商户手续费或通道成本未算出不返回。
-    ChannelTrafficList:
-      type: object
-      additionalProperties: false
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          description: 每日 × 支付方式 × 通道一行，按日期从新到旧。
-          items:
-            type: object
-            additionalProperties: false
-            required:
-              - date
-              - paymentMethod
-              - paymentMethodName
-              - channel
-              - settleCurrency
-              - paymentCount
-              - paymentAmount
-              - amountShareBasisPoints
-            properties:
-              date:
-                $ref: '#/components/schemas/LocalDate'
-              paymentMethod:
-                $ref: '#/components/schemas/PaymentMethod'
-              paymentMethodName:
-                type: string
-                minLength: 1
-                description: 支付方式展示名；已停用的为支付方式标识。
-              channel:
-                $ref: '#/components/schemas/ChannelRef'
-              settleCurrency:
-                $ref: '#/components/schemas/Currency'
-              paymentCount:
-                type: integer
-                minimum: 0
-                description: 成功收款笔数。
-              paymentAmount:
-                $ref: '#/components/schemas/Money'
-                description: 成功收款金额。
-              amountShareBasisPoints:
-                type: integer
-                minimum: 0
-                maximum: 10000
-                description: 该通道在当日同一支付方式、同一结算币种收款金额中的占比，万分比整数。
     SettlementStatisticsSummary:
       type: object
       additionalProperties: false
@@ -2724,19 +2591,6 @@ components:
           description: 截止日期（含）；早于 `from` → `400`。
         partnerId:
           $ref: '#/components/schemas/PartnerId'
-    DirectClearingMerchantExportFilter:
-      type: object
-      additionalProperties: false
-      required:
-        - fromMonth
-        - toMonth
-      properties:
-        fromMonth:
-          $ref: '#/components/schemas/YearMonth'
-          description: 起始月份（含）。
-        toMonth:
-          $ref: '#/components/schemas/YearMonth'
-          description: 截止月份（含）；早于 `fromMonth` → `400`。
     StatisticsFilterOptions:
       type: object
       additionalProperties: false

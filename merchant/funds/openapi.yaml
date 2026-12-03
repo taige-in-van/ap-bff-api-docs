@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.1.7
+  version: 2.2.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -266,7 +266,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 结算单列表
       description: |
-        当前商户的结算单，分页。一张结算单是某个清算日对本商户的一次出款；净额正好为 0 时是一张不出款的 0 元结算单，状态已结算、出款额为 0。日期按结算日筛，两个都不传就不按日期筛。
+        当前商户的结算单，分页。一张结算单是某个清算日对本商户的一次出款；净额正好为 0 时是一张不出款的 0 元结算单，状态已出款、出款额为 0。日期按结算日筛，两个都不传就不按日期筛。
       parameters:
         - $ref: '#/components/parameters/SettlementFrom'
         - $ref: '#/components/parameters/SettlementTo'
@@ -343,7 +343,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 一张结算单的逐笔明细
       description: |
-        归进这张结算单的每一笔资金移动，分页，按发生时间先后排。除收款与退款外，还包括准备金的充值与取回、平台调账、营销账户取现、被退回的出款。
+        归进这张结算单的每一笔资金移动，分页，按发生时间先后排。除收款与退款外，还包括准备金的充值与取回、平台调账、营销账户取现。
 
         金额都不带符号，算加还是算减由 `type` 决定。各行按正负把 `netAmount` 加总，等于结算单的 `payoutAmount`。
 
@@ -761,15 +761,12 @@ components:
     SettlementStatus:
       type: string
       description: |
-        结算单状态：`PENDING` 待出款 · `PROCESSING` 出款中 · `SETTLED` 已结算 · `FAILED` 出款失败 · `RETURNED` 出款后被银行退回。
+        结算单状态：`PENDING` 待出款 · `SETTLED` 已出款。
 
-        `FAILED` 的结算单会重新出款，状态回到 `PENDING`。`RETURNED` 是终态：退回的钱回到 Account Balance，随后面的结算单再出。
+        结算单建出来是 `PENDING`；平台开始向结算账户打款后转 `SETTLED`，是终态。0 元结算单建出来就是 `SETTLED`。
       enum:
         - PENDING
-        - PROCESSING
         - SETTLED
-        - FAILED
-        - RETURNED
     Settlement:
       type: object
       description: 结算单列表的一行。
@@ -806,11 +803,11 @@ components:
         payoutAmount:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 出款额：这张结算单打到结算账户的金额。它还计入准备金充值与取回、平台调账、营销账户取现、被退回的出款，所以不一定等于 `netSales` 减 `fee`；手续费按月另收的商户，本项没有扣手续费。
+          description: 出款额：这张结算单打到结算账户的金额。它还计入准备金充值与取回、平台调账、营销账户取现，所以不一定等于 `netSales` 减 `fee`；手续费按月另收的商户，本项没有扣手续费。
         status:
           $ref: '#/components/schemas/SettlementStatus'
         payoutAccount:
-          description: 这张结算单出款打到的结算账户，取最近一次有效出款尝试用的那个（出款文件被作废的那次不算），不随商户之后更换结算账户而变。还没有有效出款尝试（`PENDING` 且没有失败过，作废不算失败）或是 0 元结算单（净额正好为 0、不出款）时不返回本键。
+          description: 这张结算单出款打入的结算账户，是装入出款文件那一刻商户生效的结算账户，不随商户之后更换结算账户而变。还没装入出款文件，或是 0 元结算单（净额正好为 0、不出款）时不返回本键。
           allOf:
             - $ref: '#/components/schemas/PayoutAccount'
     PayoutAccount:
@@ -857,7 +854,6 @@ components:
         | `PENALTY` | 平台调账·扣款 | − |
         | `COMPENSATION` | 平台调账·补偿 | + |
         | `PROMOTION_WITHDRAWAL` | 营销账户取现 | + |
-        | `PAYOUT_RETURN` | 之前的出款被银行退回 | + |
       enum:
         - PAYMENT
         - REFUND
@@ -869,7 +865,6 @@ components:
         - PENALTY
         - COMPENSATION
         - PROMOTION_WITHDRAWAL
-        - PAYOUT_RETURN
     SettlementDetail:
       type: object
       description: 结算单里的一笔明细。金额都不带符号，正负看 `type`。

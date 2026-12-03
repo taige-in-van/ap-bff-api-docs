@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.6.0
+  version: 2.7.1
   contact:
     name: 商户后台 BFF
   description: |
@@ -254,7 +254,7 @@ paths:
 
         代登会话的规则：
 
-        - 当前商户固定为被代的商户，权限按该商户 Owner 算；会话能进入的商户只有它，切到其他商户按不在商户列表处理（`404`），页面不显示商户切换。
+        - 当前商户固定为被代的商户，权限按该商户 Owner 算；会话能进入的商户只有它，切到其他商户按不在可进入的商户处理（`404`），页面不显示商户切换。
         - 会话不续期：到期即结束，须回管理后台重新发起。
         - 在线复核、登出与被强制下线同普通会话。
 
@@ -350,8 +350,8 @@ paths:
       description: |
         把会话的当前商户切到目标商户，返回切换后的会话（`privileges` / `visibleModules` / `isOwner` 按新商户算；员工切到关联商户仍用自己在主商户的角色）。
 
-        - 目标须是 `listMerchants` 里 `ACTIVE` 的商户；在列表里但还没激活 → `409`·208003。
-        - 目标不在 `listMerchants` 里（不存在、不是登录者名下的、已删除、已冻结、入驻被拒）→ 404。
+        - 目标须是会话能进的商户（范围同 `listMerchants`，代登会话只有被代的那个商户）里 `ACTIVE` 的商户，不受 `listMerchants` 主商户、关联商户各只列前 1000 个的限制；在范围内但还没激活 → `409`·208003。
+        - 目标不在这个范围内（不存在、不是登录者名下的、已删除、已冻结、入驻被拒）→ 404。
 
         重复切到同一商户结果相同，不挂 Idempotency-Key。
       parameters:
@@ -853,7 +853,7 @@ paths:
       operationId: signOnboardingConfirmation
       summary: 签署合同并提交入驻申请
       description: |
-        Owner 核对无误后签署：手写签名（`drawn`，带签名图）或键入姓名（`typed`）。签署成功即令牌失效，系统随后为申请完成开通准备并提交审核；开通准备暂时没做成时签署仍有效、申请留在原状态，由运营完成提交。页面只展示签署完成，不承诺已进入审核；之后再打开链接按无效处理。签署时的姓名、方式、时间与来源网络随签署记录保存。
+        Owner 核对无误后签署：手写签名（`drawn`，带签名图）或键入姓名（`typed`）。签署成功即令牌失效，系统随后为申请完成开通准备并提交审核；开通准备暂时没做成时签署仍有效、申请留在原状态，由运营完成提交。页面只展示签署完成，不承诺已进入审核；之后再打开链接按无效处理。签署时的姓名、职位与合规声明、方式、时间与来源网络随签署记录保存。
 
         确认令牌就是这次提交的去重依据：令牌一经签署即失效，重复提交得到 `206018`，不会签两次。
 
@@ -861,6 +861,7 @@ paths:
 
         - `206018` 链接无效（情形同 `getOnboardingConfirmation`）。
         - `drawn` 没带 `signatureImage`、`typed` 带了 `signatureImage`、签名图不是 PNG → `400`，`details` 定位字段。
+        - 没填签署人职位，或合规声明不合 `declaration` 的校验（四问的说明、PEP 逐人申报、六条确认，见 `OnboardingDeclaration`）→ `400`·`904001`，`details` 定位字段；签署不生效、令牌不消费。
       security:
         - onboardingConfirmationToken: []
       requestBody:
@@ -874,13 +875,56 @@ paths:
                 summary: 键入姓名
                 value:
                   signerName: Jane Doe
+                  signerJobTitle: Director
                   signatureMethod: typed
+                  declaration:
+                    thirdParty:
+                      answer: 'no'
+                    pep:
+                      answer: 'yes'
+                      persons:
+                        - name: Example Person A
+                          category: family
+                          position: Spouse of a provincial legislator
+                    foreignTies:
+                      answer: 'yes'
+                      detail: United States
+                    bankruptcy:
+                      answer: 'no'
+                    legalActions:
+                      answer: 'no'
+                    confirmations:
+                      authorized: true
+                      notifyChanges: true
+                      eSign: true
+                      privacy: true
+                      individualsConsent: true
+                      pad: true
               drawn:
                 summary: 手写签名
                 value:
                   signerName: Jane Doe
+                  signerJobTitle: Director
                   signatureMethod: drawn
                   signatureImage: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==
+                  declaration:
+                    thirdParty:
+                      answer: 'no'
+                    pep:
+                      answer: 'no'
+                    foreignTies:
+                      answer: 'no'
+                    bankruptcy:
+                      answer: 'no'
+                    legalActions:
+                      answer: 'no'
+                    confirmations:
+                      authorized: true
+                      notifyChanges: true
+                      eSign: true
+                      privacy: true
+                      individualsConsent: true
+                      pad: true
       responses:
         '204':
           description: 已签署；申请随后由系统提交审核，暂时没提交成的由运营完成
@@ -1304,13 +1348,22 @@ components:
       additionalProperties: false
       required:
         - signerName
+        - signerJobTitle
         - signatureMethod
+        - declaration
       properties:
         signerName:
           type: string
           minLength: 1
           maxLength: 128
           description: 签署人姓名。
+        signerJobTitle:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 签署人职位。
+        declaration:
+          $ref: '#/components/schemas/OnboardingDeclaration'
         signatureMethod:
           type: string
           enum:
@@ -1324,6 +1377,133 @@ components:
           minLength: 1
           maxLength: 1398104
           description: 手写签名图，PNG 的 base64（不带 `data:` 前缀，解码后不超过 1MB）；`drawn` 时必带，`typed` 时不带。
+    OnboardingDeclaration:
+      type: object
+      additionalProperties: false
+      description: |
+        签字页的合规声明与确认项：五问逐一答「是」或「否」，六条确认全部勾选。签署时整份随签署记录保存，之后不改。
+
+        以下任一不满足 → `400`·`904001`，`details` 定位字段：
+
+        - `thirdParty` / `foreignTies` / `bankruptcy` / `legalActions` 答 `yes` 的须带 `detail`，答 `no` 的不带 `detail`。
+        - `pep` 答 `yes` 时须带 `persons`、至少一人，每人 `name` / `category` / `position` 齐全；答 `no` 时不带 `persons`。
+        - `confirmations` 六项全为 `true`。
+      required:
+        - thirdParty
+        - pep
+        - foreignTies
+        - bankruptcy
+        - legalActions
+        - confirmations
+      properties:
+        thirdParty:
+          $ref: '#/components/schemas/OnboardingDeclarationAnswer'
+          description: 是否代他人收款（代表他人或按他人指示行事）。
+        pep:
+          $ref: '#/components/schemas/OnboardingPepDeclarationAnswer'
+        foreignTies:
+          $ref: '#/components/schemas/OnboardingDeclarationAnswer'
+          description: 公司或其所有人、董事、签署人是否有加拿大境外的业务、供应商或银行往来；答 `yes` 时 `detail` 填往来的国家或地区。
+        bankruptcy:
+          $ref: '#/components/schemas/OnboardingDeclarationAnswer'
+          description: 是否已申请破产或有未决的破产程序。
+        legalActions:
+          $ref: '#/components/schemas/OnboardingDeclarationAnswer'
+          description: 是否有未了结的判决、索赔或监管处罚。
+        confirmations:
+          type: object
+          additionalProperties: false
+          description: 六条确认，签署时须全部为 `true`。
+          required:
+            - authorized
+            - notifyChanges
+            - eSign
+            - privacy
+            - individualsConsent
+            - pad
+          properties:
+            authorized:
+              type: boolean
+              description: 有权代表公司签署，所填资料真实完整。
+            notifyChanges:
+              type: boolean
+              description: 董事、所有人、签署人、业务、地址或银行账户变化时及时通知。
+            eSign:
+              type: boolean
+              description: 同意以电子方式签署与交付。
+            privacy:
+              type: boolean
+              description: 同意按隐私政策收集、使用与披露个人信息，含身份核验与名单筛查。
+            individualsConsent:
+              type: boolean
+              description: 已取得申请所列各人的同意。
+            pad:
+              type: boolean
+              description: 有权代表结算账户签署并同意预授权扣款（PAD）协议。
+    OnboardingDeclarationAnswer:
+      type: object
+      additionalProperties: false
+      description: 签字页的一问：答「是」或「否」，答「是」时带说明。
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          enum:
+            - 'yes'
+            - 'no'
+          description: '`yes` 是 / `no` 否。'
+        detail:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 说明；答 `yes` 时必带，答 `no` 时不带。
+    OnboardingPepDeclarationAnswer:
+      type: object
+      additionalProperties: false
+      description: 董事、受益所有人、授权签署人或实际控制人中是否有政治公众人物（PEP）、国际组织负责人或其家属、密切关系人。答 `yes` 时逐人申报，不另带说明。
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          enum:
+            - 'yes'
+            - 'no'
+          description: '`yes` 是 / `no` 否。'
+        persons:
+          type: array
+          minItems: 1
+          description: 属于 PEP、国际组织负责人或其家属、密切关系人的人，逐人一项；`answer = yes` 时必填、至少一人，`answer = no` 时不带。
+          items:
+            $ref: '#/components/schemas/OnboardingPepPerson'
+    OnboardingPepPerson:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - category
+        - position
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 姓名，自由填写。
+        category:
+          type: string
+          enum:
+            - foreign_pep
+            - domestic_pep
+            - hio
+            - family
+            - associate
+          description: 类别：`foreign_pep` 外国政治公众人物 / `domestic_pep` 本国政治公众人物 / `hio` 国际组织负责人 / `family` PEP 或国际组织负责人的家属 / `associate` PEP 或国际组织负责人的密切关系人。
+        position:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 职位，或与 PEP / 国际组织负责人的关系。
     RegistrationRequest:
       type: object
       description: 注册字段（各字段校验见 schema）

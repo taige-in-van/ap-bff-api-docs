@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.3.1
+  version: 2.4.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -649,15 +649,27 @@ paths:
       description: |
         让所属服务立即执行一次该批任务。受理后返回这次执行（通常是启动中）；执行进度以所属服务为准，重新读取可见。每次触发留下一条操作记录。
 
+        **参数**：可在请求体 `parameters` 里给这次执行带参数（如日期区间、出款文件）。不带请求体、不带 `parameters` 或 `parameters` 为空对象，都是不带参数。任务接受哪些参数名、各取什么格式由所属服务按任务声明并校验，本面不枚举；不接受参数的任务不带参数照常执行一次。
+
         **什么时候拒绝**：
 
+        - 该任务不接受参数却带了参数、参数名未声明、值不合该参数声明的格式，或不满足该任务对参数组合的约束 → `400`·`904001`，`details` 指到 `parameters.<参数名>`，不启动。
         - 该任务已有一次执行在进行，所属服务不再启动新的 → `409`·`308108`。
         - 批任务不存在 → `404`。
 
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的批任务。同键重发返回首次受理的执行、不再触发；同键用于另一个批任务 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的批任务 + 请求体。同键同请求重发返回首次受理的执行、不再触发；同键用于另一个批任务或参数不同 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchExecutionRequest'
+            example:
+              parameters:
+                payoutFileId: PF261102000017
       responses:
         '202':
           description: 已受理，返回这次执行
@@ -1166,6 +1178,16 @@ components:
         - `FAILED` 失败，指任务本身中断
 
         由所属服务的执行状态归并而来：所属服务的执行中（`STARTED`）记为 `RUNNING`；已放弃（`ABANDONED`）与状态不明（`UNKNOWN`）都记为 `FAILED`；其余同名照搬。
+    BatchExecutionRequest:
+      type: object
+      additionalProperties: false
+      description: 触发一次执行时的请求体，可省。
+      properties:
+        parameters:
+          type: object
+          additionalProperties:
+            type: string
+          description: 这次执行的参数：参数名 → 取值。接受哪些参数名、取值格式由所属服务按任务声明；空对象等同不带参数。
     BatchExecution:
       type: object
       additionalProperties: false

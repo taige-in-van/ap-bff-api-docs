@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.5.0
+  version: 2.6.1
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、解锁、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接。
+    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
@@ -914,32 +914,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /merchants/{merchantId}/members/{userId}/login-lock:
-    parameters:
-      - $ref: '#/components/parameters/MerchantIdPath'
-      - $ref: '#/components/parameters/MemberUserId'
-    delete:
-      tags:
-        - members
-      operationId: deleteMerchantMemberLoginLock
-      x-required-privilege: mops:member-credential:manage
-      summary: 解除成员的登录锁定
-      description: |
-        清除该成员因连续登录失败而处的锁定，对方可立即用正确凭据登录。未锁定同样返回 `204`。天然幂等，不挂幂等键。
-
-        **什么时候拒绝**：
-
-        - `308313` 该成员同时是后台用户，到后台账号管理处理。
-        - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-      responses:
-        '204':
-          description: 已解除
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308313
   /merchants/{merchantId}/members/{userId}/mfa:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1646,7 +1620,7 @@ components:
               description: 父商户；主商户不返回本键。
             children:
               type: array
-              description: 子商户，没有则为空数组。
+              description: 子商户，按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；没有则为空数组。
               items:
                 $ref: '#/components/schemas/RelatedMerchant'
             inactiveMonths:

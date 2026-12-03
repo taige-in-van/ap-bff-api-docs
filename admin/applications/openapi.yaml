@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.9.0
+  version: 2.10.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -742,13 +742,13 @@ paths:
         - Owner 提交后系统即生成合同、发确认链接（同 `createApplicationSignatureRequest`），这次确认的发起人记为发继续填写链接的人；继续填写链接随之失效。
         - 再发一次即生成新链接，前一封里的链接失效；发起确认、撤回或到期后链接失效。
 
-        只对草稿、且没有待签署的确认（未发起过、或最近一次已作废、已过期或已提异议）的代客建档申请可用；待补料的申请由运营代补，不发本链接；Owner 已签署、因开通准备暂未完成仍为草稿的，由运营代提交（`submitAssistedApplication`），也不发本链接。
+        只对草稿、且没有待签署的确认（未发起过、或最近一次已作废、已过期或已提异议）的代客建档申请可用；待补料的申请由运营代补，不发本链接；最近一次确认已由 Owner 签署、因开通准备暂未完成仍为草稿的，由运营代提交（`submitAssistedApplication`），也不发本链接；签署后改了签署关键字段、该次确认已作废的照常可发。
 
         幂等基准：`Idempotency-Key`。同键重放回首次结果、不再发信；换键即发新链接。记入操作审计。
 
         **什么时候拒绝**：
 
-        - `308201` 申请不是草稿，或 Owner 已签署（含签署后仍为草稿的）。
+        - `308201` 申请不是草稿，或最近一次确认已由 Owner 签署（签署后仍为草稿的）。
         - `308204` 不是代客建档的申请。
         - `308210` 已发起确认、确认链接未到期，Owner 还没签署也没提异议；先等 Owner 处理或改资料使其作废。
       parameters:
@@ -1280,7 +1280,7 @@ components:
         - signed
         - disputed
         - withdrawn
-      description: 申请历史的动作：`created` 代客建档 / `updated` 代客建档改资料 / `submitted` 提交 / `resubmitted` 补料后重提 / `approved` 通过 / `rejected` 拒绝 / `more_info_required` 要求补料 / `resume_link_sent` 发继续填写链接 / `signature_requested` 发起确认 / `signed` Owner 签署 / `disputed` Owner 提异议 / `withdrawn` 撤回。
+      description: 申请历史的动作：`created` 代客建档 / `updated` 改资料（后台用户代客建档时改，或 Owner 经继续填写页改） / `submitted` 提交 / `resubmitted` 补料后重提 / `approved` 通过 / `rejected` 拒绝 / `more_info_required` 要求补料 / `resume_link_sent` 发继续填写链接 / `signature_requested` 发起确认 / `signed` Owner 签署 / `disputed` Owner 提异议 / `withdrawn` 撤回。
     ApplicationHistoryEntry:
       type: object
       additionalProperties: false
@@ -1572,6 +1572,52 @@ components:
           minLength: 1
           maxLength: 500
           description: 说明；仅 `answer = yes` 返回。境外往来一问的说明是往来的国家或地区。
+    PepDeclarationAnswer:
+      type: object
+      additionalProperties: false
+      description: 董事、受益所有人、授权签署人或实际控制人中是否有政治公众人物（PEP）、国际组织负责人或其家属、密切关系人。答 `yes` 时逐人申报，不另带说明。
+      required:
+        - answer
+      properties:
+        answer:
+          type: string
+          enum:
+            - 'yes'
+            - 'no'
+          description: '`yes` 是 / `no` 否。'
+        persons:
+          type: array
+          minItems: 1
+          description: 属于 PEP、国际组织负责人或其家属、密切关系人的人，逐人一项；仅 `answer = yes` 返回、至少一人。
+          items:
+            $ref: '#/components/schemas/PepPerson'
+    PepPerson:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - category
+        - position
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 姓名，自由填写。
+        category:
+          type: string
+          enum:
+            - foreign_pep
+            - domestic_pep
+            - hio
+            - family
+            - associate
+          description: 类别：`foreign_pep` 外国政治公众人物 / `domestic_pep` 本国政治公众人物 / `hio` 国际组织负责人 / `family` PEP 或国际组织负责人的家属 / `associate` PEP 或国际组织负责人的密切关系人。
+        position:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 职位，或与 PEP / 国际组织负责人的关系。
     ComplianceDeclaration:
       type: object
       additionalProperties: false
@@ -1586,7 +1632,7 @@ components:
         - legalActions
         - confirmations
         - signerName
-        - signerTitle
+        - signerJobTitle
       properties:
         signatureRequestId:
           type: string
@@ -1600,8 +1646,7 @@ components:
           $ref: '#/components/schemas/DeclarationAnswer'
           description: 是否代他人收款（代表他人或按他人指示行事）。
         pep:
-          $ref: '#/components/schemas/DeclarationAnswer'
-          description: 董事、受益所有人、授权签署人或实际控制人中是否有政治公众人物（PEP）、国际组织负责人或其家属、密切关系人。
+          $ref: '#/components/schemas/PepDeclarationAnswer'
         foreignTies:
           $ref: '#/components/schemas/DeclarationAnswer'
           description: 公司或其所有人、董事、签署人是否有加拿大境外的业务、供应商或银行往来。
@@ -1646,7 +1691,7 @@ components:
           minLength: 1
           maxLength: 128
           description: 签署人全名。
-        signerTitle:
+        signerJobTitle:
           type: string
           minLength: 1
           maxLength: 80

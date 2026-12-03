@@ -1,18 +1,18 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.5.0
+  version: 2.7.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的清算结算契约：通道对账结果与差异处置、待人工确认退款、清算日历、清算日汇总与清算记录、结算单详情与导出、清结算异常概览、出款文件与出款登记（提交、受理结果、作废、退票、重新出款）、通道结算单与到账确认、渠道方汇回、清算报告与补发、T&T 对账文件与重发、商户暂停结算与起结门槛、商户资金概览、扣款与补偿、授信额度、月度对账单与税行汇总、服务费收款与退回、返利活动与商户开通、营销账户记录。
+    管理后台 React SPA 消费的清算结算契约：通道对账结果与差异处置、待人工确认退款、清算日历、清算日汇总与清算记录、结算单详情与导出、清结算异常概览、出款文件与原件下载（首次下载即出款中）、标记已付款、通道结算单与到账确认、渠道方汇回、清算报告与补发、T&T 对账文件与重发、商户暂停结算与起结门槛、商户资金概览、扣款与补偿、授信额度、月度对账单与税行汇总、服务费收款与退回、返利活动与商户开通、营销账户记录。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **金额口径**：金额是对应币种最小单位的整数串，带币种；同一页上不同结算币种的金额分别合计，不跨币种相加。
 
     **幂等 / CSRF 口径**：
 
-    - 登记受理结果、登记退票、重新出款、登记汇回单、冲销汇回单、从差异向商户追回、扣款与补偿、登记服务费收款、登记收款退回是资金登记，带 `Idempotency-Key`：同一次操作的重试沿用同一个键，重复提交不会重复登记。
+    - 登记汇回单、冲销汇回单、从差异向商户追回、扣款与补偿、登记服务费收款、登记收款退回是资金登记，带 `Idempotency-Key`：同一次操作的重试沿用同一个键，重复提交不会重复登记。
     - 其余写操作带状态前置（只对处于某一状态的对象生效，两人同时操作以先到者为准）、按目标值写或靠唯一键防重，不挂幂等键。
     - 导出按读处理，不挂幂等键。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
@@ -21,7 +21,7 @@ info:
 
     **数据可见范围**：同管理后台约定「数据可见范围」。按商户组织的接口（待人工确认退款、清算日汇总、清算记录、结算单与明细、导出、清算报告与补发、暂停结算与起结门槛、资金概览、扣款与补偿、授信额度、月度对账单与其导出、服务费收款与其导出、返利参加、营销账户记录）按商户求值：范围外商户的数据不出现在列表、合计与导出里，按标识访问一律 `404`。通道侧与平台级的接口（通道对账与差异、出款文件、通道结算单、渠道方汇回、T&T 对账文件、税行汇总、返利活动）不按数据可见范围过滤。
 
-    **操作审计**：本面的写操作记入操作审计（带操作人、对象、前后状态或前后值与说明）；查询、详情、导出、原件下载不记。操作人恒为当前登录的后台用户，请求体里没有操作人字段。
+    **操作审计**：本面的写操作与出款文件原件的首次下载记入操作审计（带操作人、对象、前后状态或前后值与说明）；查询、详情、导出、出款文件的重复下载不记。操作人恒为当前登录的后台用户，请求体里没有操作人字段。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -33,7 +33,7 @@ tags:
     description: 按账单日的通道账单与对账结果、原件下载、重新对账。
   - name: recon-discrepancies
     x-displayName: 对账差异
-    description: 对账差异列表与详情，提交处置、确认已处理、核销与取整差批量核销，从计入平台资损的差异向商户追回。
+    description: 对账差异列表与详情，提交处置、确认已处理与核销，从计入平台资损的差异向商户追回。
   - name: refund-confirmations
     x-displayName: 待人工确认退款
     description: 结果长期未明、已转人工的退款，与确认结果。
@@ -42,7 +42,7 @@ tags:
     description: 普通 / KA 两轨的清算日，按月查看与整月设置。
   - name: settlement-batches
     x-displayName: 结算单
-    description: 清算日汇总、清算记录、结算单详情与明细、导出、重新出款。
+    description: 清算日汇总、清算记录、结算单详情与明细、导出。
   - name: clearing-overview
     x-displayName: 异常概览
     description: 清结算各类待办的计数。
@@ -51,7 +51,7 @@ tags:
     description: 各页通道筛选与登记汇回单通道选择共用的通道候选。
   - name: payout-files
     x-displayName: 出款文件
-    description: 出款文件与文件内出款行、原件下载，登记提交、受理结果、作废与退票。
+    description: 出款文件与文件内结算单、原件下载（首次下载即出款中）、标记已付款。
   - name: channel-settlements
     x-displayName: 通道结算单
     description: 通道结算单与按通道小计，到账确认、撤销与差异说明。
@@ -201,11 +201,10 @@ paths:
       x-required-privilege: clr:reconciliation-rerun:create
       summary: 重新对账某通道某账单日
       description: |
-        对某通道某账单日重新导入通道账单并从头比对：该日尚未处理的差异清掉后按新导入的账单重新生成；差异转已处理不会因重新对账自动发生。提交即受理、异步执行，结果重读 `listChannelBills` 查看。
+        对某通道某账单日重新导入通道账单并从头比对：该日尚未处理的差异清掉后按新导入的账单重新生成；差异转已处理不会因重新对账自动发生。重新对账任何时候都可发起（该日有无处理过的差异都不影响），只与定时作业及上一次未完的重跑互斥。重跑落差异时，处理过的差异（已核销、已转已处理、已填处置方向或说明任一即算）按现状保留、不复活、不改写，只告警。提交即受理、异步执行，结果重读 `listChannelBills` 查看。
 
         **什么时候拒绝**（不启动）：
 
-        - `308601` 该通道该账单日已有处理过的差异（已核销、已转已处理、已填处置方向或说明），这一天的对账结果冻结。
         - `308602` 该通道该账单日的对账正在执行（定时对账或上一次重新对账还没完）；结束后再提交。
         - 通道不存在，或该通道不做对账 → 通用 `404`。
 
@@ -227,7 +226,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308601
         - 308602
   /recon-discrepancies:
     get:
@@ -405,7 +403,7 @@ paths:
 
         - `308604` 执行方拒绝或未能执行该处置，不记处置方向；`context.reasonCode` 取 `CORRECTION_NOT_SUPPORTED`（这类差异没有可执行的补记 / 字段更正）或 `TXN_STATE_CONFLICT`（在可执行范围内，但对应交易或退款当前状态不受理，如已失败、已成功；或部分支付渠道补记前会先向渠道核实该笔，而核实失败、渠道未确认已支付，或渠道确认已支付但该笔在渠道侧已有的退款暂时不能一并记入，如退款仍在处理中；或核实期间该笔交易状态已变化），页面按码取展示文案，取不到时显示码。
         - `308603` 差异已不在待处理（他人先处理了），重读差异。
-        - `308605` 该差异不适用这种处置：退款取整差汇总只能核销；已提交补记、字段更正后不能再改提交（原路退回、追款可改提）。
+        - `308605` 该差异不适用这种处置：已提交补记、字段更正后不能再改提交（原路退回、追款可改提）。
         - `disposition` 不在取值内、`note` 缺或超长 → `400`。
         - 差异不存在 → `404`。
 
@@ -462,7 +460,6 @@ paths:
         **什么时候拒绝**（差异不变）：
 
         - `308603` 差异已不在待处理（他人先处理了，或自己上一次已成功〔提交后超时重点〕），重读差异。
-        - `308605` 该差异是退款取整差汇总，只能核销。
         - 没提交过处置又没填 `note`、`note` 超长 → `400`。
         - 差异不存在 → `404`。
 
@@ -484,7 +481,6 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308603
-        - 308605
   /recon-discrepancies/{discrepancyId}/write-off:
     parameters:
       - $ref: '#/components/parameters/DiscrepancyIdPath'
@@ -495,14 +491,14 @@ paths:
       x-required-privilege: clr:discrepancy:manage
       summary: 核销差异
       description: |
-        核销一条待处理的长款、短款或退款取整差汇总差异，说明必填：差异转已核销，记处理人、时刻与说明，差额按通道清算差异核销入账。
+        核销一条待处理的长款或短款差异，说明必填：差异转已核销，记处理人、时刻与说明，差额按通道清算差异核销入账。
 
         核销收款短款或退款长款时，系统差错造成、由平台承担的可选原因归属 `lossCause`，选了即把该核销额计入平台资损、不进通道清算差异，之后可向商户追回（`createReconLossRecovery`）；能否核销、核销额照常。
 
         **什么时候拒绝**（差异不变）：
 
         - `308603` 差异已不在待处理，重读差异。
-        - `308605` 收款长款、退款短款或退款取整差汇总选了原因归属。
+        - `308605` 收款长款、退款短款选了原因归属。
         - `308605` 差异是状态不符，不核销，改走字段更正；或差异已提交补记、字段更正（已执行）或原路退回，只能确认已处理；或差异是退款行短款且该退款已确认在通道受理后失败、已结回商户，只能确认已处理；或差异是退款行短款且该退款已被通道受理、仍在通道处理中，等该退款有结论后再处置（除此之外只提交了向通道追款的仍可核销）。
         - `note` 缺或超长、`lossCause` 不在取值内 → `400`。
         - 差异不存在 → `404`。
@@ -590,47 +586,6 @@ paths:
       x-error-codes:
         - 308618
         - 308619
-  /recon-discrepancies/rounding-write-offs:
-    post:
-      tags:
-        - recon-discrepancies
-      operationId: createRoundingWriteOffs
-      x-required-privilege: clr:discrepancy:manage
-      summary: 按账单日区间批量核销退款取整差
-      description: |
-        把账单日区间内（可限定一个通道）全部待处理的退款取整差汇总差异一次核销，每条同单条核销、各记一条操作审计；返回核销条数。区间内没有待处理的取整差汇总时返回 `0`。只作用于退款取整差汇总，其余分类不受影响。
-
-        `from` / `to` 两端必填，`to` 早于 `from` → `400`；`note` 必填。
-
-        重复提交时，上一次已核销的不再是待处理，本次返回 `0`，不挂幂等键。
-
-        单次核销条数有上限：区间内待处理的取整差汇总超过上限 → `308620`，整单不核销、不做部分核销；缩小区间或限定通道后再发。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RoundingWriteOffRequest'
-            example:
-              from: '2026-10-01'
-              to: '2026-10-31'
-              channelId: CH0012
-              note: 10 月退款取整差核销
-      responses:
-        '200':
-          description: 已核销
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RoundingWriteOffResult'
-              example:
-                writtenOffCount: 23
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308620
   /refund-confirmations:
     get:
       tags:
@@ -835,7 +790,7 @@ paths:
 
         **什么时候拒绝**（日历不变）：
 
-        - `308617` 某日已有未失败的结算单，而本次提交把该商户当前所在的那一轨改为非清算日；整次被拒，重读日历后改提。
+        - `308617` 某日已有结算单，而本次提交把该商户当前所在的那一轨改为非清算日；整次被拒，重读日历后改提。
         - 列出的日期不在路径月份内 → `400`。
 
         同一轨重复列出的日期按一次计。
@@ -876,7 +831,7 @@ paths:
       description: |
         某清算日的结算单汇总，只计本人数据范围内商户的结算单。按结算币种分组，每个币种一组，各项金额都是该币种、不跨币种相加；组内再按结算周期档位、按支付方式（品牌）细分。当天没有结算单时 `items` 为空数组。
 
-        按支付方式细分的是结算单里的逐笔明细：不属于某种支付方式的明细（准备金、调账、出款退回等）归入不带 `paymentMethodFamily` 的那一项（「其他」）。
+        按支付方式细分的是结算单里的逐笔明细：不属于某种支付方式的明细（准备金、调账等）归入不带 `paymentMethodFamily` 的那一项（「其他」）。
       responses:
         '200':
           description: OK
@@ -956,7 +911,7 @@ paths:
       description: |
         本人数据范围内商户的结算单，分页，按清算日从新到旧。日期范围按清算日，两端必填；跨度超过允许的最大查询窗口 → `400`。商户详情的「结算」页签用本接口并固定 `merchantId`。
 
-        打入账户取该结算单最近一次有效出款尝试的账户（作废文件里的那次不算）；还没有有效出款尝试的结算单不返回 `payoutAccount`。`status = PROCESSING` 表示出款处理中（已装进出款文件、还没有结果）。
+        状态三种：`PENDING` 待出款（含已装进出款文件、文件还没被下载的）；`PAYING` 出款中（所在出款文件已首次下载、还没标记已付款）；`PAID` 已付款（所在出款文件已标记已付款，或 0 元结算单）。打入账户是装进出款文件那一刻该商户生效的结算账户，与所在出款文件一起记在结算单上；还没装进出款文件的结算单与 0 元结算单不返回 `payoutAccount` 与 `payoutFileId`。`settledAt` 是出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批时刻；待出款的不返回。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1003,8 +958,9 @@ paths:
                     payoutAmount:
                       amount: '1224600'
                       currency: CAD
-                    status: SETTLED
-                    finalizedAt: '2026-11-03T15:20:00Z'
+                    status: PAYING
+                    settledAt: '2026-11-03T15:20:00Z'
+                    payoutFileId: PF261102000003
                     payoutAccount:
                       bankName: Royal Bank of Canada
                       accountNumberLast4: '4821'
@@ -1019,11 +975,9 @@ paths:
         - settlement-batches
       operationId: getSettlementBatch
       x-required-privilege: clr:settlement:view
-      summary: 结算单详情（含出款尝试）
+      summary: 结算单详情（含所在出款文件）
       description: |
-        单张结算单：列表行的字段，加全部出款尝试（按序号从先到后）。逐笔明细另取 `listSettlementBatchLines`。结算单不存在或所属商户在本人数据范围外 → `404`。
-
-        出款失败后重新出款的结算单有多次出款尝试，失败的那次带失败类别与原因；所在文件被作废的那次照列、失败类别为 `VOIDED`；还没装进出款文件或是 0 元结算单（不出款）时 `payoutAttempts` 为空数组。
+        单张结算单：列表行的字段，加所在出款文件（格式、状态、首次下载时刻与下载人、标记已付款时刻与操作人）。一张结算单至多进一份出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回 `payoutFile`。逐笔明细另取 `listSettlementBatchLines`。结算单不存在或所属商户在本人数据范围外 → `404`。
       responses:
         '200':
           description: OK
@@ -1049,33 +1003,24 @@ paths:
                 payoutAmount:
                   amount: '1224600'
                   currency: CAD
-                status: SETTLED
-                finalizedAt: '2026-11-05T15:20:00Z'
+                status: PAID
+                settledAt: '2026-11-03T15:20:00Z'
+                payoutFileId: PF261102000003
                 payoutAccount:
                   bankName: Royal Bank of Canada
                   accountNumberLast4: '4821'
-                payoutAttempts:
-                  - attemptNo: 1
-                    payoutFileId: PF261102000003
-                    payoutLineId: PL261102000017
-                    payoutAmount:
-                      amount: '1224600'
-                      currency: CAD
-                    payoutAccount:
-                      bankName: Royal Bank of Canada
-                      accountNumberLast4: '4821'
-                    failureKind: REJECTED
-                    failureCode: '905'
-                    failureReason: 账户已关闭
-                  - attemptNo: 2
-                    payoutFileId: PF261104000002
-                    payoutLineId: PL261104000009
-                    payoutAmount:
-                      amount: '1224600'
-                      currency: CAD
-                    payoutAccount:
-                      bankName: Royal Bank of Canada
-                      accountNumberLast4: '4821'
+                payoutFile:
+                  payoutFileId: PF261102000003
+                  fileFormat: RBC_ACH
+                  status: PAID
+                  firstDownloadedBy:
+                    userId: usr_a102
+                    displayName: Grace Lin
+                  firstDownloadedAt: '2026-11-03T15:20:00Z'
+                  paidMarkedBy:
+                    userId: usr_a102
+                    displayName: Grace Lin
+                  paidMarkedAt: '2026-11-04T10:05:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1146,34 +1091,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /settlement-batches/{batchId}/payout-retry:
-    parameters:
-      - $ref: '#/components/parameters/BatchIdPath'
-    post:
-      tags:
-        - settlement-batches
-      operationId: retrySettlementBatchPayout
-      x-required-privilege: clr:payout:manage
-      summary: 重新出款
-      description: |
-        对出款失败的结算单发起重新出款：同一张结算单、同一批明细回到待出款，下次生成出款文件时装入、产生新的出款尝试。该商户结算暂停或已冻结的照常受理、结算单保持待出款，恢复或解冻后才装入出款文件。
-
-        **什么时候拒绝**：
-
-        - `308609` 结算单不是出款失败（如已结算、已退票或已重新出款），重读结算单。
-        - 结算单不存在或所属商户在本人数据范围外 → `404`。
-
-        资金登记，带 `Idempotency-Key`：同键同请求回放首次结果；同键不同请求 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。记入操作审计。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      responses:
-        '204':
-          description: 已受理，等待下次出款
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308609
   /settlement-exports:
     post:
       tags:
@@ -1182,7 +1099,7 @@ paths:
       x-required-privilege: clr:settlement-export:create
       summary: 导出清算明细（xlsx）
       description: |
-        按所给筛选导出命中结算单的逐笔明细，不只是当前页；筛选字段与 `listSettlementBatches` 相同，只含本人数据范围内商户的结算单，商户详情的「结算」页签导出时固定 `merchantId`。每行是一条明细，带所属结算单的列（商户、清算日、交易期间、销售净额、手续费、出款额、状态、出款结果时刻、打入账户）。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键，不记操作审计。
+        按所给筛选导出命中结算单的逐笔明细，不只是当前页；筛选字段与 `listSettlementBatches` 相同，只含本人数据范围内商户的结算单，商户详情的「结算」页签导出时固定 `merchantId`。每行是一条明细，带所属结算单的列（商户、清算日、交易期间、销售净额、手续费、出款额、状态、出款结果时刻、所在出款文件、打入账户）。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键，不记操作审计。
 
         **什么时候拒绝**：
 
@@ -1216,9 +1133,9 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 清结算异常概览（各类待办计数）
       description: |
-        清结算各类待办的当前计数，每项可跳到对应列表：出款失败待重新出款的结算单、已提交未登记受理的出款文件（另给最早提交时刻）、拉取或导入失败的通道账单、待处理的对账差异（另给最早账单日）、待人工确认的退款。
+        清结算各类待办的当前计数，每项可跳到对应列表：拉取或导入失败的通道账单、待处理的对账差异（另给最早账单日）、待人工确认的退款。
 
-        待人工确认退款数只计本人数据范围内的商户；其余是平台级计数。计数为 0 时不返回对应的最早时刻 / 最早账单日。无查看待确认退款的权限时，不返回待人工确认退款数。
+        待人工确认退款数只计本人数据范围内的商户；其余是平台级计数。待处理的对账差异计数为 0 时不返回最早账单日。无查看待确认退款的权限时，不返回待人工确认退款数。
       responses:
         '200':
           description: OK
@@ -1227,9 +1144,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ClearingOverview'
               example:
-                failedBatchCount: 3
-                submittedPayoutFileCount: 2
-                earliestSubmittedAt: '2026-11-02T14:05:00Z'
                 failedBillCount: 1
                 pendingDiscrepancyCount: 17
                 earliestPendingBillDate: '2026-10-28'
@@ -1299,7 +1213,7 @@ paths:
       x-required-privilege: clr:payout:view
       summary: 出款文件列表
       description: |
-        按生成日期区间列出出款文件，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填。
+        按生成日期区间列出出款文件，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填。状态三种：`GENERATED` 已生成、`DOWNLOADED` 已下载、`PAID` 已付款；技术侧作废的文件不列出。渠道方执行的文件以首次投递成功为首次下载，不返回 `firstDownloadedBy`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1355,11 +1269,11 @@ paths:
                     totalAmount:
                       amount: '43100000'
                       currency: CAD
-                    status: SUBMITTED
-                    submittedBy:
+                    status: DOWNLOADED
+                    firstDownloadedBy:
                       userId: usr_a102
                       displayName: Grace Lin
-                    submittedAt: '2026-11-02T14:05:00Z'
+                    firstDownloadedAt: '2026-11-02T14:05:00Z'
                     createdAt: '2026-11-02T13:30:00Z'
                   - payoutFileId: PF261102000004
                     fileFormat: NIHAOPAY_XLSX
@@ -1373,8 +1287,8 @@ paths:
                     totalAmount:
                       amount: '2380000'
                       currency: USD
-                    status: SUBMITTED
-                    submittedAt: '2026-11-02T13:31:10Z'
+                    status: DOWNLOADED
+                    firstDownloadedAt: '2026-11-02T13:31:10Z'
                     createdAt: '2026-11-02T13:30:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1387,11 +1301,9 @@ paths:
         - payout-files
       operationId: getPayoutFile
       x-required-privilege: clr:payout:view
-      summary: 出款文件详情（含文件内全部出款行）
+      summary: 出款文件详情（含文件内全部结算单）
       description: |
-        单份出款文件：列表行的字段，加文件内全部出款行（按行号从先到后，不分页）。出款文件不存在 → `404`。
-
-        出款行带所属结算单与商户、出款额，以及失败类别与原因：`failureKind = REJECTED` 是受理时被剔除或所在文件整份被拒，`RETURNED` 是已付出后退回（退票），`VOIDED` 是文件提交前作废、钱未出（作废文件的全部行）；没有失败的行不返回失败相关字段。
+        单份出款文件：列表行的字段，加文件内全部结算单（按结算单号从小到大，不分页），每张带商户、出款额、结算单状态与打入账户。出款文件不存在或已被技术侧作废 → `404`。
       responses:
         '200':
           description: OK
@@ -1408,19 +1320,19 @@ paths:
                 totalAmount:
                   amount: '2449200'
                   currency: CAD
-                status: ACCEPTED
-                bankReference: RBC-20261102-0001
-                submittedBy:
+                status: PAID
+                firstDownloadedBy:
                   userId: usr_a102
                   displayName: Grace Lin
-                submittedAt: '2026-11-02T14:05:00Z'
-                acknowledgedAt: '2026-11-03T15:20:00Z'
+                firstDownloadedAt: '2026-11-03T15:20:00Z'
+                paidMarkedBy:
+                  userId: usr_a102
+                  displayName: Grace Lin
+                paidMarkedAt: '2026-11-04T10:05:00Z'
                 createdAt: '2026-11-02T13:30:00Z'
-                lines:
-                  - payoutLineId: PL261102000017
-                    lineNo: 1
-                    batchId: SB261102000231
-                    batchStatus: FAILED
+                batches:
+                  - batchId: SB261102000231
+                    status: PAID
                     merchant:
                       merchantId: mch_8812
                       merchantName: Maple Coffee
@@ -1428,13 +1340,11 @@ paths:
                     payoutAmount:
                       amount: '1224600'
                       currency: CAD
-                    failureKind: REJECTED
-                    failureCode: '905'
-                    failureReason: 账户已关闭
-                  - payoutLineId: PL261102000018
-                    lineNo: 2
-                    batchId: SB261102000232
-                    batchStatus: SETTLED
+                    payoutAccount:
+                      bankName: Royal Bank of Canada
+                      accountNumberLast4: '4821'
+                  - batchId: SB261102000232
+                    status: PAID
                     merchant:
                       merchantId: mch_9020
                       merchantName: Lotus Tea House
@@ -1442,20 +1352,35 @@ paths:
                     payoutAmount:
                       amount: '1224600'
                       currency: CAD
+                    payoutAccount:
+                      bankName: Toronto-Dominion Bank
+                      accountNumberLast4: '0937'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /payout-files/{payoutFileId}/original:
+  /payout-files/{payoutFileId}/downloads:
     parameters:
       - $ref: '#/components/parameters/PayoutFileIdPath'
-    get:
+    post:
       tags:
         - payout-files
-      operationId: getPayoutFileOriginal
-      x-required-privilege: clr:payout:view
-      summary: 出款文件原件的下载地址
+      operationId: downloadPayoutFileOriginal
+      x-required-privilege: clr:payout:manage
+      summary: 下载出款文件原件（首次下载即出款中）
       description: |
-        返回生成时那份出款文件原件的短时下载地址，到 `expiresAt` 失效；失效后重调取新地址，文件不变。不记操作审计。出款文件不存在 → `404`。
+        返回生成时那份出款文件原件的短时下载地址，到 `expiresAt` 失效；失效后重调取新地址，每次下载都是同一份内容。首次下载会改文件状态、记审计，所以是写操作、用 `POST`。
+
+        **首次下载**：平台出款文件的首次下载记下首次下载时刻与下载人（当前登录的后台用户），文件转已下载、记入操作审计；文件内结算单随后由后台分轮逐张过账转出款中，其间刷新可见，出款结果时刻都是这次首次下载的时刻。
+
+        **重复下载**：已有首次下载记录（已下载 / 已付款）的文件，只签发同一份原件的地址，不改文件、不记操作审计。渠道方执行的文件以首次投递成功为首次下载，在这里下载只签发地址、不记录。
+
+        首次下载使文件内结算单进入出款中，所以下载原件（含重复下载）要 `clr:payout:manage`，只有 `clr:payout:view` 的看得到文件列表与详情、下载不了。
+
+        **什么时候拒绝**：出款文件不存在或已被技术侧作废 → `404`，已作废的文件不签发地址。
+
+        带状态前置，不挂幂等键：首次下载只对从未下载过的文件生效，同时下载的两人都拿到地址、只记先到的那次；重发即再次下载。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
       responses:
         '200':
           description: 短时下载地址
@@ -1469,181 +1394,33 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
-  /payout-files/{payoutFileId}/submission:
+  /payout-files/{payoutFileId}/paid-mark:
     parameters:
       - $ref: '#/components/parameters/PayoutFileIdPath'
     post:
       tags:
         - payout-files
-      operationId: submitPayoutFile
+      operationId: markPayoutFilePaid
       x-required-privilege: clr:payout:manage
-      summary: 登记出款文件已提交
+      summary: 标记出款文件已付款
       description: |
-        把平台出款文件交给银行后登记已提交：文件转已提交，记提交人与提交时刻；`bankReference`（银行给的受理凭据）可当时填，也可在登记受理结果时补。渠道方执行的文件由系统发送给渠道方、发送成功即已提交，不经本接口。
+        运营在银行付完款后，把一份已下载的出款文件标记为已付款，记标记时刻与操作人（当前登录的后台用户）。可选动作，不可撤销；只作记录，不改结算单、不记账。文件内结算单随之显示为已付款。
 
         **什么时候拒绝**：
 
-        - `308606` 文件不是已生成状态，或是渠道方执行的文件，重读文件。
-        - `bankReference` 超长 → `400`。
-        - 出款文件不存在 → `404`。
+        - `308659` 文件尚未下载（平台出款文件未被首次下载，渠道方执行的文件未首次投递成功），重读文件。
+        - 出款文件不存在或已被技术侧作废 → `404`。
 
-        带状态前置，不挂幂等键。记入操作审计。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PayoutFileSubmission'
-            examples:
-              withReference:
-                summary: 提交时已拿到受理凭据
-                value:
-                  bankReference: RBC-20261102-0001
-              withoutReference:
-                summary: 受理凭据稍后补
-                value: {}
-      responses:
-        '204':
-          description: 已登记
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308606
-  /payout-files/{payoutFileId}/acknowledgement:
-    parameters:
-      - $ref: '#/components/parameters/PayoutFileIdPath'
-    post:
-      tags:
-        - payout-files
-      operationId: acknowledgePayoutFile
-      x-required-privilege: clr:payout:manage
-      summary: 登记出款文件受理结果
-      description: |
-        对已提交的出款文件登记银行或渠道方的结果，一次登记一个结果。登记即定下文件结果；各结算单随后在后台逐张推进，其间仍是出款中，刷新可见：
-
-        - `ACCEPTED` 整份受理：`rejectedLines` 列出受理时被剔除的行（原因必填、原因码可填），这些行所属结算单随后转出款失败、明细不退回待结算池；其余行所属结算单随后转已结算，结算时刻是登记受理的时刻。
-        - `REJECTED` 整份被拒：`rejectionReason` 必填；全部行记为被拒（钱未出），其所属结算单随后转出款失败。
-
-        **什么时候拒绝**（文件不变）：
-
-        - `308606` 文件不是已提交状态（未提交，或已登记过结果），重读文件。
-        - `308607` `rejectedLines` 里有不属于该文件的行，`details` 指到行。
-        - `REJECTED` 缺 `rejectionReason`、`REJECTED` 带了 `rejectedLines`、同一行重复列出、字段超长 → `400`。
-        - 出款文件不存在 → `404`。
-
-        资金登记，带 `Idempotency-Key`：同键同请求回放首次结果；同键不同请求 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。记入操作审计。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PayoutFileAcknowledgement'
-            examples:
-              acceptedWithRejections:
-                summary: 受理并剔除一行
-                value:
-                  result: ACCEPTED
-                  bankReference: RBC-20261102-0001
-                  rejectedLines:
-                    - payoutLineId: PL261102000017
-                      failureCode: '905'
-                      failureReason: 账户已关闭
-              rejected:
-                summary: 整份被拒
-                value:
-                  result: REJECTED
-                  rejectionReason: 文件头发起方号不符
-      responses:
-        '204':
-          description: 已登记
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308606
-        - 308607
-  /payout-files/{payoutFileId}/cancellation:
-    parameters:
-      - $ref: '#/components/parameters/PayoutFileIdPath'
-    post:
-      tags:
-        - payout-files
-      operationId: cancelPayoutFile
-      x-required-privilege: clr:payout:manage
-      summary: 作废出款文件
-      description: |
-        作废尚未提交的平台出款文件：文件转已作废，所含行所属结算单回到待出款、下次生成出款文件时重新装入。已提交及之后的文件不能作废；渠道方执行的文件不能作废，发送失败时到通知投递记录人工重投，重投发送成功即转已提交。
-
-        **什么时候拒绝**：
-
-        - `308606` 文件不是已生成的平台出款文件（已提交及之后，或渠道方执行的文件），重读文件。
-        - 出款文件不存在 → `404`。
-
-        带状态前置，不挂幂等键。记入操作审计。
+        已标记过的文件再标记返回 `204`，不改原标记。带状态前置，不挂幂等键。记入操作审计（重复标记不再记）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
-          description: 已作废
+          description: 已标记
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308606
-  /payout-file-lines/{payoutLineId}/return:
-    parameters:
-      - $ref: '#/components/parameters/PayoutLineIdPath'
-    post:
-      tags:
-        - payout-files
-      operationId: returnPayoutLine
-      x-required-privilege: clr:payout:manage
-      summary: 登记出款行退票
-      description: |
-        对已受理文件里一条已出款的行登记被银行或渠道方退回：原因必填、原因码可填、失败日期必填。所属结算单转已退票，退回的款回到该商户的待结算池、随后续结算单再出款。
-
-        登记退票不会暂停该商户结算。响应带所属结算单与商户，页面据此提示「可暂停该商户结算」，暂停另调 `updateMerchantSettlementControls`。
-
-        **什么时候拒绝**：
-
-        - `308608` 所在文件未受理、该行受理时已被剔除、所属结算单还未转已结算（受理后尚未推进到这一张，稍后再登记），或已登记过退票，重读文件。
-        - 字段缺或超长、`failedOn` 格式不对 → `400`。
-        - 出款行不存在 → `404`。
-
-        资金登记，带 `Idempotency-Key`：同键同请求回放首次结果；同键不同请求 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。记入操作审计。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PayoutLineReturn'
-            example:
-              failureCode: R03
-              failureReason: 账户不存在
-              failedOn: '2026-11-05'
-      responses:
-        '200':
-          description: 已登记，返回出款行所属结算单与商户
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PayoutLineReturned'
-              example:
-                payoutLineId: PL261102000018
-                batchId: SB261102000232
-                merchant:
-                  merchantId: mch_9020
-                  merchantName: Lotus Tea House
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308608
+        - 308659
   /channel-settlements:
     get:
       tags:
@@ -1951,7 +1728,7 @@ paths:
       description: |
         按渠道方的声明登记一次汇回：期内留存的平台手续费 = 扣减的交易成本 + 其他扣减 + 实汇净额（实汇净额为负表示平台反向付渠道方）。登记即记账，并当场给出核对结果，核对只在登记时算一次、之后不重算：
 
-        - 留存手续费比期内该通道渠道方出款结算单已入账的手续费合计，不比结算单上显示的手续费（手续费月结的商户两者不同）。期内按结算单的清算日算，只计已结算或已退回的结算单（不进出款文件的 0 元结算单照常计入，不按出款文件逐张对），处理中的不计。
+        - 留存手续费比期内该通道渠道方出款结算单已入账的手续费合计，不比结算单上显示的手续费（手续费月结的商户两者不同）。期内按结算单的清算日算，只计已出款的结算单（所在出款文件已首次投递成功；不进出款文件的 0 元结算单照常计入，不按出款文件逐张对），待出款的不计。
         - 扣减成本比期内该通道的收款成本减退款成本合计。期内按通道日算；期内有成本为空的通道明细时，这一项判不一致。
         - 两项都一致为 `MATCHED`，否则 `DISCREPANT`。两项用的日期不是同一根轴。同一通道的期间允许重叠，各单各自核对。
         - 不一致的另填差异说明（`resolveChannelRemittanceDiscrepancy`）。
@@ -3498,15 +3275,6 @@ components:
         type: string
         minLength: 1
         maxLength: 32
-    PayoutLineIdPath:
-      name: payoutLineId
-      in: path
-      required: true
-      description: 出款行。
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 32
     ChannelSettlementIdPath:
       name: channelSettlementId
       in: path
@@ -3735,11 +3503,9 @@ components:
       type: string
       enum:
         - PENDING
-        - PROCESSING
-        - SETTLED
-        - FAILED
-        - RETURNED
-      description: 结算单状态：`PENDING` 待出款 · `PROCESSING` 出款处理中 · `SETTLED` 已结算 · `FAILED` 出款失败（可重新出款）· `RETURNED` 已退票。
+        - PAYING
+        - PAID
+      description: 结算单状态（运营端呈现）：`PENDING` 待出款（含已装进出款文件、文件还没被下载的）· `PAYING` 出款中（所在出款文件已首次下载、还没标记已付款）· `PAID` 已付款（所在出款文件已标记已付款，或 0 元结算单）。
     PayoutFileFormat:
       type: string
       enum:
@@ -3752,18 +3518,9 @@ components:
       type: string
       enum:
         - GENERATED
-        - SUBMITTED
-        - ACCEPTED
-        - REJECTED
-        - VOIDED
-      description: 出款文件状态：`GENERATED` 已生成 · `SUBMITTED` 已提交 · `ACCEPTED` 已受理 · `REJECTED` 被拒 · `VOIDED` 已作废。
-    PayoutFailureKind:
-      type: string
-      enum:
-        - REJECTED
-        - RETURNED
-        - VOIDED
-      description: 出款行失败类别：`REJECTED` 受理时被剔除或所在出款文件整份被拒 · `RETURNED` 已付出后退回（退票） · `VOIDED` 所在出款文件提交前作废、钱未出。
+        - DOWNLOADED
+        - PAID
+      description: 出款文件状态：`GENERATED` 已生成 · `DOWNLOADED` 已下载（平台出款首次下载、渠道方执行首次投递成功）· `PAID` 已付款（运营已标记）。
     VerifyStatus:
       type: string
       enum:
@@ -3932,7 +3689,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: 配对键：平台的请求号，通道没回显时是通道交易号；退款取整差汇总是账单日。
+          description: 配对键：该通道比对所用的号，我方请求号或通道交易号，每个通道固定一路；退款取整差汇总是账单日。
         channelAmount:
           description: 发现时通道侧的结算金额；通道侧没有这一笔时不返回本键。
           allOf:
@@ -3962,7 +3719,7 @@ components:
           maxLength: 512
           description: 处理说明；没有时不返回本键。
         resolvedBy:
-          description: 确认已处理或核销的人；还在待处理时不返回本键。
+          description: 确认已处理或核销的人；还在待处理时、系统自动核销的退款取整差汇总不返回本键。
           allOf:
             - $ref: '#/components/schemas/UserRef'
         resolvedAt:
@@ -4129,41 +3886,6 @@ components:
           description: 追回额。
           allOf:
             - $ref: '#/components/schemas/PositiveMoney'
-    RoundingWriteOffRequest:
-      type: object
-      additionalProperties: false
-      required:
-        - from
-        - to
-        - note
-      properties:
-        from:
-          description: 账单日区间起（含当日）。
-          allOf:
-            - $ref: '#/components/schemas/LocalDate'
-        to:
-          description: 账单日区间止（含当日）。
-          allOf:
-            - $ref: '#/components/schemas/LocalDate'
-        channelId:
-          description: 只核销这个通道的；不带 = 全部通道。
-          allOf:
-            - $ref: '#/components/schemas/ChannelId'
-        note:
-          type: string
-          minLength: 1
-          maxLength: 512
-          description: 核销说明，逐条记到被核销的差异上。
-    RoundingWriteOffResult:
-      type: object
-      additionalProperties: false
-      required:
-        - writtenOffCount
-      properties:
-        writtenOffCount:
-          type: integer
-          minimum: 0
-          description: 本次核销的条数。
     RefundConfirmationItem:
       type: object
       additionalProperties: false
@@ -4484,76 +4206,63 @@ components:
             - $ref: '#/components/schemas/Money'
         status:
           $ref: '#/components/schemas/SettlementBatchStatus'
-        finalizedAt:
-          description: 最近一次得出出款结果（已结算、出款失败或已退票）的时刻，0 元结算单为建批的时刻；还没有结果时不返回本键。
+        settledAt:
+          description: 出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批的时刻；待出款时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-        payoutAccount:
-          description: 最近一次有效出款尝试打入的账户（作废文件里的那次不算）；还没有有效出款尝试时不返回本键。
-          allOf:
-            - $ref: '#/components/schemas/PayoutAccount'
-    PayoutAttempt:
-      type: object
-      additionalProperties: false
-      description: 结算单的一次出款尝试。
-      required:
-        - attemptNo
-        - payoutFileId
-        - payoutLineId
-        - payoutAmount
-        - payoutAccount
-      properties:
-        attemptNo:
-          type: integer
-          minimum: 1
-          description: 第几次出款尝试，从 1 起。
         payoutFileId:
           type: string
           minLength: 1
           maxLength: 32
-          description: 所在出款文件。
-        payoutLineId:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 出款行。
-        payoutAmount:
-          description: 本次出款额，结算币种。
-          allOf:
-            - $ref: '#/components/schemas/Money'
+          description: 所在出款文件；还没装进出款文件或是 0 元结算单时不返回本键。
         payoutAccount:
-          $ref: '#/components/schemas/PayoutAccount'
-        failureKind:
-          description: 失败类别；所在出款文件整份被拒时为 `REJECTED`；本次没有失败时不返回本键。
+          description: 打入账户：装进出款文件那一刻该商户生效的结算账户；还没装进出款文件或是 0 元结算单时不返回本键。
           allOf:
-            - $ref: '#/components/schemas/PayoutFailureKind'
-        failureCode:
+            - $ref: '#/components/schemas/PayoutAccount'
+    SettlementBatchPayoutFile:
+      type: object
+      additionalProperties: false
+      description: 结算单所在的出款文件。
+      required:
+        - payoutFileId
+        - fileFormat
+        - status
+      properties:
+        payoutFileId:
           type: string
           minLength: 1
           maxLength: 32
-          description: 银行 / 渠道方的原因码原文；没有时不返回本键。
-        failureReason:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: 失败原因；所在出款文件整份被拒时取文件的拒绝原因；本次没有失败时不返回本键。
-        failedOn:
-          description: 银行 / 渠道方标注的退票日期；只有退票返回。
+          description: 出款文件。
+        fileFormat:
+          $ref: '#/components/schemas/PayoutFileFormat'
+        status:
+          $ref: '#/components/schemas/PayoutFileStatus'
+        firstDownloadedBy:
+          description: 首次下载的后台用户；还没下载、或渠道方执行以首次投递成功为首次下载时不返回本键。
           allOf:
-            - $ref: '#/components/schemas/LocalDate'
+            - $ref: '#/components/schemas/UserRef'
+        firstDownloadedAt:
+          description: 首次下载时刻（渠道方执行为首次投递成功的时刻）；还没下载时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        paidMarkedBy:
+          description: 标记已付款的后台用户；还没标记时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
+        paidMarkedAt:
+          description: 标记已付款的时刻；还没标记时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
     SettlementBatchDetail:
-      description: 结算单详情：列表行的字段加全部出款尝试。
+      description: 结算单详情：列表行的字段加所在出款文件。
       allOf:
         - $ref: '#/components/schemas/SettlementBatch'
         - type: object
-          required:
-            - payoutAttempts
           properties:
-            payoutAttempts:
-              type: array
-              description: 全部出款尝试，按序号从先到后；还没装进出款文件或是 0 元结算单（不出款）时为空数组。
-              items:
-                $ref: '#/components/schemas/PayoutAttempt'
+            payoutFile:
+              description: 所在出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回本键。
+              allOf:
+                - $ref: '#/components/schemas/SettlementBatchPayoutFile'
     SettlementLine:
       type: object
       additionalProperties: false
@@ -4585,8 +4294,7 @@ components:
             - PENALTY
             - COMPENSATION
             - PROMOTION_WITHDRAWAL
-            - PAYOUT_RETURN
-          description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现 · `PAYOUT_RETURN` 出款退回。
+          description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
         sourceId:
           type: string
           minLength: 1
@@ -4628,23 +4336,9 @@ components:
       type: object
       additionalProperties: false
       required:
-        - failedBatchCount
-        - submittedPayoutFileCount
         - failedBillCount
         - pendingDiscrepancyCount
       properties:
-        failedBatchCount:
-          type: integer
-          minimum: 0
-          description: 出款失败、还没重新出款的结算单数。
-        submittedPayoutFileCount:
-          type: integer
-          minimum: 0
-          description: 已提交、还没登记受理结果的出款文件数。
-        earliestSubmittedAt:
-          description: 上述出款文件中最早的提交时刻；计数为 0 时不返回本键。
-          allOf:
-            - $ref: '#/components/schemas/Timestamp'
         failedBillCount:
           type: integer
           minimum: 0
@@ -4664,7 +4358,7 @@ components:
     PayoutFile:
       type: object
       x-parent: true
-      description: 出款文件列表的一行；详情在它上面加文件内出款行。
+      description: 出款文件列表的一行；详情在它上面加文件内结算单。
       required:
         - payoutFileId
         - fileFormat
@@ -4687,7 +4381,7 @@ components:
           minimum: 1
           description: 格式要求的文件序号（CIBC EFT 1464）；其余格式不返回本键。
         executionMode:
-          description: 出款执行方式：`PLATFORM` 平台出款（运营交给银行、登记结果）· `CHANNEL` 渠道方执行（系统发给渠道方，发送成功即已提交）。
+          description: 出款执行方式：`PLATFORM` 平台出款（运营下载后到银行付款，首次下载即已下载）· `CHANNEL` 渠道方执行（系统发给渠道方，首次投递成功即已下载）。
           allOf:
             - $ref: '#/components/schemas/PayoutExecutionMode'
         channel:
@@ -4699,68 +4393,52 @@ components:
         entryCount:
           type: integer
           minimum: 0
-          description: 文件内出款行数。
+          description: 文件内结算单张数。
         totalAmount:
           description: 文件内出款额合计。
           allOf:
             - $ref: '#/components/schemas/Money'
         status:
           $ref: '#/components/schemas/PayoutFileStatus'
-        bankReference:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 银行 / 渠道方的受理凭据；没填时不返回本键。
-        submittedBy:
-          description: 登记提交的后台用户；还没提交、或渠道方执行由系统发送时不返回本键。
+        firstDownloadedBy:
+          description: 首次下载的后台用户；还没下载、或渠道方执行以首次投递成功为首次下载时不返回本键。
           allOf:
             - $ref: '#/components/schemas/UserRef'
-        submittedAt:
-          description: 提交时刻；还没提交时不返回本键。
+        firstDownloadedAt:
+          description: 首次下载时刻（渠道方执行为首次投递成功的时刻）；还没下载时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-        acknowledgedAt:
-          description: 登记受理或被拒的时刻；还没登记结果时不返回本键。
+        paidMarkedBy:
+          description: 标记已付款的后台用户；还没标记时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
+        paidMarkedAt:
+          description: 标记已付款的时刻；还没标记时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-        rejectionReason:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: 整份被拒的原因；只有被拒返回。
         createdAt:
           description: 生成时刻。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-    PayoutFileLine:
+    PayoutFileBatch:
       type: object
       additionalProperties: false
-      description: 出款文件里的一行（一张结算单的一次出款）。
+      description: 出款文件里的一张结算单。
       required:
-        - payoutLineId
-        - lineNo
         - batchId
-        - batchStatus
+        - status
         - merchant
         - merchantCode
         - payoutAmount
+        - payoutAccount
       properties:
-        payoutLineId:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 出款行。
-        lineNo:
-          type: integer
-          minimum: 1
-          description: 文件内行号。
         batchId:
           type: string
           minLength: 1
           maxLength: 32
-          description: 所属结算单。
-        batchStatus:
-          description: 所属结算单此时的状态。
+          description: 结算单号。
+        status:
+          description: 结算单此时的状态。
           allOf:
             - $ref: '#/components/schemas/SettlementBatchStatus'
         merchant:
@@ -4768,141 +4446,26 @@ components:
         merchantCode:
           $ref: '#/components/schemas/MerchantCode'
         payoutAmount:
-          description: 本行出款额。
+          description: 出款额。
           allOf:
             - $ref: '#/components/schemas/Money'
-        failureKind:
-          description: 失败类别；本行没有失败时不返回本键。
+        payoutAccount:
+          description: 打入账户：装进本文件那一刻该商户生效的结算账户。
           allOf:
-            - $ref: '#/components/schemas/PayoutFailureKind'
-        failureCode:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 银行 / 渠道方的原因码原文；没有时不返回本键。
-        failureReason:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: 失败原因；本行没有失败时不返回本键。
-        failedOn:
-          description: 银行 / 渠道方标注的退票日期；只有退票返回。
-          allOf:
-            - $ref: '#/components/schemas/LocalDate'
+            - $ref: '#/components/schemas/PayoutAccount'
     PayoutFileDetail:
-      description: 出款文件详情：列表行的字段加文件内全部出款行。
+      description: 出款文件详情：列表行的字段加文件内全部结算单。
       allOf:
         - $ref: '#/components/schemas/PayoutFile'
         - type: object
           required:
-            - lines
+            - batches
           properties:
-            lines:
+            batches:
               type: array
-              description: 文件内全部出款行，按行号从先到后。
+              description: 文件内全部结算单，按结算单号从小到大。
               items:
-                $ref: '#/components/schemas/PayoutFileLine'
-    PayoutFileSubmission:
-      type: object
-      additionalProperties: false
-      properties:
-        bankReference:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 银行的受理凭据，可不填、在登记受理结果时补。
-    PayoutFileAcknowledgement:
-      type: object
-      additionalProperties: false
-      description: '`rejectionReason` 只在 `REJECTED` 时带且必带；`rejectedLines` 只在 `ACCEPTED` 时可带。'
-      required:
-        - result
-      properties:
-        result:
-          type: string
-          enum:
-            - ACCEPTED
-            - REJECTED
-          description: 受理结果：`ACCEPTED` 整份受理（可剔除若干行）· `REJECTED` 整份被拒。
-        bankReference:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 银行 / 渠道方的受理凭据；提交时已填的可不再填，填了覆盖。
-        rejectionReason:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: 整份被拒的原因。
-        rejectedLines:
-          type: array
-          minItems: 1
-          description: 受理时被剔除的行。
-          items:
-            type: object
-            additionalProperties: false
-            required:
-              - payoutLineId
-              - failureReason
-            properties:
-              payoutLineId:
-                type: string
-                minLength: 1
-                maxLength: 32
-                description: 被剔除的出款行。
-              failureCode:
-                type: string
-                minLength: 1
-                maxLength: 32
-                description: 银行 / 渠道方的原因码原文，可不填。
-              failureReason:
-                type: string
-                minLength: 1
-                maxLength: 256
-                description: 剔除原因。
-    PayoutLineReturn:
-      type: object
-      additionalProperties: false
-      required:
-        - failureReason
-        - failedOn
-      properties:
-        failureCode:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 银行 / 渠道方的退票原因码原文，可不填。
-        failureReason:
-          type: string
-          minLength: 1
-          maxLength: 256
-          description: 退票原因。
-        failedOn:
-          description: 银行 / 渠道方标注的退票日期。
-          allOf:
-            - $ref: '#/components/schemas/LocalDate'
-    PayoutLineReturned:
-      type: object
-      additionalProperties: false
-      required:
-        - payoutLineId
-        - batchId
-        - merchant
-      properties:
-        payoutLineId:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 出款行。
-        batchId:
-          type: string
-          minLength: 1
-          maxLength: 32
-          description: 出款行所属结算单，此时已退票。
-        merchant:
-          description: 结算单所属商户；暂停其结算调 `updateMerchantSettlementControls`。
-          allOf:
-            - $ref: '#/components/schemas/MerchantBrief'
+                $ref: '#/components/schemas/PayoutFileBatch'
     ChannelSettlement:
       type: object
       additionalProperties: false

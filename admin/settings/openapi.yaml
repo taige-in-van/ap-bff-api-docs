@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.2.0
+  version: 2.3.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -162,7 +162,7 @@ paths:
       x-required-privilege: chcfg:parameter:view
       summary: 平台收单参数列表（含生效值、默认值与写入用的版本）
       description: |
-        收单相关的平台级参数：APP 订阅的首月分界日、单台月费与合约期数，小费默认三档，AllValue 小红书默认上浮，商户费率上限，费率到期预警天数。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。
+        收单相关的平台级参数：APP 订阅的首月分界日、单台月费与合约期数，小费默认三档，AllValue 小红书默认上浮，商户费率上限，费率到期预警天数，设备产品当前 App 版本按台账推出所需的最少设备数。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。
 
         单台月费是结算币种的最小单位整数，按各商户的结算币种解释，不带币种（如 `1000` 在 CAD 商户上是 10.00），换算为金额只在页面展示。AllValue 小红书默认上浮与商户费率上限是比例小数字符串（`stringValue`，如 `"0.05"` = 5%，至多 4 位小数），与费率同形，换算为百分数只在页面展示。顺序即展示顺序。
       responses:
@@ -1119,8 +1119,6 @@ paths:
         随版本发布的通知邮件模板目录：每个场景一项，带场景名与该场景已有的语言。模板不在这里编辑，也不按场景启停。
 
         顺序即展示顺序。
-
-        依赖通知能力补齐模板目录（40-05 `XCUT-NOTIF-CON-10`），补齐前不实施。
       responses:
         '200':
           description: OK
@@ -1138,8 +1136,8 @@ paths:
                       $ref: '#/components/schemas/EmailTemplateScene'
               example:
                 items:
-                  - sceneKey: settlement.report
-                    sceneName: 清算报告
+                  - sceneKey: billing-statement
+                    sceneName: 月对账单
                     locales:
                       - en
                       - fr
@@ -1165,8 +1163,6 @@ paths:
         用示例数据把该场景按所选语言渲染出主题与正文。示例数据随模板发布，不取真实商户或付款人的数据；预览不发邮件、不留投递记录。
 
         - 场景不存在，或该场景没有所选语言的模板 → `404`；不回退到别的语言。
-
-        依赖通知能力补齐模板预览（40-05 `XCUT-NOTIF-CON-11`），补齐前不实施。
       parameters:
         - name: locale
           in: query
@@ -1182,10 +1178,10 @@ paths:
               schema:
                 $ref: '#/components/schemas/EmailTemplatePreview'
               example:
-                sceneKey: settlement.report
+                sceneKey: billing-statement
                 locale: zh
-                subject: 清算报告（2026-11-30）
-                body: <p>您好，附件为 2026-11-30 的清算报告。</p>
+                subject: 月对账单（2026-11）
+                body: <p>您好，2026 年 11 月的月对账单已出具。</p>
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1212,8 +1208,6 @@ paths:
         - 场景不存在，或该场景没有所选语言的模板 → `404`，不发送。
 
         **重复提交**：不带幂等键，每次请求发一封；重复提交即多收一封。
-
-        依赖通知能力补齐测试发送（40-05 `XCUT-NOTIF-CON-12`），补齐前不实施。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1458,10 +1452,9 @@ components:
         locales:
           type: array
           minItems: 1
-          uniqueItems: true
           items:
             $ref: '#/components/schemas/Language'
-          description: 该场景已有模板的语言。
+          description: 该场景已有模板的语言；各语言不重复，顺序没有业务含义。
     EmailTemplatePreview:
       type: object
       additionalProperties: false

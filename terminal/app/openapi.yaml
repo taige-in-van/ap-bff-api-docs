@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户 App — 终端面契约
-  version: 1.0.5
+  version: 1.0.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -273,6 +273,8 @@ paths:
       summary: 可切换的商户列表
       description: |
         返回登录者可以访问的商户，范围见 `switchMerchant` 的 `208034`：主商户在前、关联商户在后，各按创建时间从早到晚。只能访问一个商户的账号只返回那一项。
+
+        主商户、关联商户各按上面的顺序取前 1000 个；当前商户若排在它那一段的 1000 个之外，另外照样列在它按序的位置，不占这 1000 个；所以列表至多是主商户 1000 个、关联商户 1000 个，再加排在外面的当前商户 1 个。没列出的商户仍可切换（`switchMerchant` 按可访问范围判，不按本列表）。
 
         路径上的 `clientMoniker` 是端当前所在商户的商户代码，列表里与它相同的那一项 `click` 为 `true`。
       parameters:
@@ -1199,7 +1201,7 @@ paths:
 
         - 范围：当前商户的账单，不含子商户；删除（含关闭）了的不列。一张账单一行。
         - `begin`、`end` 是创建日期，按商户时区的日期原样匹配，不按设备时区换算；`item_key` 是行的创建日期。
-        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`。没有行时 `data.data` 为空数组。
+        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有行时 `data.data` 为空数组。
 
         行上的 `bill_status`、`order_status`、`cancle_time` 按账单所处的情形给：
 
@@ -1216,6 +1218,7 @@ paths:
 
         - `begin` 或 `end` 不是合法的 `yyyyMMdd` 日期。
         - `status` 的取值不认识。
+        - `limit` 超过 200。
         - 权限不足：需要商户后台「账单」的查看权限。
       servers:
         - url: https://cashier.example.ca/api/v1.0/app
@@ -2109,11 +2112,14 @@ paths:
 
         登录者是 `role` 为 3 的成员（`role` 的取法见 `TerminalRole`）时，最早只能查到当前营业日往前 N 天，N 由运营按商户设置，没有设置时不限；不带 `begin` 或 `begin` 早于它时，早于的部分不返回，不报错。
 
+        - 分页按行计、不按组计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。
+
         下列情形返回 `400`：
 
         - `begin` 或 `end` 不是合法的 `yyyyMMdd` 日期。
         - `channel`、`order_status` 的取值不认识。
         - 带了 `order_id` 又带了 `begin`、`end`，区间超过上限（默认 31 天，可配置）。
+        - `limit` 超过 200。
         - 权限不足：需要商户后台查看支付订单的权限。
       parameters:
         - name: begin
@@ -2362,6 +2368,8 @@ paths:
       description: |
         返回当前商户及与它结算币种相同的子商户在一个营业日区间内的收款金额与笔数，按时段分点。结算币种与当前商户不同的子商户不计入，要切到该商户再看。营业日按各行所属商户的营业日算。
 
+        - 跨度：`createdEnd` 须早于 `createdStart` 加 20 年。
+
         分点的粒度：
 
         - `createdStart` 与 `createdEnd` 是同一天：按小时出 24 个点，每个点是一个自然小时，从当前商户该营业日的起点起顺序排列，`date` 为该小时的 `HH:00`；按成交或受理时刻在各行所属商户的时区里归点。
@@ -2374,6 +2382,7 @@ paths:
 
         - `createdStart` 或 `createdEnd` 不是合法的 `yyyyMMdd` 日期。
         - `createdStart` 晚于 `createdEnd`。
+        - `createdStart` 到 `createdEnd` 达到或超过 20 年。
         - 权限不足：需要商户后台「首页概览」的查看权限。
       parameters:
         - name: createdStart
@@ -2490,6 +2499,8 @@ paths:
       description: |
         返回 `sub_balances`：第一项是当前商户，其后是当前商户名下、登录者可以访问、与当前商户结算币种相同的关联商户（只到下一级）。结算币种与当前商户不同的关联商户不列，要切到该商户再看。没有参数。路径中间的双斜杠与现网相同。
 
+        其后的关联商户按创建时间从早到晚，至多 1000 个，超过时只返回排在前面的 1000 个；当前商户那一项不计在内，所以 `sub_balances` 至多 1001 项。
+
         `mch_balance` 是该商户的账户余额，与首页汇总（`getHomeSummary`）的 `mch_balance` 是同一个量：可结算余额减去已占用的款项（已生成、待出款的结算单，处理中的退款等）和商户欠平台的钱，含预授权挂起中的款项，可能为负；按该商户的结算币种，单位是元。
 
         下列情形返回 `400`：
@@ -2536,13 +2547,14 @@ paths:
 
         - 范围：不带 `mch_ids` 时是当前商户及其名下、登录者可以访问、与当前商户结算币种相同的关联商户（只到下一级）；带了只查其中列出的商户，列出的须都在这个范围内。结算币种与当前商户不同的关联商户不在范围内，要切到该商户再看。
         - `begin`、`end` 是结算日，`yyyyMMdd`，含 `end` 当天，按各行所属商户的时区的日期原样匹配。
-        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`。没有行时 `data.data` 为空数组。
+        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有行时 `data.data` 为空数组。
         - 行上的 `clear_detail_id` 是结算单号，查清算明细（`getSettlement`）时原样带回。
 
         下列情形返回 `400`：
 
         - `mch_ids` 里有不在上述范围内的商户。
         - `begin` 或 `end` 不是合法的 `yyyyMMdd` 日期。
+        - `limit` 超过 200。
         - 权限不足：需要商户后台「结算单」的查看权限。
       parameters:
         - name: begin
@@ -2611,10 +2623,11 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 清算明细
       description: |
-        返回一张结算单的汇总（`clear_summary`）与逐笔明细（`settle_transactions`），不分页。
+        返回一张结算单的汇总（`clear_summary`）与明细（`settle_transactions`），不分页。
 
         - 路径上的 `id` 是清算记录列表行上的 `clear_detail_id`。结算单须属于当前商户或其名下、登录者可以访问的关联商户。
         - `settle_transactions` 分 `Credit`、`Debit` 两组，每组是「日期 → 这一天的明细行」：收款归 `Credit`，退款与其他扣减归 `Debit`。退款账户划转、罚款、补偿等不是交易的行按资金方向归组，没有 `order_id`。日期按该结算单所属商户的时区，`yyyy-MM-dd`，日期键之间不保证顺序。
+        - 明细整张单至多 1000 行：超过时先按时刻先后取前 1000 行，再照上一条分组，不是每组各 1000 行；`clear_summary` 照常按整张单算。
         - 金额都是元，两位小数的十进制字符串。
         - `channel` 收下不用。
 
@@ -2692,12 +2705,13 @@ paths:
 
         - `mch_id` 是要查的商户号，只接受当前商户或其名下、登录者可以访问、与当前商户结算币种相同的关联商户（只到下一级）；结算币种不同的关联商户要切到该商户再看。
         - `year` 为四位年份时只列这一年的；空串或不带时都列。
-        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`。没有行时 `data.data` 为空数组。
+        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有行时 `data.data` 为空数组。
 
         下列情形返回 `400`：
 
         - `mch_id` 不在上述范围内。
         - `year` 不是四位数字。
+        - `limit` 超过 200。
         - 权限不足：需要商户后台「月对账单」的查看权限。
       parameters:
         - name: mch_id
@@ -2977,11 +2991,12 @@ paths:
       description: |
         返回当前商户的订单消息：成交的收款一单一行，受理的退款（处理中或成功）一笔一行，不含子商户；按发生时刻倒序分页。收款行的时刻是成交时刻，退款行是受理时刻。
 
-        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`。没有行时 `data.data` 为空数组。
+        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有行时 `data.data` 为空数组。
         - 本接口不改已读；标为已读用 `markAllMessagesRead`。
 
         下列情形返回 `400`：
 
+        - `limit` 超过 200。
         - 权限不足：需要商户后台查看支付订单的权限。
       parameters:
         - $ref: '#/components/parameters/Page'
@@ -3039,8 +3054,12 @@ paths:
       description: |
         返回当前商户的站内信（平台公告与账户事件通知），已读未读都在，按发送时间从新到旧分页；已撤回的公告不列。
 
-        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`。没有行时 `data.data` 为空数组。
+        - 分页按行计：`page` 从 `1` 起，`limit` 默认 `20`、最大 `200`。没有行时 `data.data` 为空数组。
         - 本接口不改已读。
+
+        下列情形返回 `400`：
+
+        - `limit` 超过 200。
       parameters:
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Limit'
@@ -3803,8 +3822,9 @@ components:
       schema:
         type: integer
         minimum: 1
+        maximum: 200
         default: 20
-      description: 每页的行数（按行计，不按组计）
+      description: 每页的行数（按行计，不按组计），最大 200
     AccountId:
       name: account_id
       in: path
@@ -4946,7 +4966,7 @@ components:
           $ref: '#/components/schemas/SettlementSummary'
         settle_transactions:
           type: object
-          description: 明细，收款归 `Credit`，退款与其他扣减归 `Debit`
+          description: 明细，收款归 `Credit`，退款与其他扣减归 `Debit`；整张单至多 1000 行，见 `getSettlement`
           required:
             - Credit
             - Debit
