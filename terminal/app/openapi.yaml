@@ -2626,7 +2626,7 @@ paths:
         返回一张结算单的汇总（`clear_summary`）与明细（`settle_transactions`），不分页。
 
         - 路径上的 `id` 是清算记录列表行上的 `clear_detail_id`。结算单须属于当前商户或其名下、登录者可以访问的关联商户。
-        - `settle_transactions` 分 `Credit`、`Debit` 两组，每组是「日期 → 这一天的明细行」：收款归 `Credit`，退款与其他扣减归 `Debit`。退款账户划转、罚款、补偿等不是交易的行按资金方向归组，没有 `order_id`。日期按该结算单所属商户的时区，`yyyy-MM-dd`，日期键之间不保证顺序。
+        - `settle_transactions` 分 `Credit`、`Debit` 两组，每组是「日期 → 这一天的明细行」：收款归 `Credit`，退款与其他扣减归 `Debit`。退款账户划转、罚款、补偿等不是交易的行按资金方向归组，没有 `order_id`。订单支付后被加结算锁的，其收款照常归 `Credit`，另有一行「结算锁定」归 `Debit`（冲减这笔收款），锁释放时再有一行「结算解锁」归 `Credit`（冲回）；这两行都带被锁收款的 `order_id`，交易额取该行自己的金额（不带符号），随所在结算单出现、不一定与收款同在一张；`clear_summary` 照常按它们算：「结算锁定」行计入 `total_refund`、从 `gross_amount` 里减去，「结算解锁」行计入 `total_charge`、加回 `gross_amount`，手续费同样冲减 / 冲回、计入 `total_surcharge`。日期按该结算单所属商户的时区，`yyyy-MM-dd`，日期键之间不保证顺序。
         - 明细整张单至多 1000 行：超过时先按时刻先后取前 1000 行，再照上一条分组，不是每组各 1000 行；`clear_summary` 照常按整张单算。
         - 金额都是元，两位小数的十进制字符串。
         - `channel` 收下不用。
@@ -4966,7 +4966,7 @@ components:
           $ref: '#/components/schemas/SettlementSummary'
         settle_transactions:
           type: object
-          description: 明细，收款归 `Credit`，退款与其他扣减归 `Debit`；整张单至多 1000 行，见 `getSettlement`
+          description: 明细，收款与「结算解锁」归 `Credit`，退款、「结算锁定」与其他扣减归 `Debit`；整张单至多 1000 行，见 `getSettlement`
           required:
             - Credit
             - Debit

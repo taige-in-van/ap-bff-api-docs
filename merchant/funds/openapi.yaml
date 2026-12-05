@@ -848,7 +848,7 @@ components:
         | `REFUND` | 退款（退款全额） | − |
         | `REFUND_REVERSAL` | 退款受理后失败，冲回原退款 | + |
         | `RESERVE_DRAWDOWN` | 某笔退款里由退款准备金出的那一段，与该退款的 `REFUND` 行 `refundId` 相同 | + |
-        | `SETTLEMENT_HOLD` | 订单支付后被加结算锁：冲减这笔收款，金额与手续费同该订单的 `PAYMENT` 行 | − |
+        | `SETTLEMENT_HOLD` | 订单支付后被加结算锁：冲减这笔收款，金额与手续费同该订单的 `PAYMENT` 行（加锁时该收款手续费尚未算出的，手续费记 0） | − |
         | `SETTLEMENT_HOLD_RELEASE` | 结算锁释放：冲回 `SETTLEMENT_HOLD` 行，金额与手续费同该行 | + |
         | `TOP_UP` | 准备金充值 | − |
         | `AUTO_REPLENISH` | 准备金自动补足 | − |
@@ -897,7 +897,7 @@ components:
         fee:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 手续费：`PAYMENT` 与 `REFUND_REVERSAL` 行是商户付的，`REFUND` 行是退还商户的；`SETTLEMENT_HOLD` 行冲减所锁收款的手续费，`SETTLEMENT_HOLD_RELEASE` 行冲回。其余类型不返回本键。
+          description: 手续费：`PAYMENT` 与 `REFUND_REVERSAL` 行是商户付的，`REFUND` 行是退还商户的；`SETTLEMENT_HOLD` 行冲减所锁收款的手续费（加锁时该收款手续费尚未算出的记 0），`SETTLEMENT_HOLD_RELEASE` 行冲回。其余类型不返回本键。
         netAmount:
           allOf:
             - $ref: '#/components/schemas/Money'
