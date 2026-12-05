@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.7.1
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -4193,7 +4193,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
         netSalesAmount:
-          description: 销售净额（收款减退款），结算币种。
+          description: 销售净额（收款减退款，结算锁的加锁行减、释放行加），结算币种。
           allOf:
             - $ref: '#/components/schemas/Money'
         feeAmount:
@@ -4288,24 +4288,26 @@ components:
             - REFUND
             - RESERVE_DRAWDOWN
             - REFUND_REVERSAL
+            - SETTLEMENT_HOLD
+            - SETTLEMENT_HOLD_RELEASE
             - TOP_UP
             - AUTO_REPLENISH
             - WITHDRAW
             - PENALTY
             - COMPENSATION
             - PROMOTION_WITHDRAWAL
-          description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
+          description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `SETTLEMENT_HOLD` 订单支付后被加结算锁、冲减该笔收款（出）· `SETTLEMENT_HOLD_RELEASE` 结算锁释放、冲回加锁行（入）· `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
         sourceId:
           type: string
           minLength: 1
           maxLength: 32
           description: 来源单据：收款是订单号，退款与回冲是退款号，其余是各自记录的标识。
         orderId:
-          description: 关联订单；非交易类明细不返回本键。
+          description: 关联订单；`SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行是所锁订单，返回；非交易类明细不返回本键。
           allOf:
             - $ref: '#/components/schemas/OrderId'
         paymentMethodFamily:
-          description: 支付方式（品牌）；非交易类明细不返回本键。
+          description: 支付方式（品牌）；`SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行同所锁订单，返回；非交易类明细不返回本键。
           allOf:
             - $ref: '#/components/schemas/PaymentMethodFamily'
         settleAmount:
@@ -4313,7 +4315,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
         feeAmount:
-          description: 商户手续费（退款行是退回商户的手续费）；不计费的明细不返回本键。
+          description: 商户手续费（退款行是退回商户的手续费；`SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行是冲减 / 冲回的所锁收款手续费，返回）；不计费的明细不返回本键。
           allOf:
             - $ref: '#/components/schemas/Money'
         adjustmentReason:
@@ -4326,7 +4328,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
         occurredAt:
-          description: 业务发生时刻（成交、受理或落定）。
+          description: 业务发生时刻（成交、受理或落定；`SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行是加锁 / 释放时刻）。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
         holdActive:

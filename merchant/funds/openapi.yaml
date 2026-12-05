@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.2.0
+  version: 2.3.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -428,7 +428,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 导出一张结算单（xlsx）
       description: |
-        一张结算单的 Excel：一个工作表是概要（商户名、币种、结算单号、结算日、交易期间、收款、退款、净销售额、手续费、出款额、状态、出款账户；还没出过款的结算单不填出款账户），另一个是全部逐笔明细；同步返回文件流。明细行数超过单个工作表容量时分成多个工作表。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        一张结算单的 Excel：一个工作表是概要（商户名、币种、结算单号、结算日、交易期间、收款、退款、净销售额、手续费、出款额、状态、出款账户；还没出过款的结算单不填出款账户；收款（含结算锁定与释放）= `PAYMENT` − `SETTLEMENT_HOLD` + `SETTLEMENT_HOLD_RELEASE`，退款 = `REFUND` − `REFUND_REVERSAL`，收款减退款即净销售额，净销售额与手续费同 `Settlement` 的 `netSales` / `fee`），另一个是全部逐笔明细；同步返回文件流。明细行数超过单个工作表容量时分成多个工作表。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
 
         结算单不存在或不属于当前商户 `404`。
       parameters:
@@ -787,7 +787,7 @@ components:
         periodFrom:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
-          description: 这张结算单的收款与退款明细（含退款失败的回冲）里最早一笔的日期。没有这类明细时不返回本键。
+          description: 这张结算单的收款与退款明细（含退款失败的回冲、结算锁的加锁与释放）里最早一笔的日期。没有这类明细时不返回本键。
         periodTo:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
@@ -795,11 +795,11 @@ components:
         netSales:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 净销售额：这张结算单里收款合计减退款合计（退款失败的回冲抵减退款）。只算收款与退款明细，可能为负。
+          description: 净销售额：这张结算单里收款合计减退款合计（退款失败的回冲抵减退款），再减 `SETTLEMENT_HOLD` 行、加 `SETTLEMENT_HOLD_RELEASE` 行。只算这几类明细，可能为负。
         fee:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 这些收款与退款的手续费净额：收款的手续费加上退款失败时重新扣回的，减去退款时退还的。
+          description: 这些明细的手续费净额：收款的手续费加上退款失败时重新扣回的，减去退款时退还的；`SETTLEMENT_HOLD` 行的手续费减、`SETTLEMENT_HOLD_RELEASE` 行的加。
         payoutAmount:
           allOf:
             - $ref: '#/components/schemas/Money'
@@ -848,6 +848,8 @@ components:
         | `REFUND` | 退款（退款全额） | − |
         | `REFUND_REVERSAL` | 退款受理后失败，冲回原退款 | + |
         | `RESERVE_DRAWDOWN` | 某笔退款里由退款准备金出的那一段，与该退款的 `REFUND` 行 `refundId` 相同 | + |
+        | `SETTLEMENT_HOLD` | 订单支付后被加结算锁：冲减这笔收款，金额与手续费同该订单的 `PAYMENT` 行 | − |
+        | `SETTLEMENT_HOLD_RELEASE` | 结算锁释放：冲回 `SETTLEMENT_HOLD` 行，金额与手续费同该行 | + |
         | `TOP_UP` | 准备金充值 | − |
         | `AUTO_REPLENISH` | 准备金自动补足 | − |
         | `WITHDRAW` | 准备金取回 | + |
@@ -859,6 +861,8 @@ components:
         - REFUND
         - REFUND_REVERSAL
         - RESERVE_DRAWDOWN
+        - SETTLEMENT_HOLD
+        - SETTLEMENT_HOLD_RELEASE
         - TOP_UP
         - AUTO_REPLENISH
         - WITHDRAW
@@ -878,12 +882,12 @@ components:
           $ref: '#/components/schemas/SettlementDetailType'
         orderId:
           $ref: '#/components/schemas/OrderId'
-          description: 平台订单号。`PAYMENT` / `REFUND` / `REFUND_REVERSAL` / `RESERVE_DRAWDOWN` 行必返，其余类型不返回本键。
+          description: 平台订单号。`PAYMENT` / `REFUND` / `REFUND_REVERSAL` / `RESERVE_DRAWDOWN` / `SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行必返，其余类型不返回本键。
         refundId:
           $ref: '#/components/schemas/RefundId'
           description: 平台退款号。`REFUND` / `REFUND_REVERSAL` / `RESERVE_DRAWDOWN` 行必返，其余类型不返回本键。
         paymentMethodFamily:
-          description: 支付方式（品牌）。`PAYMENT` / `REFUND` / `REFUND_REVERSAL` 行必返，其余类型不返回本键。
+          description: 支付方式（品牌）。`PAYMENT` / `REFUND` / `REFUND_REVERSAL` / `SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行必返，其余类型不返回本键。
           allOf:
             - $ref: '#/components/schemas/PaymentMethodFamily'
         amount:
@@ -893,7 +897,7 @@ components:
         fee:
           allOf:
             - $ref: '#/components/schemas/Money'
-          description: 手续费：`PAYMENT` 与 `REFUND_REVERSAL` 行是商户付的，`REFUND` 行是退还商户的。其余类型不返回本键。
+          description: 手续费：`PAYMENT` 与 `REFUND_REVERSAL` 行是商户付的，`REFUND` 行是退还商户的；`SETTLEMENT_HOLD` 行冲减所锁收款的手续费，`SETTLEMENT_HOLD_RELEASE` 行冲回。其余类型不返回本键。
         netAmount:
           allOf:
             - $ref: '#/components/schemas/Money'
