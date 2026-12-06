@@ -1242,6 +1242,13 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+    LocalDate:
+      type: string
+      format: date
+      description: |
+        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
+      examples:
+        - '2026-08-01'
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -1366,8 +1373,7 @@ components:
               pattern: ^[0-9]{4}-(0[1-9]|1[0-2])$
               description: 生效月不被允许时最早可用的生效月（`YYYY-MM`）。
             earliestAllowedDate:
-              type: string
-              format: date
+              $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
     PositiveMoney:
       description: 正额金额（amount = 最小币种单位正非零整数字符串、currency 同 Money）；schema 化收口「> 0」。用于「划多少」类输入（资金划转额 / 阈值 / 退款额等），金额方向由具体业务操作表达、不用正负号表示；区别于 Money（可正可负，用于余额 / 分录 / 结算净额 / 回冲等账面值）。
@@ -1456,13 +1462,6 @@ components:
       enum:
         - INSUFFICIENT_BALANCE
       description: 划转被拒的原因：`INSUFFICIENT_BALANCE` 划出的一方余额不够（充值时是待结算金额，取回时是准备金）。
-    LocalDate:
-      type: string
-      format: date
-      description: |
-        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
-      examples:
-        - '2026-08-01'
     SettlementId:
       type: string
       minLength: 1
