@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.3.0
+  version: 2.4.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -315,6 +315,8 @@ paths:
       summary: 导出结算单列表（xlsx）
       description: |
         按当前筛选、搜索与排序命中的全部结算单导出 Excel，不只是当前页；同步返回文件流。每张结算单一行，列与列表行的字段相同，另加一列商户名；末尾一行合计。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+
+        服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小日期范围或增加筛选条件后重试。
       parameters:
         - $ref: '#/components/parameters/SettlementFrom'
         - $ref: '#/components/parameters/SettlementTo'
@@ -429,6 +431,8 @@ paths:
       summary: 导出一张结算单（xlsx）
       description: |
         一张结算单的 Excel：一个工作表是概要（商户名、币种、结算单号、结算日、交易期间、收款、退款、净销售额、手续费、出款额、状态、出款账户；还没出过款的结算单不填出款账户；收款（含结算锁定与释放）= `PAYMENT` − `SETTLEMENT_HOLD` + `SETTLEMENT_HOLD_RELEASE`，退款 = `REFUND` − `REFUND_REVERSAL`，收款减退款即净销售额，净销售额与手续费同 `Settlement` 的 `netSales` / `fee`），另一个是全部逐笔明细；同步返回文件流。明细行数超过单个工作表容量时分成多个工作表。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+
+        服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；稍后重试。
 
         结算单不存在或不属于当前商户 `404`。
       parameters:

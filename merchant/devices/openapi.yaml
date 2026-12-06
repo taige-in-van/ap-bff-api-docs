@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 设备 — 前端契约面
-  version: 2.2.0
+  version: 2.3.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -480,6 +480,8 @@ paths:
       summary: 导出设备日志（xlsx）
       description: |
         按当前类型与关键词命中的全部日志导出 Excel，不只是当前页，范围同 `listDeviceLogs`（最近 90 天内）；同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回；时刻列按商户时区写出，表头标明时区。设备已解绑 `404`。
+
+        服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小筛选后重试。
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |

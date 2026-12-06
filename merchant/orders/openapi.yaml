@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 订单与退款 — 前端契约面
-  version: 2.6.0
+  version: 2.7.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -274,9 +274,13 @@ paths:
       x-required-privilege: orders:payment:view
       summary: 导出支付订单（xlsx）
       description: |
-        按当前筛选、搜索与排序命中的全部订单导出 Excel，不只是当前页；同步返回文件流，不设行数上限。列是列表行的字段。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        按当前筛选与搜索命中的全部订单导出 Excel，不只是当前页；同步返回文件流，不设行数上限。列是列表行的字段。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+
+        不排序：不跟页面上的排序，文件里的行序不承诺，要排序在 Excel 里排。
 
         日期范围必填、跨度不超过 90 天（含首尾），同 `listPayments`；可查天数对起始日的收窄同 `listPayments`。
+
+        服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小日期范围或增加筛选条件后重试。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -289,8 +293,6 @@ paths:
           schema:
             $ref: '#/components/schemas/PaymentStatus'
         - $ref: '#/components/parameters/PaymentKeyword'
-        - $ref: '#/components/parameters/PaymentSortField'
-        - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |
             页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
@@ -650,7 +652,11 @@ paths:
       x-required-privilege: orders:refund:view
       summary: 导出退款（xlsx）
       description: |
-        按当前筛选、搜索与排序命中的全部退款导出 Excel，不只是当前页；同步返回文件流，不设行数上限。统计范围与 `listRefunds` 相同（日期范围必填、跨度不超过 90 天）。列是列表行的字段，加完成时间与商户退款单号。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        按当前筛选与搜索命中的全部退款导出 Excel，不只是当前页；同步返回文件流，不设行数上限。统计范围与 `listRefunds` 相同（日期范围必填、跨度不超过 90 天）。列是列表行的字段，加完成时间与商户退款单号。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+
+        不排序：不跟页面上的排序，文件里的行序不承诺，要排序在 Excel 里排。
+
+        服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小日期范围或增加筛选条件后重试。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -663,8 +669,6 @@ paths:
           schema:
             $ref: '#/components/schemas/RefundStatus'
         - $ref: '#/components/parameters/RefundKeyword'
-        - $ref: '#/components/parameters/RefundSortField'
-        - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |
             页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
@@ -995,7 +999,15 @@ components:
       schema:
         type: string
         maxLength: 128
-      description: 订单号、商户订单号、通道交易号、备注模糊匹配；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时另按行上的 `amount` 精确匹配，不分币种。
+      description: |
+        先按单号或金额精确找，一条都没找到再按备注找；列表、汇总、计数、导出用同一规则。关键词去掉首尾空白后：
+
+        1. 精确：订单号、商户订单号或通道交易号与它相等的订单；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时，另加行上 `amount` 与它相等的订单，不分币种。单号相等的订单不受所选日期范围限制，但可查天数照常生效（受它限制的成员，创建日早于可查下限的不返回）；金额相等的只在日期范围内找。
+        2. 备注：精确一步一条都没找到时，改在日期范围内找备注包含它的订单。
+
+        只有列表本来就会显示的订单才算找到：收款过程中、未成交即关闭或过期的订单不进列表，金额或单号与它相等也不算，不会因此跳过备注一步。
+
+        走哪一步只看当前商户、关键词与实际生效的日期范围（含可查天数的收窄），不看页面上选的状态、支付方式、来源、设备，所以四个接口对同一组输入走的是同一步；其余筛选照常套在找到的订单上。单号只认完整的值，不按片段匹配。
     RefundKeyword:
       name: keyword
       in: query
@@ -1003,7 +1015,15 @@ components:
       schema:
         type: string
         maxLength: 128
-      description: 退款号、商户退款单号、通道退款号、原订单号、原订单的商户订单号、备注模糊匹配；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时另按行上的 `amount` 精确匹配，不分币种。
+      description: |
+        先按单号或金额精确找，一条都没找到再按备注找；列表、计数、导出用同一规则。关键词去掉首尾空白后：
+
+        1. 精确：退款号、商户退款单号、通道退款号、原订单号或原订单的商户订单号与它相等的退款；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时，另加行上 `amount` 与它相等的退款，不分币种。单号相等的退款不受日期范围限制；金额相等的只在日期范围内找。
+        2. 备注：精确一步一条都没找到时，改在日期范围内找备注包含它的退款。
+
+        只有列表本来就会显示的退款才算找到：平台自动退回的多付款项（`type = system_auto`）不进列表，单号或金额与它相等也不算，不会因此跳过备注一步。
+
+        走哪一步只看当前商户、关键词与日期范围，不看页面上选的状态、支付方式、来源、设备，所以三个接口对同一组输入走的是同一步；其余筛选照常套在找到的退款上。单号只认完整的值，不按片段匹配。
     PaymentSortField:
       name: sortField
       in: query
