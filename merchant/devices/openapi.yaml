@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 设备 — 前端契约面
-  version: 2.1.0
+  version: 2.2.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -378,7 +378,7 @@ paths:
       x-required-privilege: products:device:view
       summary: 设备日志
       description: |
-        某台设备的日志，按时间倒序分页。类型 chip 的各项与计数另取 `getDeviceLogCounts`；导出走 `exportDeviceLogs`。设备已解绑 `404`。
+        某台设备的日志，按时间倒序分页。只取最近 90 天内的日志：日志时刻落在商户时区的今天及往前 89 天内；总数、类型计数与导出同一范围。类型 chip 的各项与计数另取 `getDeviceLogCounts`；导出走 `exportDeviceLogs`。设备已解绑 `404`。
       parameters:
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -436,7 +436,7 @@ paths:
       x-required-privilege: products:device:view
       summary: 设备日志类型快捷筛选的各项与计数
       description: |
-        形状与用法见 `QuickFilterCounts`。`value` 原样回传给 `listDeviceLogs` 的 `type`；本端点不收 `type`，`keyword` 与列表传同一个。
+        形状与用法见 `QuickFilterCounts`。`value` 原样回传给 `listDeviceLogs` 的 `type`；本端点不收 `type`，`keyword` 与列表传同一个。只计最近 90 天内的日志，范围同 `listDeviceLogs`。
       parameters:
         - name: deviceId
           in: path
@@ -479,7 +479,7 @@ paths:
       x-required-privilege: products:device:view
       summary: 导出设备日志（xlsx）
       description: |
-        按当前类型与关键词命中的全部日志导出 Excel，不只是当前页；同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回；时刻列按商户时区写出，表头标明时区。设备已解绑 `404`。
+        按当前类型与关键词命中的全部日志导出 Excel，不只是当前页，范围同 `listDeviceLogs`（最近 90 天内）；同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回；时刻列按商户时区写出，表头标明时区。设备已解绑 `404`。
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |

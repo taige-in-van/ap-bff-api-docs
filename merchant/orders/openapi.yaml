@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 订单与退款 — 前端契约面
-  version: 2.5.2
+  version: 2.6.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -39,7 +39,7 @@ paths:
       x-required-privilege: orders:payment:view
       summary: 支付订单列表
       description: |
-        当前商户的支付订单，分页。日期范围必填，服务端不设默认。已成交的行金额是结算币种的成交金额（结算额待定的暂为付款人应付总额（标价币种），并带 `settleAmountPending: true`），没成交的是付款人应付总额（标价币种）。
+        当前商户的支付订单，分页。日期范围必填，服务端不设默认；起止跨度不超过 90 天（含首尾），超出与缺日期同样回参数错误。已成交的行金额是结算币种的成交金额（结算额待定的暂为付款人应付总额（标价币种），并带 `settleAmountPending: true`），没成交的是付款人应付总额（标价币种）。
 
         列表含 `FAILED` 与 `REJECTED` 两种没收到钱的行；汇总卡不算它们，见 `getPaymentSummary`。状态 chip 的各项与计数另取 `getPaymentCounts`。
 
@@ -120,7 +120,7 @@ paths:
 
         `refundAmount` 是这批订单至今已退的金额（随订单计入，不按退款发生日），`netSales` = `grossSales` − `refundAmount`。
 
-        可查天数对起始日的收窄同 `listPayments`。
+        日期范围必填、跨度不超过 90 天（含首尾），同 `listPayments`；可查天数对起始日的收窄同 `listPayments`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -165,7 +165,7 @@ paths:
       x-required-privilege: dashboard:overview:view
       summary: 最近收到钱的几笔订单
       description: |
-        当前商户最近的支付订单，按创建时间倒序，不限日期。只含收到钱的订单（与 `getPaymentSummary` 计入汇总的范围相同），`FAILED` 与 `REJECTED` 不返回。
+        当前商户最近的支付订单，按创建时间倒序，只取最近 90 天内（商户时区的今天及往前 89 天）创建的。只含收到钱的订单（与 `getPaymentSummary` 计入汇总的范围相同），`FAILED` 与 `REJECTED` 不返回。
 
         行与 `listPayments` 的行相同。不分页，只返回 `items`；一笔都没有时为空数组。
       parameters:
@@ -228,7 +228,7 @@ paths:
       description: |
         形状与用法见 `QuickFilterCounts`。`value` 原样回传给 `listPayments` 的 `status`；本端点不收 `status`，其余筛选与列表传同一组。
 
-        可查天数对起始日的收窄同 `listPayments`。
+        日期范围必填、跨度不超过 90 天（含首尾），同 `listPayments`；可查天数对起始日的收窄同 `listPayments`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -276,7 +276,7 @@ paths:
       description: |
         按当前筛选、搜索与排序命中的全部订单导出 Excel，不只是当前页；同步返回文件流，不设行数上限。列是列表行的字段。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
 
-        可查天数对起始日的收窄同 `listPayments`。
+        日期范围必填、跨度不超过 90 天（含首尾），同 `listPayments`；可查天数对起始日的收窄同 `listPayments`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -531,7 +531,7 @@ paths:
       x-required-privilege: orders:refund:view
       summary: 退款列表
       description: |
-        订单属于当前商户的退款，分页，包括其他商户代为发起的；当前商户代其他商户发起的退款不在这里，切换到订单所属商户查看。日期范围必填，按退款的创建日，服务端不设默认。
+        订单属于当前商户的退款，分页，包括其他商户代为发起的；当前商户代其他商户发起的退款不在这里，切换到订单所属商户查看。日期范围必填，按退款的创建日，服务端不设默认；起止跨度不超过 90 天（含首尾），超出与缺日期同样回参数错误。
 
         只含 `type = merchant` 的退款（后台、App、终端、开放 API、插件发起的，渠道侧已退、由系统补记的，以及账单已由另一笔订单付清或已被删除后才付成、由系统代商户退回的）；平台自动退回的多付款项（`type = system_auto`）不在列表、计数与导出里，只出现在原订单详情的关联退款中。
 
@@ -604,7 +604,7 @@ paths:
       x-required-privilege: orders:refund:view
       summary: 退款状态快捷筛选的各项与计数
       description: |
-        形状与用法见 `QuickFilterCounts`。`value` 原样回传给 `listRefunds` 的 `status`；本端点不收 `status`，其余筛选与列表传同一组。统计范围与 `listRefunds` 相同。
+        形状与用法见 `QuickFilterCounts`。`value` 原样回传给 `listRefunds` 的 `status`；本端点不收 `status`，其余筛选与列表传同一组。统计范围与 `listRefunds` 相同（日期范围必填、跨度不超过 90 天）。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -650,7 +650,7 @@ paths:
       x-required-privilege: orders:refund:view
       summary: 导出退款（xlsx）
       description: |
-        按当前筛选、搜索与排序命中的全部退款导出 Excel，不只是当前页；同步返回文件流，不设行数上限。统计范围与 `listRefunds` 相同。列是列表行的字段，加完成时间与商户退款单号。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        按当前筛选、搜索与排序命中的全部退款导出 Excel，不只是当前页；同步返回文件流，不设行数上限。统计范围与 `listRefunds` 相同（日期范围必填、跨度不超过 90 天）。列是列表行的字段，加完成时间与商户退款单号。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -959,14 +959,14 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/LocalDate'
-      description: 起始日期（含当日）：订单接口按订单创建日，退款接口按退款创建日。与 `to` 同为必填，服务端不设默认范围。 列表、汇总、计数、导出用同一组参数。
+      description: 起始日期（含当日）：订单接口按订单创建日，退款接口按退款创建日。与 `to` 同为必填，服务端不设默认范围；起止跨度不超过 90 天（含首尾），超出与缺参数同样回参数错误。 列表、汇总、计数、导出用同一组参数、同一跨度上限。
     ToDate:
       name: to
       in: query
       required: true
       schema:
         $ref: '#/components/schemas/LocalDate'
-      description: 截止日期（含当日；与 `from` 成对必填）。
+      description: 截止日期（含当日；与 `from` 成对必填，起止跨度不超过 90 天）。
     PaymentMethodFamilyFilter:
       name: paymentMethodFamily
       in: query
