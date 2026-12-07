@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.15.0
+  version: 2.15.1
   contact:
     name: 管理后台 BFF
   description: |
@@ -543,7 +543,7 @@ paths:
 
         - POS 与商户 App 分别开关，没有合并开关。
         - 插件入口在接入申请通过后由运营在这里开通。AllValue 小红书单跟随 AllValue 的开关受理，没有单独的开关。
-        - 开关 AllValue 不写费率：小红书单按 AllValue 费率加该商户的小红书上浮计费，上浮在商户级收单参数里设。
+        - 开关 AllValue 不写费率：小红书单的比例费率 = AllValue 费率行的比例加该商户的小红书上浮，卡类不加上浮，上浮在商户级收单参数里设。
 
         与现状相同同样返回 `204`。天然幂等，不挂幂等键。
       parameters:
@@ -923,7 +923,7 @@ paths:
       description: |
         允许运营代该商户配置的收单参数：退款能力开关、退款免审开关、退款周期（天）、订单有效期（分钟）、终端仅查看模式、AllValue 小红书上浮。每项带展示名、值的类型、默认值、当前生效值与写入用的版本；该商户设过值的另带 `value`，没有 `value` 即当前用的是默认值。
 
-        AllValue 小红书上浮（`fee.allvalue-xhs.default-uplift`）是比例小数字符串（`stringValue`，如 `"0.03"` = 3 个百分点，不小于 0、至多 4 位小数），没有 `value` 时生效值是平台默认上浮；小红书单按 AllValue 费率加这个上浮计费，不受商户费率上限约束，改值对此后算费的小红书单生效。
+        AllValue 小红书上浮（`fee.allvalue-xhs.default-uplift`）是比例小数字符串（`stringValue`，如 `"0.03"` = 3 个百分点，不小于 0、至多 4 位小数），没有 `value` 时生效值是平台默认上浮；小红书单的比例费率 = AllValue 费率行的比例加这个上浮（卡类不加上浮），不受商户费率上限约束，改值对此后算费的小红书单生效。
 
         顺序即展示顺序。
       responses:

@@ -121,7 +121,7 @@ sequenceDiagram
 
 ## 页面：通知投递
 
-邮件与微信模板消息的投递记录。筛选：建立日期范围、商户、通道、通知场景、状态；查发送失败的选状态「发送失败」。列表各列取：时间 `createdAt`、场景 `scene`、通道 `channel`、收件人类型与地址 `recipientType` / `recipientAddress`、商户 `merchant`、状态 `status`、尝试次数 `attempts`、失败原因 `failureReason`。`redeliverable` 为真的行可重投；也可按当前筛选批量重投。
+邮件与微信模板消息的投递记录。筛选：建立日期范围、商户、通道、事件类型、状态；查发送失败的选状态「发送失败」。列表各列取：时间 `createdAt`、事件类型 `scene`、通道 `channel`、收件人类型与地址 `recipientType` / `recipientAddress`、商户 `merchant`、状态 `status`、尝试次数 `attempts`、失败原因 `failureReason`。`redeliverable` 为真的行可重投；也可按当前筛选批量重投。
 
 ```mermaid
 sequenceDiagram
@@ -148,13 +148,13 @@ sequenceDiagram
     A-->>S: 200 { total, data }
 ```
 
-- 重投按钮只在 `redeliverable` 为真的行出现，页面不自己按状态或场景判断；含验证码或一次性链接的邮件 `redeliverable` 恒为假，由用户自己重新发起。有 `redeliveredTo` 的行显示「已重投」，可跳到那条新记录。
+- 重投按钮只在 `redeliverable` 为真的行出现，页面不自己按状态或事件类型判断；含验证码或一次性链接的邮件 `redeliverable` 恒为假，由用户自己重新发起。有 `redeliveredTo` 的行显示「已重投」，可跳到那条新记录。
 - 日期范围两端必填，默认最近 30 天；列表与批量重投同此，换算见[管理后台约定](../conventions.html)「列表的日期范围」。
 - 新记录随后由系统发送，结果要重新读取才看得到；新记录仍可能发送失败（如模板还没修好），原因见它的 `failureReason`，修好后对新记录再重投。
 - 批量重投的请求体用页面当前的筛选条件；确认框里的条数取当前列表在状态「发送失败」下的 `total`，实际重投的条数以响应的 `redeliveredCount` 为准（已重投过的跳过）。
 - #4、#5 都带 `Idempotency-Key`，点一次生成一个键；网络失败重试沿用同一个键。
 - 重投按钮按 `opscon:notification:create` 显示。
-- 场景的展示名按码从前端多语言资源取，查不到就显示码。
+- 事件类型的展示名按码从前端多语言资源取，查不到就显示码。
 
 | 情形 | 响应 | 页面 |
 |---|---|---|
