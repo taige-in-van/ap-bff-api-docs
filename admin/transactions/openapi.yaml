@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.3.5
+  version: 2.3.6
   contact:
     name: 管理后台 BFF
   description: |
@@ -565,7 +565,7 @@ paths:
       description: |
         本人数据范围内商户的、走过审核的退款，按 `reviewState` 分三档：`PENDING` 审核中（默认）、`APPROVED` 已通过、`REJECTED` 已拒绝。`APPROVED` / `REJECTED` 按审核日期区间筛选（`from` / `to` 两端必填）；`PENDING` 不按日期，传了 `from` / `to` 不生效。
 
-        `reviewState = PENDING` 时的 `total` 就是导航上的待审数。`PENDING` 档不含已关户商户的退款；`APPROVED` / `REJECTED` 两档含已关户商户关户前的退款。待审按申请时间从新到旧；已通过与已拒绝按审核时间从新到旧。
+        `reviewState = PENDING` 时的 `total` 就是导航上的待审数。各档都含已关户商户的退款。待审按申请时间从新到旧；已通过与已拒绝按审核时间从新到旧。
 
         已通过的行 `status` 是退款此时的状态（处理中、成功或失败）。
       parameters:
@@ -667,7 +667,7 @@ paths:
         - `308501` 退款已不在审核中（他人先下了结论，或商户已撤销，或自己上一次已成功〔提交后超时重点〕），重读队列。
         - `308502` 跨主子代退的退款在审核期间失去了代退授权，不能通过；可改为拒绝。退款不变。
         - `reviewNote` 超长、`decision` 不在取值内 → `400`。
-        - 退款不存在，订单所属商户已关户或在本人数据范围外 → `404`。
+        - 退款不存在，或订单所属商户在本人数据范围外 → `404`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:

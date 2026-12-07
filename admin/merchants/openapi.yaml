@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.7.0
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -173,7 +173,7 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户详情
       description: |
-        商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。成员与商户级设置各有接口；操作记录页签用操作审计接口按商户筛。
+        商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。已关户的商户照常返回，带关户时刻（`closedAt`）。资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。成员与商户级设置各有接口；操作记录页签用操作审计接口按商户筛。
       responses:
         '200':
           description: OK
@@ -1353,7 +1353,7 @@ components:
       name: merchantId
       in: path
       required: true
-      description: 商户标识。商户在本人数据范围外或已关户 → `404`。
+      description: 商户标识。商户在本人数据范围外 → `404`；已关户的商户读操作照常，写操作 → `404`。
       schema:
         $ref: '#/components/schemas/MerchantId'
     MemberUserId:
@@ -1603,6 +1603,10 @@ components:
           properties:
             complianceGate:
               $ref: '#/components/schemas/ComplianceGate'
+            closedAt:
+              $ref: '#/components/schemas/Timestamp'
+              readOnly: true
+              description: 关户时刻；未关户不返回本键。已关户的商户详情只读。
             profile:
               $ref: '#/components/schemas/MerchantProfile'
             owner:
@@ -2163,7 +2167,7 @@ components:
         - PENDING_ACTIVATION
         - ACTIVE
         - FROZEN
-      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。已关户的商户不出现。
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。关户不改商户状态，已关户另看所在对象的关户时刻（`closedAt`）。
     PartnerId:
       type: string
       minLength: 1

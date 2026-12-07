@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.3.0
+  version: 2.4.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -857,7 +857,7 @@ paths:
       x-required-privilege: stat:credit-merchant:view
       summary: 授信退款商户
       description: |
-        本人数据范围内授信额度大于 0 的商户，分页，按商户码排序：商户、商户状态、授信额度、应收商户款、剩余授信（与商户资金概览同口径，均为现值）。可按商户码精确筛选。
+        本人数据范围内授信额度大于 0 的商户（含已关户），分页，按商户码排序：商户、商户状态、关户时刻（已关户的才有）、授信额度、应收商户款、剩余授信（与商户资金概览同口径，均为现值）。可按商户码精确筛选。
       parameters:
         - name: merchantCode
           in: query
@@ -2401,6 +2401,10 @@ components:
           $ref: '#/components/schemas/MerchantCode'
         merchantStatus:
           $ref: '#/components/schemas/MerchantStatus'
+        closedAt:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+          description: 关户时刻；未关户不返回本键。
         creditLimit:
           $ref: '#/components/schemas/Money'
           description: 授信额度。
@@ -3116,7 +3120,7 @@ components:
         - PENDING_ACTIVATION
         - ACTIVE
         - FROZEN
-      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。已关户的商户不出现。
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。关户不改商户状态，已关户另看所在对象的关户时刻（`closedAt`）。
     WebUrl:
       type: string
       pattern: ^https?://\S+$
