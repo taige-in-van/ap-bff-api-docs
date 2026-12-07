@@ -1801,7 +1801,7 @@ paths:
 
         `payType` 为 `Debit` 时，本接口标的 `orders:payment:view` 之外，另须商户后台查看退款单的权限（`orders:refund:view`）。
 
-        只能查当前商户及其子商户的订单与退款；当前商户有父商户、且父商户开了「子商户之间互退」时，另可查同一父商户下其他子商户的订单与退款。订单详情的金额是元，十进制字符串（`refundFee` 除外，见字段说明）；退款详情的 `refundFee` 是元，数值。时间按该单所属商户的时区。
+        只能查当前商户及其子商户的订单与退款；当前商户有父商户、且父商户开了「子商户之间互退」时，另可查同一父商户下其他子商户的订单与退款。订单详情的金额是元，十进制字符串（`refundFee`、`surchargeFee` 除外，见字段说明）；退款详情的 `refundFee` 是元，数值。时间按该单所属商户的时区。
 
         下列情形返回 `400`：
 
@@ -1856,6 +1856,7 @@ paths:
                       payFee: '14.00'
                       inputFee: '12.50'
                       tipFee: '1.50'
+                      surchargeFee: 0
                       refundFee: 0
                       exchangeRate: null
                       transactionTime: '2026-10-06 12:02:05'
@@ -4066,7 +4067,7 @@ components:
           description: 收下不用。是否加收顾客承担的手续费看商户级开关
     TransactionDetail:
       type: object
-      description: 订单详情。金额是元：`refundFee` 是数值，其余金额是十进制字符串。时间按该单所属商户的时区。
+      description: 订单详情。金额是元：`refundFee` 与 `surchargeFee` 是数值，其余金额是十进制字符串。时间按该单所属商户的时区。
       required:
         - payOrderId
         - mchName
@@ -4074,6 +4075,7 @@ components:
         - payFee
         - inputFee
         - tipFee
+        - surchargeFee
         - refundFee
         - exchangeRate
         - transactionTime
@@ -4108,6 +4110,9 @@ components:
         tipFee:
           type: string
           description: 小费
+        surchargeFee:
+          type: number
+          description: 顾客承担的手续费，单位是元，数值（不是字符串）；没有时为 `0`
         refundFee:
           type: number
           description: 已退金额，数值（与现网相同，不是字符串）
