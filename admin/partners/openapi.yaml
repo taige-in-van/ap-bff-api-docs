@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.2.1
+  version: 2.2.2
   contact:
     name: 管理后台 BFF
   description: |
@@ -470,7 +470,7 @@ paths:
           required: false
           description: 按专用入口；不传不筛（含默认入口的组）。
           schema:
-            $ref: '#/components/schemas/FeeRateEntryPoint'
+            $ref: '#/components/schemas/PluginEntryPoint'
       responses:
         '200':
           description: OK
@@ -1683,7 +1683,7 @@ components:
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
         entryPoint:
-          $ref: '#/components/schemas/FeeRateEntryPoint'
+          $ref: '#/components/schemas/PluginEntryPoint'
           description: 专用入口；不返回 / 不传 = 默认（未单列的入口都算默认）。
         costRate:
           $ref: '#/components/schemas/Ratio'
@@ -1801,7 +1801,7 @@ components:
             paymentMethod:
               $ref: '#/components/schemas/PaymentMethod'
             entryPoint:
-              $ref: '#/components/schemas/FeeRateEntryPoint'
+              $ref: '#/components/schemas/PluginEntryPoint'
               description: 专用入口；不返回 = 默认（未单列的入口都算默认）。
             effectiveFromMonth:
               $ref: '#/components/schemas/YearMonth'
@@ -1821,7 +1821,7 @@ components:
         paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
         entryPoint:
-          $ref: '#/components/schemas/FeeRateEntryPoint'
+          $ref: '#/components/schemas/PluginEntryPoint'
           description: 专用入口；不传 = 默认（未单列的入口都算默认）。
         effectiveFromMonth:
           $ref: '#/components/schemas/YearMonth'
@@ -2051,7 +2051,7 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
           description: 支付方式；迁入的无支付方式粒度记录不返回本键。
         entryPoint:
-          $ref: '#/components/schemas/FeeRateEntryPoint'
+          $ref: '#/components/schemas/PluginEntryPoint'
           description: 专用入口；不返回 = 默认（未单列的入口都算默认）。
         txnCount:
           type: integer
@@ -2477,13 +2477,13 @@ components:
       description: 支付方式目录标识（商户开通与定价的粒度，受理模式是它的属性，如 `wechat_instore` / `wechat_online`）。取值由后端目录决定，调用方从候选集取来原样回传，按未知值安全处理。
       examples:
         - wechat_instore
-    FeeRateEntryPoint:
+    PluginEntryPoint:
       type: string
       enum:
         - plugin_shopify
         - plugin_allvalue
         - plugin_allvalue_xhs
-      description: 费率专用行所属的插件入口。
+      description: 插件受理入口，取值与订单的受理入口（`EntryPoint`）同名同义：`plugin_shopify` Shopify · `plugin_allvalue` AllValue · `plugin_allvalue_xhs` AllValue 小红书。分润的机构成本率与提成矩阵按它分组。
     UserId:
       type: string
       minLength: 1
