@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 登录与个人设置 — 前端契约面
-  version: 2.9.0
+  version: 2.10.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -50,7 +50,7 @@ paths:
       operationId: login
       summary: 密码登录（登录名 + 密码；转动态码步，受信浏览器直接建会话）
       description: |
-        登录名 + 密码。管理后台账号每次登录都要过动态码步，结果按 `status` 分：
+        登录名 + 密码，登录名即登录邮箱、不收用户名（不是邮箱格式 → `400`）。管理后台账号每次登录都要过动态码步，结果按 `status` 分：
 
         - `ESTABLISHED`：本浏览器在受信有效期内，免动态码，已 set-cookie 建会话。
         - `MFA_REQUIRED`：去动态码步，把 `mfaChallenge` 与验证器上的 6 位码提交到 `completeMfaChallenge`。
@@ -308,7 +308,6 @@ paths:
         **什么时候拒绝**：
 
         - 会话已失效、账号已停用或员工已删除 → `401`（同其他受保护接口）。
-        - `308004` 账号没有登录邮箱，Hub 无从认人。
 
         换发不进操作审计。认证类签发，不挂幂等键，重试即重新换发。
       parameters:
@@ -325,8 +324,7 @@ paths:
                 expiresAt: '2026-12-01T08:15:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308004
+      x-error-codes: []
   /auth/password-resets:
     post:
       tags:
@@ -338,7 +336,7 @@ paths:
 
         只对未停用、有管理后台角色、已绑定验证器的账号成立：登录名不存在、账号已停用、没有角色或未绑定验证器的，与动态码错回同一个 `306012`，不暴露账号是否存在。未绑定验证器的请有权限的后台用户重置密码。
 
-        错误次数按登录名计（去首尾空白、不分大小写），不论该登录名的账号是否存在，每次失败都计入；同一登录名在锁定窗口内错满上限次后，窗口结束前一律回 `306003`。上限与窗口由平台设定。
+        错误次数按登录名计（去首尾空白、不分大小写），不论该登录名的账号是否存在，每次失败都计入；同一登录名在锁定窗口内错满上限次后，窗口结束前一律回 `306003`。上限与窗口由平台设定。已登录的本人改密（`changeMyPassword`）与已绑定验证器的本人重绑（`enrollMfa`）输错动态码也计入该登录邮箱的同一计数。
 
         认证类，不挂幂等键；重新调用得到新凭据，上一张作废。错误不计入登录失败锁定。
 
@@ -360,8 +358,10 @@ paths:
                 - code
               properties:
                 loginId:
-                  $ref: '#/components/schemas/LoginId'
-                  description: 邮箱或用户名
+                  type: string
+                  format: email
+                  maxLength: 254
+                  description: 登录名，即登录邮箱（不收用户名）
                 code:
                   allOf:
                     - $ref: '#/components/schemas/OtpCode'
@@ -391,7 +391,7 @@ paths:
       operationId: confirmPasswordReset
       summary: 找回密码第 2 步 — 凭设密凭据设新密码
       description: |
-        凭第 1 步拿到的一次性设密凭据设新密码：该账号全平台会话失效、受信浏览器全部失效，本人登录邮箱收到密码已修改通知（没有登录邮箱的不发）。只改密码、不改验证器绑定，下次登录仍要过动态码步。
+        凭第 1 步拿到的一次性设密凭据设新密码：该账号全平台会话失效、受信浏览器全部失效，本人登录邮箱收到密码已修改通知。只改密码、不改验证器绑定，下次登录仍要过动态码步。
 
         不挂幂等键（一次性凭据）。凭据设密成功即消费；新密码不合规则被拒时凭据不消费，可改了再交。
 
@@ -596,7 +596,6 @@ paths:
         **什么时候拒绝**：
 
         - `966006` 冷却未到，等 `context.cooldownSeconds` 秒后再发起；在途那一笔不被顶掉。
-        - `308004` 账号没有登录邮箱（用户名登录的账号），不能自助改。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -624,7 +623,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308004
         - 966006
   /me/email/changes/{challengeId}/identity:
     post:
@@ -830,11 +828,14 @@ paths:
       description: |
         `totpCode` 必填：本人验证器上的当前动态码。`currentPassword` 可选：记得当前密码的一并提交、一起校验；忘了的可不传，只凭动态码改。新旧密码不能相同。改密后本人其他会话失效、当前会话保留，本人的受信浏览器全部失效，本人登录邮箱收到密码已修改通知。
 
+        动态码错误次数与忘记密码第 1 步（`requestPasswordReset`）、已绑定时的重绑（`enrollMfa`）按本人登录邮箱合计（不论是否提交了当前密码）：锁定窗口内错满上限后改密回 `306003`，另两处对该登录名同样被锁；上限与窗口由平台设定。
+
         幂等基准：`Idempotency-Key`。同键同请求体重发返回 `204`；同键改请求体返回 `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
 
         **什么时候拒绝**：
 
         - `306004` 动态码错，或提交了当前密码而当前密码错（会话仍有效，不计入登录锁定）；动态码错时不看当前密码。
+        - `306003` 动态码错满上限，锁定窗口结束前不能改密，须稍后再试。
         - 新密码不满足密码规则，或与当前密码相同 → `400`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -870,6 +871,7 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 306003
         - 306004
   /me/security/mfa:
     post:
@@ -887,6 +889,8 @@ paths:
         - 未绑定（上一次重绑第 1 步后没完成）：只传 `currentPassword`。
         - 传了不该传的那一项（含两项都传）按校验不通过拒绝。
 
+        已绑定时的动态码错误次数与改密、忘记密码第 1 步按本人登录邮箱合计：锁定窗口内错满上限后本步回 `306003`；上限与窗口由平台设定。
+
         原绑定在本步即失效，本人的受信浏览器全部失效：完成第 2 步之前，本人的新登录会在登录内被要求绑定验证器；当前会话不受影响。重新调用会换发新密钥、覆盖上一份未确认的。
 
         不挂幂等键（响应含密钥，重试即重新生成）。
@@ -894,6 +898,7 @@ paths:
         **什么时候拒绝**：
 
         - `306004` 动态码错、当前密码错，或传的项与此刻绑定状态不符（含两项都传）；原绑定不变。
+        - `306003` 已绑定时动态码错满上限，锁定窗口结束前不能重绑，须稍后再试；原绑定不变。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -929,6 +934,7 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 306003
         - 306004
   /me/security/mfa/confirmation:
     post:
@@ -1123,8 +1129,10 @@ components:
         - password
       properties:
         loginId:
-          $ref: '#/components/schemas/LoginId'
-          description: 登录名（邮箱或用户名，单个输入框；不分大小写）
+          type: string
+          format: email
+          maxLength: 254
+          description: 登录名，即登录邮箱（不收用户名；不分大小写）
         password:
           type: string
           format: password
@@ -1265,7 +1273,7 @@ components:
         loginId:
           $ref: '#/components/schemas/LoginId'
           readOnly: true
-          description: 登录名：有邮箱时返回邮箱，否则返回用户名。
+          description: 登录名，即登录邮箱。
         displayName:
           type: string
           minLength: 1
@@ -1317,7 +1325,7 @@ components:
         loginId:
           $ref: '#/components/schemas/LoginId'
           readOnly: true
-          description: 登录名：有邮箱时返回邮箱，否则返回用户名。本资料接口不改它；有登录邮箱的账号本人经 `requestMyLoginEmailChange` 起的更换流程改，管理员也可在后台账号里改。
+          description: 登录名，即登录邮箱。本资料接口不改它；本人经 `requestMyLoginEmailChange` 起的更换流程改，管理员也可在后台账号里改。
         displayName:
           type: string
           minLength: 1
@@ -1378,11 +1386,6 @@ components:
       properties:
         entries:
           $ref: '#/components/schemas/LoginIpAllowlist'
-    LoginId:
-      type: string
-      minLength: 1
-      maxLength: 254
-      description: 登录名：用户名或邮箱。新建或修改登录名时：符合邮箱格式的按邮箱处理；其余为用户名，须为去首尾空白后 1–64 个字符、不含空白与 `@`，比较不区分大小写、按输入的大小写保存。登录时按已保存的登录名匹配，不套这条形状规则（早期账号的用户名可能不满足它）。
     DiagnosticDetail:
       type: string
       description: '**诊断描述的单一口径**——凡叫「detail / resultDetail」这类的字段都用本类型，语义只此一份、各处不再复述。 面向排查（日志 / 客服 / 配合 `traceId` 定位），**不是给终端用户看的文案、也不做本地化**。 **不要直接展示本字段，也不要拿它做分支依据**；用户可见文案与分支依据另有结构化来源 （失败响应看 `code`，`200` 响应体内的失败态看该端点自己的原因枚举）。'
@@ -1632,6 +1635,11 @@ components:
       minLength: 1
       maxLength: 32
       description: 平台用户标识；商户操作员的标识就是它。
+    LoginId:
+      type: string
+      minLength: 1
+      maxLength: 254
+      description: 登录名：用户名或邮箱。新建或修改登录名时：符合邮箱格式的按邮箱处理；其余为用户名，须为去首尾空白后 1–64 个字符、不含空白与 `@`，比较不区分大小写、按输入的大小写保存。登录时按已保存的登录名匹配，不套这条形状规则（早期账号的用户名可能不满足它）。
     AvatarKey:
       type: string
       pattern: ^[a-z0-9][a-z0-9-]{0,63}$

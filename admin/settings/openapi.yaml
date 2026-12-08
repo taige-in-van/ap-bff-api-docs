@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.3.1
+  version: 2.3.2
   contact:
     name: 管理后台 BFF
   description: |
@@ -1204,7 +1204,6 @@ paths:
 
         - 测试邮件不产生业务事件，不进操作审计；发送失败不进发送失败记录、不通知运营，也不能人工重投。
         - 请求体带了 `locale` 以外的字段（如收件地址）→ `400`，不发送。
-        - 当前账号没有登录邮箱（用户名登录的账号）→ `409`·`308004`，不发送。
         - 场景不存在，或该场景没有所选语言的模板 → `404`，不发送。
 
         **重复提交**：不带幂等键，每次请求发一封；重复提交即多收一封。
@@ -1223,8 +1222,7 @@ paths:
           description: 已受理，邮件随后发出
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308004
+      x-error-codes: []
 components:
   securitySchemes:
     cookieAuth:
