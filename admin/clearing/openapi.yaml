@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.8.3
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -19,7 +19,7 @@ info:
 
     **本人动态码确认**：扣款与补偿、设置授信额度的请求体带 `totpCode`（操作人本人验证器上的当前 6 位动态码）。码错 → `403`·`306004`，动作不执行，原处重输；会话仍有效，不影响登录。重试沿用同一幂等键时也要带当前有效的动态码。其余写操作不带。
 
-    **数据可见范围**：同管理后台约定「数据可见范围」。按商户组织的接口（待人工确认退款、清算日汇总、清算记录、结算单与明细、导出、清算报告与补发、暂停结算与起结门槛、资金概览、扣款与补偿、授信额度、月度对账单与其导出、服务费收款与其导出、返利参加、营销账户记录）按商户求值：范围外商户的数据不出现在列表、合计与导出里，按标识访问一律 `404`。通道侧与平台级的接口（通道对账与差异、出款文件、通道结算单、渠道方汇回、T&T 对账文件、税行汇总、返利活动）不按数据可见范围过滤。
+    **数据可见范围**：同管理后台约定「数据可见范围」。按商户组织的接口（待人工确认退款、清算日汇总、清算记录、结算单与明细、导出、清算报告与补发、暂停结算与起结门槛、资金概览、扣款与补偿、授信额度、月度对账单与其导出、服务费收款与其导出、返利参加、营销账户记录）按商户求值：范围外商户的数据不出现在列表、合计与导出里，按标识访问一律 `404`。看不到的 KA 商户同管理后台约定「KA 商户」，与范围外相同；清算日汇总例外：它不出商户行，仍按数据范围档求值，但照含 KA，不扣看不到的 KA 商户。通道侧与平台级的接口（通道对账与差异、出款文件、通道结算单、渠道方汇回、T&T 对账文件、税行汇总、返利活动）不按数据可见范围过滤。
 
     **操作审计**：本面的写操作与出款文件原件的首次下载记入操作审计（带操作人、对象、前后状态或前后值与说明）；查询、详情、导出、出款文件的重复下载不记。操作人恒为当前登录的后台用户，请求体里没有操作人字段。
 servers:
@@ -829,9 +829,15 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 清算日汇总
       description: |
-        某清算日的结算单汇总，只计本人数据范围内商户的结算单。按结算币种分组，每个币种一组，各项金额都是该币种、不跨币种相加；组内再按结算周期档位、按支付方式（品牌）细分。当天没有结算单时 `items` 为空数组。
+        某清算日的结算单汇总，只计本人数据范围内商户的结算单；不出商户行，照含 KA 商户，不扣看不到的 KA 商户。按结算币种分组，每个币种一组，各项金额都是该币种、不跨币种相加；组内再按结算周期档位、按支付方式（品牌）细分。当天没有结算单时 `items` 为空数组。
 
         按支付方式细分的是结算单里的逐笔明细：不属于某种支付方式的明细（准备金、调账等）归入不带 `paymentMethodFamily` 的那一项（「其他」）。
+
+        每个币种另给手续费拆分，轧差（`standardFees`）与月结（`postpaidFees`）各一组，两组的商户手续费相加等于 `feeAmount`：
+
+        - 月结：结算单里手续费结算模式为月结的明细，其手续费不从出款额扣、按月对账单收；轧差是其余明细。
+        - 渠道手续费是结算单建单时落定的、按费率估算的通道成本；平台手续费 = 商户手续费 − 渠道手续费。
+        - 两组各自按该组的明细合计。哪组有明细的通道成本还没算出，哪组不返回渠道手续费与平台手续费，商户手续费照常返回，另一组不受影响；当天没有某组的明细时，该组各项为 0。
       responses:
         '200':
           description: OK
@@ -852,6 +858,26 @@ paths:
                     feeAmount:
                       amount: '1380000'
                       currency: CAD
+                    standardFees:
+                      merchantFeeAmount:
+                        amount: '1380000'
+                        currency: CAD
+                      channelFeeAmount:
+                        amount: '828000'
+                        currency: CAD
+                      platformFeeAmount:
+                        amount: '552000'
+                        currency: CAD
+                    postpaidFees:
+                      merchantFeeAmount:
+                        amount: '0'
+                        currency: CAD
+                      channelFeeAmount:
+                        amount: '0'
+                        currency: CAD
+                      platformFeeAmount:
+                        amount: '0'
+                        currency: CAD
                     bySchedule:
                       - settlementCycle: t1
                         settlementCycleDisplayName: T+1
@@ -911,11 +937,14 @@ paths:
       description: |
         本人数据范围内商户的结算单，分页，按清算日从新到旧。日期范围按清算日，两端必填；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。商户详情的「结算」页签用本接口并固定 `merchantId`。
 
+        `totals` 是筛选范围内全部结算单（不只当前页）按结算币种的出款额与手续费合计，没有命中时为空数组。带 `merchantId` 时另回 `latestSettlementDate`：该商户最近一个有结算单的清算日，不随日期等筛选变化，该商户还没有结算单时不返回。
+
         状态三种，按结算单自身互斥推导：`PENDING` 待出款（含已装进出款文件、文件还没被下载的，以及文件已下载但本张还没过账的）；`PAYING` 出款中（本张已出款，所在出款文件还没标记已付款）；`PAID` 已付款（本张已出款且所在出款文件已标记已付款，或 0 元结算单）。打入账户是装进出款文件那一刻该商户生效的结算账户，与所在出款文件一起记在结算单上；还没装进出款文件的结算单与 0 元结算单不返回 `payoutAccount` 与 `payoutFileId`。`settledAt` 是出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批时刻；待出款的不返回。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
         - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/SettlementBatchKeyword'
         - $ref: '#/components/parameters/SettlementBatchStatusFilter'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -930,6 +959,7 @@ paths:
                 required:
                   - total
                   - data
+                  - totals
                 properties:
                   total:
                     type: integer
@@ -938,8 +968,26 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/SettlementBatch'
+                  totals:
+                    type: array
+                    description: 筛选范围内全部结算单按结算币种的合计，按币种码排序。
+                    items:
+                      $ref: '#/components/schemas/SettlementBatchListTotal'
+                  latestSettlementDate:
+                    description: 只在带 `merchantId` 时返回：该商户最近一个有结算单的清算日，不随其余筛选变化；还没有结算单时不返回本键。
+                    allOf:
+                      - $ref: '#/components/schemas/LocalDate'
               example:
                 total: 1
+                totals:
+                  - batchCount: 1
+                    payoutAmount:
+                      amount: '1224600'
+                      currency: CAD
+                    feeAmount:
+                      amount: '31400'
+                      currency: CAD
+                latestSettlementDate: '2026-11-02'
                 data:
                   - batchId: SB261102000231
                     merchant:
@@ -977,7 +1025,7 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 结算单详情（含所在出款文件）
       description: |
-        单张结算单：列表行的字段，加所在出款文件（格式、状态、首次下载时刻与下载人、标记已付款时刻与操作人）。一张结算单至多进一份出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回 `payoutFile`。逐笔明细另取 `listSettlementBatchLines`。结算单不存在或所属商户在本人数据范围外 → `404`。
+        单张结算单：列表行的字段，加收款额与笔数、退款额与笔数（收款、退款明细各自的结算金额合计与条数）、手续费中月结的部分（月结手续费不从出款额扣）、商户法定名称、打入账户的户名与账户标识，以及所在出款文件（格式、状态、首次下载时刻与下载人、标记已付款时刻与操作人）。一张结算单至多进一份出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回 `payoutFile`。逐笔明细另取 `listSettlementBatchLines`。结算单不存在或所属商户在本人数据范围外 → `404`。
       responses:
         '200':
           description: OK
@@ -1009,6 +1057,26 @@ paths:
                 payoutAccount:
                   bankName: Royal Bank of Canada
                   accountNumberLast4: '4821'
+                paymentAmount:
+                  amount: '1352000'
+                  currency: CAD
+                paymentCount: 41
+                refundAmount:
+                  amount: '96000'
+                  currency: CAD
+                refundCount: 2
+                postpaidFeeAmount:
+                  amount: '0'
+                  currency: CAD
+                legalName: Maple Coffee Ltd.
+                payoutAccountDetail:
+                  accountHolderName: Maple Coffee Ltd.
+                  bankAccount:
+                    type: ca_local
+                    institutionNumber: '003'
+                    transitNumber: '12345'
+                    accountNumberMasked: •••• 4821
+                    accountNumberSet: true
                 payoutFile:
                   payoutFileId: PF261102000003
                   fileFormat: RBC_ACH
@@ -1034,8 +1102,18 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 结算单逐笔明细
       description: |
-        一张结算单的逐笔明细，分页，按发生时刻从先到后。各行金额加总等于结算单的汇总。结算单不存在或所属商户在本人数据范围外 → `404`。
+        一张结算单的逐笔明细，分页，按发生时刻从先到后。不筛类型时各行金额加总等于结算单的汇总。收款与退款分开看时按 `lineType` 筛选。结算单不存在或所属商户在本人数据范围外 → `404`。
       parameters:
+        - name: lineType
+          in: query
+          required: false
+          description: 按明细类型，可多选；不传不筛。取值同 `SettlementLine.lineType`。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/SettlementLineType'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1065,6 +1143,9 @@ paths:
                     sourceId: P100240002
                     orderId: P100240002
                     paymentMethodFamily: alipay
+                    transactionAmount:
+                      amount: '3836'
+                      currency: CAD
                     settleAmount:
                       amount: '3836'
                       currency: CAD
@@ -1079,6 +1160,9 @@ paths:
                     sourceId: R100240002-1
                     orderId: P100240002
                     paymentMethodFamily: alipay
+                    transactionAmount:
+                      amount: '959'
+                      currency: CAD
                     settleAmount:
                       amount: '959'
                       currency: CAD
@@ -1099,7 +1183,7 @@ paths:
       x-required-privilege: clr:settlement-export:create
       summary: 导出清算明细（xlsx）
       description: |
-        按所给筛选导出命中结算单的逐笔明细，不只是当前页；筛选字段与 `listSettlementBatches` 相同，只含本人数据范围内商户的结算单，商户详情的「结算」页签导出时固定 `merchantId`。每行是一条明细，带所属结算单的列（商户、清算日、交易期间、销售净额、手续费、出款额、状态、出款结果时刻、所在出款文件、打入账户）。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键，不记操作审计。
+        按所给筛选导出命中结算单的逐笔明细，不只是当前页；筛选字段与 `listSettlementBatches` 相同，只含本人数据范围内商户的结算单，商户详情的「结算」页签导出时固定 `merchantId`。行上「下载」导出单张：带 `batchId`，`from` / `to` 都取该单的清算日。每行是一条明细，带所属结算单的列（商户、清算日、交易期间、销售净额、手续费、出款额、状态、出款结果时刻、所在出款文件、打入账户）。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键，不记操作审计。
 
         **什么时候拒绝**：
 
@@ -2076,7 +2160,7 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 商户的暂停结算状态与起结门槛
       description: |
-        一个商户当前是否暂停结算与起结门槛，商户详情「结算」页签显示。商户不存在或在本人数据范围外 → `404`。
+        一个商户当前是否暂停结算与起结门槛，商户详情「支付配置」页签的「跳过清算」与「最小结算金额」显示。商户不存在或在本人数据范围外 → `404`；待激活、还没有结算币种的商户同样 → `404`（`minSettleAmount` 是必带金额，此时没有条款行、拼不出币种）。
 
         冻结商户停出款（归集与建批照常）由商户状态决定，不反映在 `settlementPaused` 上。
       responses:
@@ -2104,15 +2188,15 @@ paths:
       description: |
         只提交要改的字段，没带的保持原样，至少带一项。即时生效：
 
-        - `settlementPaused`：`true` 暂停该商户结算，此后清算日不出款、明细留在待结算池，不影响入账与余额；`false` 恢复，下一次出款照常。商户详情的治理档位设「高风险」/ 回「正常」也调本接口（分别带 `true` / `false`）。从治理档位设「高风险」且确认框勾选了「同时加入禁入名单」时，本接口成功后页面再调风控的 `createMerchantBlocklistEntryFromMerchant`（`reasonCategory = HIGH_RISK`）；那一步失败只提示，暂停不回滚。
-        - `minSettleAmount`：起结门槛，不小于 0、币种是该商户的结算币种；此后清算日本批结算金额大于 0 但低于它的不出款，明细留池累积。
+        - `settlementPaused`：`true` 暂停该商户结算，此后清算日不出款、明细留在待结算池，不影响入账与余额；`false` 恢复，下一次出款照常。带本键时 `note` 必带（暂停或恢复的说明，只进操作审计）。商户详情的治理档位设「高风险」/ 回「正常」、合规页面设或解暂停也调本接口（分别带 `true` / `false`，同样带 `note`）。从治理档位设「高风险」且确认框勾选了「同时加入禁入名单」时，本接口成功后页面再调风控的 `createMerchantBlocklistEntryFromMerchant`（`reasonCategory = HIGH_RISK`）；那一步失败只提示，暂停不回滚。
+        - `minSettleAmount`：起结门槛，不小于 0、币种是该商户的结算币种；此后清算日本批结算金额大于 0 但低于它的不出款，明细留池累积。只改起结门槛不带 `note`。
 
         **什么时候拒绝**：
 
-        - 一项都没带、`minSettleAmount` 为负或币种不是该商户的结算币种 → `400`。
+        - 一项都没带、带了 `settlementPaused` 没带 `note`、没带 `settlementPaused` 却带了 `note`、`minSettleAmount` 为负或币种不是该商户的结算币种 → `400`。
         - 商户不存在或在本人数据范围外 → `404`。
 
-        按目标值写，重复提交结果不变，不挂幂等键。前后值记入操作审计。
+        按目标值写，重复提交结果不变，不挂幂等键。前后值与说明记入操作审计。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -2126,6 +2210,7 @@ paths:
                 summary: 暂停结算
                 value:
                   settlementPaused: true
+                  note: 商户被银行退票，先停付待核实
               minSettle:
                 summary: 改起结门槛
                 value:
@@ -2148,7 +2233,7 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 商户资金概览
       description: |
-        商户详情「结算」页签的资金区块：待结算、退款准备金、应收商户款、授信额度、剩余授信、当前可扣额、应收服务费款、营销账户余额，均为该商户的结算币种。某项从未发生过账时为 `0`。只读，现查现给。
+        商户详情「支付配置」页签的资金区块：待结算、退款准备金、应收商户款、授信额度、剩余授信、当前可扣额、应收服务费款、营销账户余额，均为该商户的结算币种。某项从未发生过账时为 `0`。只读，现查现给。
 
         - 待结算 = 可结算余额减去在途占用，再减去应收商户款。
         - 剩余授信 = 授信额度减去已用（应收商户款，含在途占用），不小于 0。
@@ -3178,6 +3263,15 @@ components:
       description: 只看这个商户。商户在本人数据范围外时结果为空。
       schema:
         $ref: '#/components/schemas/MerchantId'
+    SettlementBatchKeyword:
+      name: keyword
+      in: query
+      required: false
+      description: 按商户经营名、商户码或结算单号包含匹配，不区分大小写。
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
     ChannelFilter:
       name: channelId
       in: query
@@ -3863,7 +3957,7 @@ components:
         reason:
           type: string
           minLength: 1
-          maxLength: 300
+          maxLength: 500
           description: 追回原因，作为调账原因，商户可见。
     ReconLossRecoveryResult:
       type: object
@@ -4107,15 +4201,44 @@ components:
           description: 该类明细的商户手续费合计。
           allOf:
             - $ref: '#/components/schemas/Money'
+    SettlementFeeSplit:
+      type: object
+      additionalProperties: false
+      description: 一组明细（轧差或月结）的手续费拆分，金额都是该结算币种。
+      required:
+        - merchantFeeAmount
+      properties:
+        merchantFeeAmount:
+          description: 商户手续费合计。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        channelFeeAmount:
+          description: 渠道手续费合计：结算单建单时落定的、按费率估算的通道成本；本组有明细的通道成本还没算出时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        platformFeeAmount:
+          description: 平台手续费合计 = 商户手续费 − 渠道手续费，可为负；不返回 `channelFeeAmount` 时同样不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Money'
     SettlementCurrencyTotals:
       description: 一个结算币种的合计与细分。
       allOf:
         - $ref: '#/components/schemas/SettlementAmounts'
         - type: object
           required:
+            - standardFees
+            - postpaidFees
             - bySchedule
             - byPaymentMethodFamily
           properties:
+            standardFees:
+              description: 轧差明细（手续费从出款额扣）的手续费拆分。
+              allOf:
+                - $ref: '#/components/schemas/SettlementFeeSplit'
+            postpaidFees:
+              description: 月结明细（手续费不从出款额扣、按月对账单收）的手续费拆分；没有月结明细时各项为 0。
+              allOf:
+                - $ref: '#/components/schemas/SettlementFeeSplit'
             bySchedule:
               type: array
               description: 按结算周期档位细分。
@@ -4140,10 +4263,31 @@ components:
           description: 每个结算币种一组，按币种码排序。
           items:
             $ref: '#/components/schemas/SettlementCurrencyTotals'
+    SettlementBatchListTotal:
+      type: object
+      additionalProperties: false
+      description: 筛选范围内一个结算币种的结算单合计。
+      required:
+        - batchCount
+        - payoutAmount
+        - feeAmount
+      properties:
+        batchCount:
+          type: integer
+          minimum: 0
+          description: 结算单张数。
+        payoutAmount:
+          description: 出款额合计。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        feeAmount:
+          description: 商户手续费合计。
+          allOf:
+            - $ref: '#/components/schemas/Money'
     SettlementBatchListFilter:
       type: object
       additionalProperties: false
-      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。
+      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。
       required:
         - from
         - to
@@ -4154,6 +4298,16 @@ components:
           $ref: '#/components/schemas/LocalDate'
         merchantId:
           $ref: '#/components/schemas/MerchantId'
+        keyword:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 同 `listSettlementBatches` 的 `keyword`。
+        batchId:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: 只导出这一张结算单。
         status:
           type: array
           items:
@@ -4255,15 +4409,75 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
     SettlementBatchDetail:
-      description: 结算单详情：列表行的字段加所在出款文件。
+      description: 结算单详情：列表行的字段，加收款与退款合计、月结手续费、商户法定名称、打入账户详情与所在出款文件。
       allOf:
         - $ref: '#/components/schemas/SettlementBatch'
         - type: object
+          required:
+            - paymentAmount
+            - paymentCount
+            - refundAmount
+            - refundCount
+            - postpaidFeeAmount
           properties:
+            paymentAmount:
+              description: 收款额：本单收款明细的结算金额合计，结算币种。
+              allOf:
+                - $ref: '#/components/schemas/Money'
+            paymentCount:
+              type: integer
+              minimum: 0
+              description: 收款明细条数。
+            refundAmount:
+              description: 退款额：本单退款明细的结算金额合计，结算币种。
+              allOf:
+                - $ref: '#/components/schemas/Money'
+            refundCount:
+              type: integer
+              minimum: 0
+              description: 退款明细条数。
+            postpaidFeeAmount:
+              description: '`feeAmount` 中月结的部分：手续费结算模式为月结的明细的手续费，不从出款额扣、按月对账单收；没有月结明细时为 0。全部手续费都是月结时页面把手续费标为「月结手续费」。'
+              allOf:
+                - $ref: '#/components/schemas/Money'
+            legalName:
+              type: string
+              minLength: 1
+              description: 商户法定名称；没有时不返回本键。
+            payoutAccountDetail:
+              type: object
+              additionalProperties: false
+              description: 打入账户的户名与账户标识（加拿大 EFT 带机构号与 Transit，美国 ACH 带 Routing，账号只给末 4 位）；不返回 `payoutAccount` 时同样不返回本键。
+              required:
+                - accountHolderName
+                - bankAccount
+              properties:
+                accountHolderName:
+                  type: string
+                  minLength: 1
+                  description: 户名。
+                bankAccount:
+                  $ref: '#/components/schemas/BankAccountView'
             payoutFile:
               description: 所在出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回本键。
               allOf:
                 - $ref: '#/components/schemas/SettlementBatchPayoutFile'
+    SettlementLineType:
+      type: string
+      enum:
+        - PAYMENT
+        - REFUND
+        - RESERVE_DRAWDOWN
+        - REFUND_REVERSAL
+        - SETTLEMENT_HOLD
+        - SETTLEMENT_HOLD_RELEASE
+        - TOP_UP
+        - AUTO_REPLENISH
+        - WITHDRAW
+        - PENALTY
+        - COMPENSATION
+        - PROMOTION_WITHDRAWAL
+      description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `SETTLEMENT_HOLD` 订单支付后被加结算锁、冲减该笔收款（出）· `SETTLEMENT_HOLD_RELEASE` 结算锁释放、冲回加锁行（入）· `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
     SettlementLine:
       type: object
       additionalProperties: false
@@ -4283,21 +4497,7 @@ components:
           maxLength: 32
           description: 明细行标识。
         lineType:
-          type: string
-          enum:
-            - PAYMENT
-            - REFUND
-            - RESERVE_DRAWDOWN
-            - REFUND_REVERSAL
-            - SETTLEMENT_HOLD
-            - SETTLEMENT_HOLD_RELEASE
-            - TOP_UP
-            - AUTO_REPLENISH
-            - WITHDRAW
-            - PENALTY
-            - COMPENSATION
-            - PROMOTION_WITHDRAWAL
-          description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `SETTLEMENT_HOLD` 订单支付后被加结算锁、冲减该笔收款（出）· `SETTLEMENT_HOLD_RELEASE` 结算锁释放、冲回加锁行（入）· `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
+          $ref: '#/components/schemas/SettlementLineType'
         sourceId:
           type: string
           minLength: 1
@@ -4311,6 +4511,10 @@ components:
           description: 支付方式（品牌）；`SETTLEMENT_HOLD` / `SETTLEMENT_HOLD_RELEASE` 行同所锁订单，返回；非交易类明细不返回本键。
           allOf:
             - $ref: '#/components/schemas/PaymentMethodFamily'
+        transactionAmount:
+          description: 交易金额，交易币种：`PAYMENT` 行是订单总额，`REFUND` 行是退款金额；其余类型不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Money'
         settleAmount:
           description: 结算金额，结算币种。
           allOf:
@@ -4322,7 +4526,7 @@ components:
         adjustmentReason:
           type: string
           minLength: 1
-          maxLength: 300
+          maxLength: 500
           description: 调账原因；只有扣款与补偿返回。
         businessDate:
           description: 该笔明细的归属日（按商户的日切时刻划分）。
@@ -4522,7 +4726,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/Money'
         netAmount:
-          description: 通道声明的本批实际划付净额。
+          description: 通道声明的本批净额；Alipay+ 只含收款与退款，调整、争议等带来的实收差额在到账确认时以确认金额与本值不一致露出。
           allOf:
             - $ref: '#/components/schemas/Money'
         unsettledAmount:
@@ -4876,11 +5080,16 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: 只带要改的字段，至少一项。
+      description: 只带要改的字段，至少一项；带 `settlementPaused` 时 `note` 必带，`note` 不单独带。
       properties:
         settlementPaused:
           type: boolean
           description: '`true` 暂停结算 · `false` 恢复结算。'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 暂停或恢复的说明，只进操作审计；随 `settlementPaused` 必带。
         minSettleAmount:
           description: 起结门槛，不小于 0，币种是该商户的结算币种。
           allOf:
@@ -4958,7 +5167,7 @@ components:
         reason:
           type: string
           minLength: 1
-          maxLength: 300
+          maxLength: 500
           description: 调账原因，商户可见。
         totpCode:
           description: 操作人本人验证器上的当前 6 位动态码。
@@ -6063,6 +6272,72 @@ components:
         - alipay
         - unionpay
         - credit_card
+    BankAccountScheme:
+      type: string
+      enum:
+        - ca_local
+        - us_local
+      description: |
+        结算银行账户制式：`ca_local` 加拿大 EFT / `us_local` 美国 ACH。
+
+        封闭枚举：新增国家要在契约里加取值与对应字段、前端加表单组件、加出款适配器，不是纯配置。
+    BankAccountIdentification:
+      type: object
+      additionalProperties: false
+      description: |
+        结算银行账户（按商户 Country 对应的制式）。`type` 定制式、随制式带对应字段，不属该制式的字段不传（传了 → 400）：
+
+        - `ca_local`（加拿大 EFT）—— 须带 `transitNumber` + `institutionNumber`；
+        - `us_local`（美国 ACH）—— 须带 `routingNumber` + `accountType`。
+
+        各制式的字段名保留本国叫法、位数为固定契约值、由服务端按 `type` 校验。`type` 由商户 Country 决定，国家 → 制式由所在面的配置接口给出（形状见 `CountryBankAccountType`）。
+
+        账号明文 write-only、读侧走掩码 + 已填标志。本 schema 是基础形：已生效账户的读面用 `BankAccountView`（须带 `accountNumberMasked` + `accountNumberSet`），整组提交的写面用 `BankAccountInput`（账号必填）；入驻草稿这类分步保存的读写面直接用基础形，齐全 / 必填规则见各面自己的说明。
+      required:
+        - type
+      properties:
+        type:
+          allOf:
+            - $ref: '#/components/schemas/BankAccountScheme'
+          description: 结算银行账户制式（`ca_local` 加拿大 EFT / `us_local` 美国 ACH）。**封闭 enum**——新增国家 = 契约加取值与对应字段 + 前端加表单组件 + 出款适配器，不是纯配置。
+        transitNumber:
+          type: string
+          pattern: ^[0-9]{5}$
+          description: Transit Number，5 位数字（分行）。只属 `type=ca_local`（**此时必填**）。
+        institutionNumber:
+          type: string
+          pattern: ^[0-9]{3}$
+          description: Institution Number，3 位数字（银行）。只属 `type=ca_local`（**此时必填**）。
+        routingNumber:
+          type: string
+          pattern: ^[0-9]{9}$
+          description: ABA Routing Number，9 位数字。只属 `type=us_local`（**此时必填**）。
+        accountType:
+          type: string
+          enum:
+            - checking
+            - savings
+          description: 账户类型（ACH 必需）。只属 `type=us_local`（**此时必填**）。
+        accountNumber:
+          type: string
+          writeOnly: true
+          pattern: ^[0-9]{4,17}$
+          description: 银行账号（write-only 输入；read 走 accountNumberMasked，明文不回显）。位数随制式：`ca_local` 6-12 位、`us_local` 4-17 位——schema 只守两制式的并集，精确位数由服务端按 `type` 校验。
+        accountNumberMasked:
+          type: string
+          readOnly: true
+          description: 账号末 4 位掩码回显（如 `•••• 5678`）。
+        accountNumberSet:
+          type: boolean
+          readOnly: true
+          description: 是否已填 accountNumber（跨设备恢复 / 草稿完整性判定用）。
+    BankAccountView:
+      description: 结算银行账户的读侧形态：账号只给末 4 位掩码与已填标志，不回明文。
+      required:
+        - accountNumberMasked
+        - accountNumberSet
+      allOf:
+        - $ref: '#/components/schemas/BankAccountIdentification'
     NonNegativeMoney:
       description: 不为负的金额（amount = 最小币种单位非负整数字符串、可为 0，currency 同 Money）；schema 化收口「≥ 0」，区别于 PositiveMoney（> 0）与 Money（可正可负）。
       allOf:

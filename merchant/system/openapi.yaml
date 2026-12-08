@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 系统 — 前端契约面
-  version: 2.5.0
+  version: 2.5.1
   contact:
     name: 商户后台 BFF
   description: |
@@ -620,50 +620,6 @@ components:
       name: X-Resume-Token
       description: 代客建档续填页的续填令牌（同 `auth.openapi.yaml` 的 `onboardingResumeToken`）；只用于续填页 Business、Services、Settlement 步取候选的几个 `/config/*` 接口，令牌无效 → `206018`。
   schemas:
-    SettlementConfig:
-      type: object
-      additionalProperties: false
-      required:
-        - settlementCycleOptions
-        - bankAccountTypes
-      description: 填结算信息用的两组候选；实际候选由部署配置决定。
-      properties:
-        settlementCycleOptions:
-          type: array
-          minItems: 1
-          items:
-            $ref: '#/components/schemas/SettlementCycleOption'
-          description: 结算周期档位，顺序即展示顺序，提交选中项的 `code`。初始选中：读申请返回的 `settlementCycle` 有值即为选中项，无值不预选。
-        bankAccountTypes:
-          type: array
-          minItems: 1
-          description: 平台出款的国家 → 该国结算银行账户制式；商户 Country 无条目 = 平台不对其出款，Settlement 步只采 Refund PIN。
-          items:
-            $ref: '#/components/schemas/CountryBankAccountType'
-    ConfigPaymentMethod:
-      type: object
-      additionalProperties: false
-      required:
-        - paymentMethod
-        - acceptanceMode
-        - displayName
-        - standardRate
-        - recommended
-      properties:
-        paymentMethod:
-          $ref: '#/components/schemas/PaymentMethod'
-        acceptanceMode:
-          $ref: '#/components/schemas/AcceptanceMode'
-        displayName:
-          type: string
-          minLength: 1
-          description: 不随语言变的支付方式展示名。前端有该支付方式的多语言资源时按 `paymentMethod` 取用，没有就显示本值。
-        standardRate:
-          allOf:
-            - $ref: '#/components/schemas/FeeRate'
-          description: 标准费率：未另议价的商户审核通过后按此签约。
-        recommended:
-          type: boolean
     CatalogPaymentMethod:
       type: object
       additionalProperties: false
@@ -687,28 +643,6 @@ components:
         logoUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 图标的长效公开地址；没有图标时不返回本键。
-    ConfigIndustry:
-      type: object
-      additionalProperties: false
-      description: 一个行业大类及其 MCC。
-      required:
-        - code
-        - label
-        - mccOptions
-      properties:
-        code:
-          type: string
-          minLength: 1
-          description: 行业大类码，即资料与入驻申请里的 `industryCategory`。行业大类就是微信行业类目，码是微信的 3 位类目码。
-          examples:
-            - '533'
-        label:
-          $ref: '#/components/schemas/LocalizedLabel'
-        mccOptions:
-          type: array
-          description: 该大类下可选的 MCC，顺序即展示顺序；无可选项时为空数组。候选项的 `code` 是四位 MCC（如 `0742`），即资料与入驻申请里的 `mcc`；展示名随项下发（MCC 没有标准名表）。
-          items:
-            $ref: '#/components/schemas/CodeLabelOption'
     NoticeReadUpdate:
       type: object
       additionalProperties: false
@@ -1143,6 +1077,28 @@ components:
           minLength: 1
         label:
           $ref: '#/components/schemas/LocalizedLabel'
+    ConfigIndustry:
+      type: object
+      additionalProperties: false
+      description: 一个行业大类及其 MCC。
+      required:
+        - code
+        - label
+        - mccOptions
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: 行业大类码，即资料与入驻申请里的 `industryCategory`。行业大类就是微信行业类目，码是微信的 3 位类目码。
+          examples:
+            - '533'
+        label:
+          $ref: '#/components/schemas/LocalizedLabel'
+        mccOptions:
+          type: array
+          description: 该大类下可选的 MCC，顺序即展示顺序；无可选项时为空数组。候选项的 `code` 是四位 MCC（如 `0742`），即资料与入驻申请里的 `mcc`；展示名随项下发（MCC 没有标准名表）。
+          items:
+            $ref: '#/components/schemas/CodeLabelOption'
     PaymentMethod:
       type: string
       minLength: 1
@@ -1176,6 +1132,30 @@ components:
           description: 固定单笔费，结算币种的最小单位整数串（`10` = 0.10）；没有固定费或在免收期内为 `0`。不带币种，按该商户的结算币种解释（收费币种与结算币种一致、不跨币种换算）。
           examples:
             - '10'
+    ConfigPaymentMethod:
+      type: object
+      additionalProperties: false
+      required:
+        - paymentMethod
+        - acceptanceMode
+        - displayName
+        - standardRate
+        - recommended
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        acceptanceMode:
+          $ref: '#/components/schemas/AcceptanceMode'
+        displayName:
+          type: string
+          minLength: 1
+          description: 不随语言变的支付方式展示名。前端有该支付方式的多语言资源时按 `paymentMethod` 取用，没有就显示本值。
+        standardRate:
+          allOf:
+            - $ref: '#/components/schemas/FeeRate'
+          description: 标准费率：未另议价的商户审核通过后按此签约。
+        recommended:
+          type: boolean
     PaymentMethodFamily:
       type: string
       description: 支付方式族（品牌）。
@@ -1235,6 +1215,26 @@ components:
           description: ISO 3166-1 alpha-2，取自 `/config/countries` 的 `items[].code`。
         type:
           $ref: '#/components/schemas/BankAccountScheme'
+    SettlementConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - settlementCycleOptions
+        - bankAccountTypes
+      description: 填结算信息用的两组候选；实际候选由部署配置决定。
+      properties:
+        settlementCycleOptions:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SettlementCycleOption'
+          description: 结算周期档位，顺序即展示顺序，提交选中项的 `code`。初始选中：读申请返回的 `settlementCycle` 有值即为选中项，无值不预选。
+        bankAccountTypes:
+          type: array
+          minItems: 1
+          description: 平台出款的国家 → 该国结算银行账户制式；商户 Country 无条目 = 平台不对其出款，Settlement 步只采 Refund PIN。
+          items:
+            $ref: '#/components/schemas/CountryBankAccountType'
     NoticeId:
       type: string
       minLength: 1

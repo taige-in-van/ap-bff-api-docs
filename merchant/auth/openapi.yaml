@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.7.2
+  version: 2.8.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -983,7 +983,7 @@ paths:
 
         - 字段、完整性与只读规则同商户后台入驻向导的读侧（`getOnboardingApplication`），但不含退款密码：`steps.settlement` 不返回 `refundPinSet`。
         - `readonlyFields` 同入驻向导 / 代客建档的只读字段规则（另：为已有主商户建的关联商户，Contact 步全部只读）。
-        - 每份已绑定文档带 `previewUrl`（短时效）。
+        - 每份已绑定文档带 `previewUrl`（短时效）。其他材料只返回 `docOther1` / `docOther2`，工作人员代为建档时传的第 3–5 份不在本页返回。
 
         错误码：
 
@@ -1036,6 +1036,7 @@ paths:
 
         - 不含退款密码：`settlement` 步的字段集里没有退款密码，完整性不看 `refundPinSet`。
         - 议价条款只读：`{step}` 没有 `terms`，带议价条款保存 → `400`。
+        - 其他材料只收 `docOther1` / `docOther2`：带了 `docOther3`–`docOther5`（含 `null`）→ `400` `204001`；工作人员代为建档时传的第 3–5 份原样保留。
         - `readonlyFields` 里的字段服务端忽略写入（规则同入驻向导 / 代客建档；另：为已有主商户建的关联商户，Contact 步全部只读）。
         - 主商户 Owner 的 Contact 步保存后写回 Owner 的联系人资料，同商户后台入驻向导。
 
@@ -1333,6 +1334,12 @@ components:
             docOther1:
               $ref: '#/components/schemas/ConfirmationDocumentName'
             docOther2:
+              $ref: '#/components/schemas/ConfirmationDocumentName'
+            docOther3:
+              $ref: '#/components/schemas/ConfirmationDocumentName'
+            docOther4:
+              $ref: '#/components/schemas/ConfirmationDocumentName'
+            docOther5:
               $ref: '#/components/schemas/ConfirmationDocumentName'
     ConfirmationDocumentName:
       type: object
@@ -2303,7 +2310,7 @@ components:
         - $ref: '#/components/schemas/DocumentRef'
     DocumentsStepRead:
       type: object
-      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。'
+      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。docOther3–docOther5 只在管理后台代客建档时上传过才有；Owner 续填页的读取不返回这三位，只出 docOther1 / docOther2。'
       additionalProperties: false
       properties:
         docStoreInside:
@@ -2319,6 +2326,12 @@ components:
         docOther1:
           $ref: '#/components/schemas/DocumentRefFeRead'
         docOther2:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther3:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther4:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther5:
           $ref: '#/components/schemas/DocumentRefFeRead'
     ApplicationSteps:
       type: object
@@ -2507,7 +2520,12 @@ components:
             - type: 'null'
     DocumentsStep:
       type: object
-      description: Step 5 Documents。docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传；docOther1 / docOther2 可选。绑定按 fileId。
+      description: |
+        Step 5 Documents，绑定按 fileId。
+
+        - docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传。
+        - docOther1 / docOther2 可选。
+        - docOther3 / docOther4 / docOther5 可选，只用于管理后台代客建档（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
       additionalProperties: false
       properties:
         docStoreInside:
@@ -2535,6 +2553,18 @@ components:
             - $ref: '#/components/schemas/DocumentRef'
             - type: 'null'
         docOther2:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther3:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther4:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther5:
           oneOf:
             - $ref: '#/components/schemas/DocumentRef'
             - type: 'null'
@@ -2572,7 +2602,6 @@ components:
         | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
         | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
         | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `channel_application_material` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（渠道报备用的营业执照与网站截图，仅授权主体可取） |
 
         **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
       enum:
@@ -2585,7 +2614,6 @@ components:
         - link_banner
         - giftcard_brand_logo
         - product_image
-        - channel_application_material
     UploadedFile:
       type: object
       additionalProperties: false

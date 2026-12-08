@@ -1,17 +1,17 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.12.0
+  version: 2.15.2
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接。
+    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱、改 Owner 联系人，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接，平台参考数据候选。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
     - 关户、新增成员、新增资料挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 置值写（改状态、设合规结论、改角色、改资料、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
+    - 置值写（改状态、设合规结论、改角色、改资料、改 Owner 联系人、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **数据可见范围**：同管理后台约定「数据可见范围」：列表与导出只含范围内的商户（含本人生效中的临时授权），按标识访问范围外的商户及其成员、文件、设置一律 `404`。KA 商户及其子商户只对有「查看 KA 商户」权限的人、此刻是它归属 BD 的本人、或持它生效中临时授权的人可见，其他人看它与范围外的商户相同。成员接口里的 `userId` 不是该商户的在册成员 → `404`。
@@ -28,13 +28,16 @@ tags:
     description: 商户列表、导出与详情，设合规结论，冻结 / 解冻、关户、代登，运营资料、结算、日切时刻与 KA 等级，发退款 PIN 设置链接。
   - name: members
     x-displayName: 商户成员
-    description: 商户成员列表与新增、账号处理、代绑微信、代改 Owner 登录邮箱。
+    description: 商户成员列表与新增、账号处理、代绑微信、代改 Owner 登录邮箱、改 Owner 联系人。
   - name: documents
     x-displayName: 商户资料文件
     description: 资料文件的上传、新增、替换、移除与取用。
   - name: settings
     x-displayName: 商户级设置
     description: 运营代商户配置的商户级参数。
+  - name: reference-options
+    x-displayName: 平台参考数据
+    description: 编辑商户资料、结算与代客建档用的平台候选，与当前用户和商户无关。
 paths:
   /merchants:
     get:
@@ -314,6 +317,7 @@ paths:
                 children:
                   - merchantId: mch_8813
                     merchantCode: C3BM69
+                    restricted: false
                     tradeName: Maple Coffee Downtown
                     relationType: BRANCH
                     status: ACTIVE
@@ -486,7 +490,7 @@ paths:
       x-required-privilege: mops:profile:edit
       summary: 改运营资料（含锁定字段、家庭办公、别名商户码）
       description: |
-        只提交要改的字段，一次提交全部生效或全部不生效；能清空的字段传 `null` 即清空。含商户自己不能改的锁定字段（法定名、经营名、企业类型、注册号、引荐来源、行业、MCC）。字段规则与商户入驻 Business 步相同。改动前后值记入操作审计。
+        只提交要改的字段，一次提交全部生效或全部不生效；能清空的字段传 `null` 即清空。含商户自己不能改的锁定字段（法定名、经营名、企业类型、注册号、引荐来源、行业、MCC）。时区规则同商户后台改 Business Information。字段规则与商户入驻 Business 步相同。改动前后值记入操作审计。
 
         - `merchantCodeAlias`：别名商户码，一个商户至多一个、不设到期，与商户码共用同一个命名空间。
         - `homeOffice`：改为否时，商户须已有至少一张办公室照片。
@@ -496,10 +500,10 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活：待激活商户的资料在审核中心的代客建档里代补，或由商户在向导修改。
+        - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
         - `308309` 别名商户码已被某商户的商户码或别名占用。
         - `308310` 家庭办公改为否、而商户还没有办公室照片：先上传办公室照片。
-        - 字段格式或组合不对 → `400`，`details` 定位字段。
+        - 字段格式或组合不对（含时区不在所在省州的候选内） → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -532,7 +536,7 @@ paths:
       description: |
         运营直接改已激活商户的结算账户和 / 或结算周期，即时生效，不生成结算变更申请。改动前后值记入操作审计（账号只记末 4 位）。
 
-        - `account`：整组提交新的结算账户，账号重新输入、不能只改其中一个字段；须先上传 Void Cheque（`uploadMerchantFile`，用途 `void_cheque`）并带上 `voidChequeFileId`。换了银行账户（银行名、户名、账户制式、账号或制式专有字段与当前账户不同）须同时带 `accountVerification` 核验新账户，只换 Store ID 的可不带：核验依据（作废支票或直存表，文件即这份 Void Cheque）、确认新账户户名在商户法定名下、用系统里原有的哪种联系方式（电话或邮箱）向商户确认过并确认已确认；核验依据与确认方式随改动记入操作审计。
+        - `account`：整组提交新的结算账户，账号重新输入、不能只改其中一个字段。换了银行账户（银行名、户名、账户制式、账号或制式专有字段与当前账户不同）的须先上传 Void Cheque（`uploadMerchantSettlementVoidChequeFile`）并带 `voidChequeFileId`，同时带 `accountVerification` 核验新账户；只换 Store ID 的两者都可不带，沿用当前账户的作废支票。核验内容：核验依据（作废支票或直存表，文件即这份 Void Cheque）、确认新账户户名在商户法定名下、用系统里原有的哪种联系方式（电话或邮箱）向商户确认过并确认已确认；核验依据与确认方式随改动记入操作审计。
         - `settlementCycle`：取 `/config/settlement` 的候选档位 code。
         - `totpCode`：操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才执行改动。
 
@@ -541,10 +545,10 @@ paths:
         **什么时候拒绝**：
 
         - `306004` 动态码错：结算信息不变，原处重输；会话仍有效，不影响登录。
-        - `308314` 商户未激活：待激活商户的结算信息在审核中心的代客建档里改。
+        - `308314` 商户未激活：待激活商户的结算信息在代客建档里改。
         - `308307` 商户有审核中的结算变更申请（先在审核中心处理它），或刚通过的申请新周期尚未同步（在审核中心重发该通过补做同步）。
         - `308206` 作废支票文件不可用（不是本商户上传的，或用途不符），重新上传后再引用。
-        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对、换了银行账户却没带 `accountVerification`、带了但两项确认不是 `true`、没带 `account` 却带了 `accountVerification` → `400`，`details` 定位字段。
+        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对、换了银行账户却没带 `account.voidChequeFileId` 或 `accountVerification`、带了但两项确认不是 `true`、没带 `account` 却带了 `accountVerification` → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -566,6 +570,54 @@ paths:
         - 308206
         - 308307
         - 308314
+  /merchants/{merchantId}/settlement-info/files:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    post:
+      tags:
+        - merchants
+      operationId: uploadMerchantSettlementVoidChequeFile
+      x-required-privilege: mops:settlement-account:edit
+      summary: 上传 Void Cheque 文件（直改结算账户的前置）
+      description: |
+        返回的 `fileId` 即 `updateMerchantSettlementInfo` 的 `account.voidChequeFileId`。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
+
+        **什么时候拒绝**：
+
+        - `304205` 文件格式或大小不合（以服务端判定为准），换一个文件再传。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/FileUploadForm'
+                - type: object
+                  properties:
+                    purpose:
+                      allOf:
+                        - $ref: '#/components/schemas/MerchantFilePurpose'
+                      enum:
+                        - void_cheque
+      responses:
+        '201':
+          description: 已上传（尚未引用）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadedFile'
+              example:
+                fileId: 7d41b9c05e2a48f3ab6c1d802f5e9a37
+                fileName: void-cheque.pdf
+                fileSize: 1048576
+                contentType: application/pdf
+                previewUrl: https://files.example.com/o/7d41b9c0?exp=1755331200&sig=REDACTED&disp=inline
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 304205
   /merchants/{merchantId}/operating-attributes:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -579,7 +631,7 @@ paths:
         只提交要改的字段。改动前后值记入操作审计。
 
         - `businessDayCutoffHour`：营业日切点（商户当地整点），与商户时区组合校验，自保存起生效，不重算已有的营业日。
-        - `keyAccountLevel`：KA 等级，`0` = 普通，大于 0 为 KA；KA 商户在 KA 筛选里出现，且不再受理自助临时授权。
+        - `keyAccountLevel`：KA 等级，`0` = 普通，大于 0 为 KA；KA 商户在 KA 筛选里出现；它与它的子商户不再受理自助临时授权。
 
         置值写，不挂幂等键。不合法 → `400`，`details` 定位字段。
       parameters:
@@ -666,6 +718,7 @@ paths:
                     status: ACTIVE
                     isOwner: true
                     mfaEnrolled: true
+                    createdAt: '2026-03-02T10:00:00Z'
                     wechat:
                       nickname: Jane
                     lastLoginAt: '2026-10-15T09:12:00Z'
@@ -678,6 +731,7 @@ paths:
                     status: INVITED
                     isOwner: false
                     mfaEnrolled: false
+                    createdAt: '2026-10-20T14:30:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -806,7 +860,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308304` 对象是 Owner。
+        - `308304` 目标状态 `DISABLED` 且对象是任一未删除商户的 Owner（停用作用在平台账号上，不只看本商户）；启用 Owner 不拒。
         - `308313` 该成员同时是后台用户，到后台账号管理处理。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1023,8 +1077,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308305` 用户名格式的成员没有登录邮箱，由 Owner 在商户后台为其设密。
-        - `308306` 成员状态不允许：邀请中的员工由 Owner 在商户后台重发邀请，已停用的先启用；商户未激活时不给尚未设密的 Owner 发（审核通过时系统自动发开户邮件）。
+        - `308306` 成员状态不允许：邀请中的员工由 Owner 在商户后台重发邀请，已停用的先启用；商户未激活时不给尚未设密的 Owner 发（审核通过时系统自动发开户邮件）；用户名格式的成员没有登录邮箱，由 Owner 在商户后台为其设密。
         - `308313` 该成员同时是后台用户，到后台账号管理处理。
         - `966006` 冷却未过，按 `context.cooldownSeconds` 倒计时。
         - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
@@ -1042,7 +1095,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308305
         - 308306
         - 308313
         - 966006
@@ -1094,6 +1146,45 @@ paths:
         - 308313
         - 966006
         - 968001
+  /merchants/{merchantId}/owner/contact:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    put:
+      tags:
+        - members
+      operationId: updateMerchantOwnerContact
+      x-required-privilege: mops:profile:edit
+      summary: 改 Owner 联系人（名、姓、职务、电话）
+      description: |
+        改的是该商户 Owner 本人的联系人资料，Owner 名下所有商户同步显示新值。登录邮箱不在本接口，走 `updateMerchantOwnerLoginEmail`。改动前后值记入操作审计。
+
+        名与姓每次必带；职务与电话不传 = 不改。置值写，不挂幂等键。
+
+        **什么时候拒绝**：
+
+        - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
+        - Owner 名下有不在你可见范围内的商户、商户已关户时按不存在处理（`404`）。
+        - 字段格式不对 → `400`，`details` 定位字段。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantOwnerContactUpdate'
+            example:
+              firstName: Jane
+              lastName: Doe
+              jobTitle: Director
+              phone: '+14165550123'
+      responses:
+        '204':
+          description: 已保存
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
   /merchants/{merchantId}/files:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1102,9 +1193,9 @@ paths:
         - documents
       operationId: uploadMerchantFile
       x-required-privilege: mops:profile:edit
-      summary: 上传商户文件（随新增 / 替换资料、直改结算或提交渠道报备时引用）
+      summary: 上传商户文件（随新增 / 替换资料时引用）
       description: |
-        返回的 `fileId` 在新增或替换资料（`createMerchantDocument` / `updateMerchantDocument`）、直改结算账户（`updateMerchantSettlementInfo` 的 `voidChequeFileId`）时引用；用途 `channel_application_material` 的在提交微信 H5 支付权限申请（`createMerchantChannelApplication`）时引用。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
+        返回的 `fileId` 在新增或替换资料（`createMerchantDocument` / `updateMerchantDocument`）时引用；直改结算账户的 Void Cheque 走 `uploadMerchantSettlementVoidChequeFile`。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -1128,7 +1219,6 @@ paths:
                         - void_cheque
                         - store_photo
                         - office_photo
-                        - channel_application_material
       responses:
         '201':
           description: 已上传（尚未引用）
@@ -1194,7 +1284,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活：待激活商户的资料在审核中心的代客建档里代补，或由商户在向导修改。
+        - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
         - `308312` 该类型每个商户一份且已有在册的，重读资料列表后改用替换。
         - `308206` 引用的文件不可用（不是本商户上传的，或用途与资料类型不符），重新上传后再引用。
       parameters:
@@ -1249,7 +1339,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活：待激活商户的资料在审核中心的代客建档里代补，或由商户在向导修改。
+        - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
         - `308206` 引用的文件不可用（不是本商户上传的，或用途与资料类型不符），重新上传后再引用。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1281,7 +1371,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活：待激活商户的资料在审核中心的代客建档里代补，或由商户在向导修改。
+        - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
         - `308310` 移除后会让必传资料缺失。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1398,6 +1488,99 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308311
+  /reference-options:
+    get:
+      tags:
+        - reference-options
+      operationId: getReferenceOptions
+      x-required-privilege: session
+      summary: 平台参考数据候选（币种与国家、省州与时区、行业与 MCC、支付方式与标准费率、结算周期与账户制式）
+      description: |
+        编辑商户资料与结算、代客建档向导用的候选，与当前用户和商户无关，内容与商户后台的平台参考数据同源，不分页：
+
+        - `currencies`：有效的结算币种 × 国家组合，选币种或国家时按组合联动。
+        - `countries`：可选国家及其省 / 州；时区候选随省 / 州项下发，没有省 / 州的国家在国家项上。
+        - `industries`：行业大类及其 MCC。
+        - `paymentMethods`：每个结算币种一组支付方式候选与标准费率，覆盖 `currencies` 里出现的每个结算币种；不含信用卡。
+        - `settlement`：结算周期档位与各国结算银行账户制式。
+
+        任一组取不到时整体失败、不返部分。需要时就调，前端不必缓存。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReferenceOptions'
+              example:
+                currencies:
+                  - currency: CAD
+                    countries:
+                      - CA
+                  - currency: USD
+                    countries:
+                      - CA
+                      - US
+                countries:
+                  - code: CA
+                    provinces:
+                      - code: 'ON'
+                        label:
+                          en: Ontario
+                          zh: 安大略省
+                          fr: Ontario
+                        timeZones:
+                          - America/Toronto
+                  - code: US
+                    provinces:
+                      - code: NY
+                        label:
+                          en: New York
+                          zh: 纽约州
+                          fr: New York
+                        timeZones:
+                          - America/New_York
+                industries:
+                  - code: '533'
+                    label:
+                      en: Medical Service
+                    mccOptions:
+                      - code: '0742'
+                        label:
+                          en: Veterinary services
+                paymentMethods:
+                  - currency: CAD
+                    items:
+                      - paymentMethod: wechat_instore
+                        acceptanceMode: in_store
+                        displayName: WeChat Pay
+                        standardRate:
+                          percentageRate: '0.015'
+                          fixedFee: '10'
+                        recommended: true
+                  - currency: USD
+                    items:
+                      - paymentMethod: alipay_online
+                        acceptanceMode: online
+                        displayName: Alipay
+                        standardRate:
+                          percentageRate: '0.015'
+                          fixedFee: '10'
+                        recommended: false
+                settlement:
+                  settlementCycleOptions:
+                    - code: t2
+                      displayName: T+2 Business Days
+                    - code: weekly
+                      displayName: Weekly
+                  bankAccountTypes:
+                    - country: CA
+                      type: ca_local
+                    - country: US
+                      type: us_local
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
 components:
   securitySchemes:
     cookieAuth:
@@ -1723,7 +1906,7 @@ components:
                 $ref: '#/components/schemas/MerchantDocument'
             parent:
               $ref: '#/components/schemas/RelatedMerchant'
-              description: 父商户；主商户不返回本键。
+              description: 父商户；主商户不返回本键。父商户不在查看者数据可见范围内（子商户按它自己的归属可见、父商户不可见）时 `restricted = true`，只给商户码，不给标识与名称。
             children:
               type: array
               description: 查看者可见的子商户（按本人数据范围，子商户按它自己的归属判；看不到的不列），按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；含已关户的子商户（带 `closedAt`）；没有则为空数组。
@@ -1840,6 +2023,10 @@ components:
           type: string
           minLength: 1
           description: 姓；没填过不返回本键。
+        jobTitle:
+          type: string
+          minLength: 1
+          description: 职务；没填过不返回本键。
         email:
           type: string
           format: email
@@ -1904,21 +2091,25 @@ components:
     RelatedMerchant:
       type: object
       additionalProperties: false
-      description: 主子关系里的另一家商户。
+      description: 主子关系里的另一家商户。`restricted = true`（只会出现在 `parent`）时只带商户码、关系与 `restricted`，不带标识、名称、状态与关户时刻。
       required:
-        - merchantId
         - merchantCode
         - relationType
-        - status
+        - restricted
       properties:
         merchantId:
           $ref: '#/components/schemas/MerchantId'
+          description: '`restricted = false` 时必带。'
         merchantCode:
           $ref: '#/components/schemas/MerchantCode'
+        restricted:
+          type: boolean
+          readOnly: true
+          description: 该商户不在查看者数据可见范围内时为 `true`；子商户只列可见的，恒为 `false`。
         tradeName:
           type: string
           minLength: 1
-          description: 对外经营名；没有不返回本键。
+          description: 对外经营名；没有或 `restricted = true` 时不返回本键。
         relationType:
           type: string
           enum:
@@ -1927,9 +2118,10 @@ components:
           description: 子商户与父商户的关系：`BRANCH` 分店 / `NEW_LEGAL_ENTITY` 新法人主体；建立后不再变动。
         status:
           $ref: '#/components/schemas/MerchantStatus'
+          description: '`restricted = false` 时必带。'
         closedAt:
           $ref: '#/components/schemas/Timestamp'
-          description: 关户时刻；未关户不返回本键。已关户的商户 `status` 保持关户前的值。
+          description: 关户时刻；未关户或 `restricted = true` 时不返回本键。已关户的商户 `status` 保持关户前的值。
     ImpersonationLanding:
       type: object
       additionalProperties: false
@@ -2026,6 +2218,89 @@ components:
           minLength: 1
           maxLength: 500
           description: 内部备注，商户侧不可见；`null` = 清空。
+        timeZone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 商户 IANA 时区（如 `America/Toronto`），须在商户所在国与省州（本次同时改省州的按新值）的时区候选内，候选取 `getReferenceOptions` 的 `countries[].provinces[].timeZones`（无省州的国家取国家项）。自保存起生效，已固化的营业日不重算。
+    MerchantOwnerContactUpdate:
+      type: object
+      additionalProperties: false
+      description: 改 Owner 联系人；名与姓每次必带，职务与电话不传 = 不改。
+      required:
+        - firstName
+        - lastName
+      properties:
+        firstName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 名。
+        lastName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 姓。
+        jobTitle:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 职务：预设值或自定义文本；不传 = 不改。
+        phone:
+          $ref: '#/components/schemas/Phone'
+          description: 电话；不传 = 不改。
+    ReferenceOptions:
+      type: object
+      additionalProperties: false
+      description: 平台参考数据候选，各组形状与商户后台的平台参考数据相同。
+      required:
+        - currencies
+        - countries
+        - industries
+        - paymentMethods
+        - settlement
+      properties:
+        currencies:
+          type: array
+          minItems: 1
+          description: 有效的结算币种 × 国家组合。
+          items:
+            $ref: '#/components/schemas/CurrencyCountry'
+        countries:
+          type: array
+          minItems: 1
+          description: 顺序即展示顺序；覆盖 `currencies` 里出现的每个国家。
+          items:
+            $ref: '#/components/schemas/CountryOption'
+        industries:
+          type: array
+          description: 行业大类及其 MCC，顺序即展示顺序。
+          items:
+            $ref: '#/components/schemas/ConfigIndustry'
+        paymentMethods:
+          type: array
+          minItems: 1
+          description: 每个结算币种一组，覆盖 `currencies` 里出现的每个结算币种；不含信用卡。
+          items:
+            $ref: '#/components/schemas/ReferencePaymentMethodGroup'
+        settlement:
+          $ref: '#/components/schemas/SettlementConfig'
+    ReferencePaymentMethodGroup:
+      type: object
+      additionalProperties: false
+      description: 一个结算币种可选的支付方式与标准费率。
+      required:
+        - currency
+        - items
+      properties:
+        currency:
+          $ref: '#/components/schemas/Currency'
+        items:
+          type: array
+          minItems: 1
+          description: 顺序即展示顺序。
+          items:
+            $ref: '#/components/schemas/ConfigPaymentMethod'
     MerchantSettlementAccountInput:
       type: object
       additionalProperties: false
@@ -2034,7 +2309,6 @@ components:
         - accountHolderName
         - bankName
         - bankAccount
-        - voidChequeFileId
       properties:
         accountHolderName:
           type: string
@@ -2052,7 +2326,7 @@ components:
           description: 店铺编号；不传 = 无。
         voidChequeFileId:
           $ref: '#/components/schemas/FileId'
-          description: '`uploadMerchantFile`（用途 `void_cheque`）返回的 `fileId`。'
+          description: '`uploadMerchantSettlementVoidChequeFile` 返回的 `fileId`。换了银行账户（判据同 `accountVerification`）时必带；只换 Store ID 时可不带，沿用当前账户的作废支票。'
     MerchantSettlementUpdate:
       type: object
       additionalProperties: false
@@ -2176,6 +2450,7 @@ components:
         - status
         - isOwner
         - mfaEnrolled
+        - createdAt
       properties:
         userId:
           $ref: '#/components/schemas/UserId'
@@ -2197,6 +2472,9 @@ components:
         mfaEnrolled:
           type: boolean
           description: 验证器是否已绑定。
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 成为本商户成员的时刻。
         wechat:
           $ref: '#/components/schemas/WechatBindingSummary'
           description: 该成员的微信登录绑定；未绑定不返回本键。
@@ -2737,6 +3015,82 @@ components:
         **邮箱验证码与 authenticator 动态码同形状**,故接受二者之一的字段共用本类型;具体某个端点收哪一种,看该端点自己的说明。
 
         本形状只约束**码本身**;有效期、重发冷却、错误尝试上限是各端点自己的业务参数(取值随部署),由对应端点的响应与错误上下文告知,不在这里表达。
+    FileUploadForm:
+      type: object
+      additionalProperties: false
+      description: |
+        上传入参(`multipart/form-data`)。文件经本平台中转存入对象存储;按 `purpose` 校验实际文件的格式与大小,不合规 → 400。
+
+        不要手设 `Content-Type`:直接提交 `FormData`,由客户端带上 `boundary`。
+      required:
+        - file
+        - purpose
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 文件本体。
+        purpose:
+          type: string
+          description: 文件用途,决定允许的格式、大小上限与取用方式;每个上传入口只接受它所属业务范围内的用途。
+    MerchantFilePurpose:
+      type: string
+      description: |
+        文件用途目录——用途决定允许的格式、大小上限与取用方式；每个上传入口只接受它列出的子集，传入其他用途 → 400。
+
+        | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
+        |---|---|---|---|
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
+        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+
+        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+      enum:
+        - onboarding_document
+        - void_cheque
+        - store_photo
+        - office_photo
+        - merchant_logo
+        - payment_page_logo
+        - link_banner
+        - giftcard_brand_logo
+        - product_image
+    UploadedFile:
+      type: object
+      additionalProperties: false
+      description: |
+        已上传的文件。上传成功不等于生效:`fileId` 要随对应的业务写操作提交,文件才归属该业务对象;从未被引用的文件不生效,前端无需处理。
+      required:
+        - fileId
+        - fileName
+        - fileSize
+        - contentType
+        - previewUrl
+      properties:
+        fileId:
+          $ref: '#/components/schemas/FileId'
+          description: 该文件的稳定引用,业务写操作提交它;不要保存任何物理地址。
+          examples:
+            - 0f8c2a6e4b1d47f0a9c3e5d7b2148a6f
+        fileName:
+          type: string
+          description: 原始文件名。
+        fileSize:
+          type: integer
+          format: int64
+          description: 字节数。
+        contentType:
+          type: string
+          description: 服务端判定的内容类型。
+        previewUrl:
+          $ref: '#/components/schemas/WebUrl'
+          description: 可渲染地址(只出不入),供上传后立即回显。按用途分长效公开地址或短时效地址,短时效的不要持久化。
     LoginId:
       type: string
       minLength: 1
@@ -2818,84 +3172,6 @@ components:
           minimum: 0
           readOnly: true
           description: 重发冷却秒数（部署可配）；前端从收到响应起本地倒计时。
-    FileUploadForm:
-      type: object
-      additionalProperties: false
-      description: |
-        上传入参(`multipart/form-data`)。文件经本平台中转存入对象存储;按 `purpose` 校验实际文件的格式与大小,不合规 → 400。
-
-        不要手设 `Content-Type`:直接提交 `FormData`,由客户端带上 `boundary`。
-      required:
-        - file
-        - purpose
-      properties:
-        file:
-          type: string
-          format: binary
-          description: 文件本体。
-        purpose:
-          type: string
-          description: 文件用途,决定允许的格式、大小上限与取用方式;每个上传入口只接受它所属业务范围内的用途。
-    MerchantFilePurpose:
-      type: string
-      description: |
-        文件用途目录——用途决定允许的格式、大小上限与取用方式；每个上传入口只接受它列出的子集，传入其他用途 → 400。
-
-        | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
-        |---|---|---|---|
-        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
-        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
-        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
-        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `channel_application_material` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（渠道报备用的营业执照与网站截图，仅授权主体可取） |
-
-        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
-      enum:
-        - onboarding_document
-        - void_cheque
-        - store_photo
-        - office_photo
-        - merchant_logo
-        - payment_page_logo
-        - link_banner
-        - giftcard_brand_logo
-        - product_image
-        - channel_application_material
-    UploadedFile:
-      type: object
-      additionalProperties: false
-      description: |
-        已上传的文件。上传成功不等于生效:`fileId` 要随对应的业务写操作提交,文件才归属该业务对象;从未被引用的文件不生效,前端无需处理。
-      required:
-        - fileId
-        - fileName
-        - fileSize
-        - contentType
-        - previewUrl
-      properties:
-        fileId:
-          $ref: '#/components/schemas/FileId'
-          description: 该文件的稳定引用,业务写操作提交它;不要保存任何物理地址。
-          examples:
-            - 0f8c2a6e4b1d47f0a9c3e5d7b2148a6f
-        fileName:
-          type: string
-          description: 原始文件名。
-        fileSize:
-          type: integer
-          format: int64
-          description: 字节数。
-        contentType:
-          type: string
-          description: 服务端判定的内容类型。
-        previewUrl:
-          $ref: '#/components/schemas/WebUrl'
-          description: 可渲染地址(只出不入),供上传后立即回显。按用途分长效公开地址或短时效地址,短时效的不要持久化。
     FileAccessUrl:
       type: object
       additionalProperties: false
@@ -2930,6 +3206,231 @@ components:
           items:
             type: number
           description: 数值列表，按声明的顺序与个数给。
+    CurrencyCountry:
+      type: object
+      additionalProperties: false
+      description: 一条**有效 Currency × Country 组合**（各前端面选币种与国家时共用同一形状）。组合集**由后端配置决定、契约不写死**：客户端一律从所在面的配置接口取候选集渲染、按组合联动，不自行拼组合。`currency` 与 `countries` 都是 ISO 标准码（4217 / 3166），币种与国家的展示名由客户端按它们解析（浏览器内置 `Intl.DisplayNames` 即可）。
+      required:
+        - currency
+        - countries
+      properties:
+        currency:
+          $ref: '#/components/schemas/Currency'
+        countries:
+          type: array
+          minItems: 1
+          description: 该币种下可选的国家（ISO 3166-1 alpha-2）。
+          items:
+            type: string
+            minLength: 1
+    LocalizedLabel:
+      type: object
+      additionalProperties: false
+      description: 按语言分组的展示名（是数据，不做 locale 协商）。前端按当前界面语言取用、显示与本地搜索；缺该语言时回落 `en`。
+      required:
+        - en
+      properties:
+        en:
+          type: string
+          minLength: 1
+        zh:
+          type: string
+          minLength: 1
+        fr:
+          type: string
+          minLength: 1
+    CountryProvinceOption:
+      type: object
+      additionalProperties: false
+      description: 一个省 / 州候选：稳定码 + 按语言分组的展示名 + 该省 / 州可选的时区。
+      required:
+        - code
+        - label
+        - timeZones
+      properties:
+        code:
+          type: string
+          minLength: 1
+        label:
+          $ref: '#/components/schemas/LocalizedLabel'
+        timeZones:
+          type: array
+          minItems: 1
+          description: 可选的 IANA 时区标识，顺序即展示顺序。
+          items:
+            type: string
+            minLength: 1
+    CountryOption:
+      type: object
+      additionalProperties: false
+      description: 一个可选国家及其省 / 州候选（各前端面录入或编辑国家与省 / 州时共用）。`code` 是 ISO 3166 标准码，国家展示名由客户端按它解析（浏览器内置 `Intl.DisplayNames` 即可）。邮编格式按国家取前端参考数据预校、服务端重校（没有邮编制度的国家不填）；时区候选随本条下发：省 / 州项各带 `timeZones`，无省 / 州的国家在国家项上带；改国家后省 / 州与时区须重选。
+      required:
+        - code
+        - provinces
+      properties:
+        code:
+          type: string
+          minLength: 1
+          examples:
+            - CA
+        provinces:
+          type: array
+          description: 该国的省 / 州候选（顺序即展示顺序）；没有省 / 州的国家（如香港）为空数组，此时省 / 州不填、时区候选按国家给。候选项的 `code` 是 ISO 3166-2 的地区部分（如 `BC`）；展示名随项下发——浏览器的本地化能力不解析行政区划。
+          items:
+            $ref: '#/components/schemas/CountryProvinceOption'
+        timeZones:
+          type: array
+          minItems: 1
+          description: 可选的 IANA 时区标识，顺序即展示顺序。仅没有省 / 州的国家带本键。
+          items:
+            type: string
+            minLength: 1
+    CodeLabelOption:
+      type: object
+      additionalProperties: false
+      description: 一个候选项：稳定码 + 按语言分组的展示名。
+      required:
+        - code
+        - label
+      properties:
+        code:
+          type: string
+          minLength: 1
+        label:
+          $ref: '#/components/schemas/LocalizedLabel'
+    ConfigIndustry:
+      type: object
+      additionalProperties: false
+      description: 一个行业大类及其 MCC。
+      required:
+        - code
+        - label
+        - mccOptions
+      properties:
+        code:
+          type: string
+          minLength: 1
+          description: 行业大类码，即资料与入驻申请里的 `industryCategory`。行业大类就是微信行业类目，码是微信的 3 位类目码。
+          examples:
+            - '533'
+        label:
+          $ref: '#/components/schemas/LocalizedLabel'
+        mccOptions:
+          type: array
+          description: 该大类下可选的 MCC，顺序即展示顺序；无可选项时为空数组。候选项的 `code` 是四位 MCC（如 `0742`），即资料与入驻申请里的 `mcc`；展示名随项下发（MCC 没有标准名表）。
+          items:
+            $ref: '#/components/schemas/CodeLabelOption'
+    PaymentMethod:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 支付方式目录标识（商户开通与定价的粒度，受理模式是它的属性，如 `wechat_instore` / `wechat_online`）。取值由后端目录决定，调用方从候选集取来原样回传，按未知值安全处理。
+      examples:
+        - wechat_instore
+    AcceptanceMode:
+      type: string
+      enum:
+        - in_store
+        - online
+      description: 受理模式：`in_store` 线下 / `online` 线上。
+    FeeRate:
+      type: object
+      additionalProperties: false
+      description: 比例费率与固定单笔费两项合起来是一个费率，比较两个费率是否相同要两项都比。
+      required:
+        - percentageRate
+        - fixedFee
+      properties:
+        percentageRate:
+          type: string
+          pattern: ^[0-9]+(\.[0-9]{1,6})?$
+          description: 比例费率，小数（`0.015` = 1.5%）。
+          examples:
+            - '0.015'
+        fixedFee:
+          type: string
+          pattern: ^[0-9]+$
+          description: 固定单笔费，结算币种的最小单位整数串（`10` = 0.10）；没有固定费或在免收期内为 `0`。不带币种，按该商户的结算币种解释（收费币种与结算币种一致、不跨币种换算）。
+          examples:
+            - '10'
+    ConfigPaymentMethod:
+      type: object
+      additionalProperties: false
+      required:
+        - paymentMethod
+        - acceptanceMode
+        - displayName
+        - standardRate
+        - recommended
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        acceptanceMode:
+          $ref: '#/components/schemas/AcceptanceMode'
+        displayName:
+          type: string
+          minLength: 1
+          description: 不随语言变的支付方式展示名。前端有该支付方式的多语言资源时按 `paymentMethod` 取用，没有就显示本值。
+        standardRate:
+          allOf:
+            - $ref: '#/components/schemas/FeeRate'
+          description: 标准费率：未另议价的商户审核通过后按此签约。
+        recommended:
+          type: boolean
+    SettlementCycleOption:
+      type: object
+      description: 结算周期档位的一个候选项（入驻向导与商户资料的 Settlement 编辑面共用同一形状）。
+      additionalProperties: false
+      required:
+        - code
+        - displayName
+      properties:
+        code:
+          allOf:
+            - $ref: '#/components/schemas/SettlementCycleCode'
+          description: 本档位的稳定取值；候选集与取值域由后端配置决定，契约不写死。
+        displayName:
+          type: string
+          minLength: 1
+          description: canonical 展示名（**非本地化**、不随 locale 变）。前端有自己的多语言资源时按 `code` 取用，本字段作 unknown-safe 兜底。
+    CountryBankAccountType:
+      type: object
+      additionalProperties: false
+      description: |
+        平台出款的国家及其结算银行账户制式（部署配置驱动，随出款执行方接入扩展）。制式由商户 Business 步所填 Country 决定、一国一制式；前端按商户 `country` 查表渲染对应制式的表单，**不按 currency / country 写 if / else**；写侧提交的 `bankAccount.type` 须等于该国的 `type`，否则 400。
+
+        商户 Country 在 `bankAccountTypes` 里没有条目 = 平台不对该国商户出款（渠道方清算），入驻与商户资料面不采集结算银行账户与结算周期。
+      required:
+        - country
+        - type
+      properties:
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+          description: ISO 3166-1 alpha-2，取自 `/config/countries` 的 `items[].code`。
+        type:
+          $ref: '#/components/schemas/BankAccountScheme'
+    SettlementConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - settlementCycleOptions
+        - bankAccountTypes
+      description: 填结算信息用的两组候选；实际候选由部署配置决定。
+      properties:
+        settlementCycleOptions:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SettlementCycleOption'
+          description: 结算周期档位，顺序即展示顺序，提交选中项的 `code`。初始选中：读申请返回的 `settlementCycle` 有值即为选中项，无值不预选。
+        bankAccountTypes:
+          type: array
+          minItems: 1
+          description: 平台出款的国家 → 该国结算银行账户制式；商户 Country 无条目 = 平台不对其出款，Settlement 步只采 Refund PIN。
+          items:
+            $ref: '#/components/schemas/CountryBankAccountType'
   responses:
     AdminBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见管理后台约定与 API 基础约定「错误响应体」。

@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.15.3
+  version: 2.16.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的单商户收单配置契约：通道签约与渠道报备、线上平台标识、受理入口与入口级收窄，商户费率与费率问题清单、计费条款与客户服务费适用范围，商户级收单参数、跨主子退款开关、小票、收款页与小费，店铺码 / 账单 / 链接只读与礼卡卡包模板编号，商户设备与日志、停用启用与释放，开发接入与重置 API 凭证；另有平台级的设备库存台账（含登录锁、坏账锁与出入库日志）、设备产品目录与插件使用商户。
+    管理后台 React SPA 消费的单商户收单配置契约：通道签约与渠道报备、线上平台标识、受理入口与入口级收窄，商户费率与费率问题清单、计费条款与用户手续费适用范围，商户级收单参数、跨主子退款开关、小票、收款页与小费，店铺码 / 账单 / 链接只读与礼卡卡包模板编号，商户设备与日志、停用启用与释放，开发接入与重置 API 凭证；另有平台级的设备库存台账（含登录锁、坏账锁与出入库日志）、设备产品目录与插件使用商户。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **费率口径**：本面的比例费率一律是小数字符串，`"0.022"` 即 2.2%；固定单笔费是商户结算币种的最小单位整数串（`"30"` = 0.30），不带币种。录入时比例须大于 0、不超过平台上限，折成百分数至多两位小数（即小数至多 4 位）。
@@ -34,7 +34,7 @@ tags:
     description: 受理入口的开关与入口级支付方式收窄。
   - name: fees
     x-displayName: 费率与计费
-    description: 商户费率、费率问题清单、计费条款与客户服务费适用范围。
+    description: 商户费率、费率问题清单、计费条款与用户手续费适用范围。
   - name: settings
     x-displayName: 商户级参数
     description: 退款、订单有效期与终端参数，跨主子退款开关，小票、收款页与小费。
@@ -67,7 +67,7 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 通道签约总览（含报备进度与可加的支付方式）
       description: |
-        按支付方式列出该商户的签约：所签通道、子商户号、MCC、运营启停与商户自助开关、是否要报备才能拿到子商户号（`applicationRequired`）、银联 Express（只银联在线有，门店、线上两个银联在线方式的签约各一个）、已登记的线上平台标识、各类报备的最近一次结果与通道给的拒绝原因。入驻申请提交后由系统建立的签约与报备同样在这里。共用子商户号的签约（如同一通道商户号下的线下微信与线上微信）给同一组的报备。
+        按支付方式列出该商户的签约：所签通道、子商户号、MCC、运营启停与商户自助开关、是否要报备才能拿到子商户号（`applicationRequired`）、银联 Express（只银联在线有，门店、线上两个银联在线方式的签约各一个）、已登记的线上平台标识、各类报备的最近一次结果与通道给的拒绝原因。入驻申请提交后由系统建立的签约与报备同样在这里。共用子商户号的签约（如同一通道商户号下的线下微信与线上微信）给同一组的报备。微信 H5 支付权限按子商户号开，只给提交时子商户号 = 组内现号的那条；换号后新号还没申请过的，`applications` 里没有这一类，显示未申请。
 
         `autoApplications` 是系统自动发起、还没有形成报备记录、且比该类最近一条报备记录新的那一轮自动报备的状态，每类至多一条；某类在这里有一条时显示它，否则显示 `applications` 里的那条：`IN_PROGRESS` 显示「自动报备中」；`FAILED` 显示「自动报备失败」及原因（`failureMessage`）与时间（`concludedAt`），不会再自动重提，由运营提交报备或录入子商户号。`failureCategory` 为 `outcome_unknown`（已发出、未得到通道应答，子商户可能已在通道侧建出）时，提示先到渠道服务商平台核实，再录入子商户号或重提，并显示 `merchantRemark` 供在平台上核对。某类有一轮自动报备提交后结果未明（`failureCategory` 为 `outcome_unknown`）、此后该类还没有新的报备记录时，这一类返回的是那一轮，此后排队中的自动报备不返回。还在排队、尚未提交时就因不再需要而取消的那一轮（运营补录了子商户号、运营提交的报备已被通道受理、清空了子商户号等）不返回，终止失败的照常以 `FAILED` 返回；`maintain` 这一类在共用子商户号的签约都已有子商户号时不返回。
 
@@ -285,24 +285,18 @@ paths:
       description: |
         对该签约向通道提交报备，内容取商户当前资料。上一次被驳回的同类报备即为重提。通道当场受理即返回，审核结果此后由系统同步，也可用 `syncMerchantChannelApplication` 按需刷新；首次子商户进件成功时系统回写子商户号并启用签约。通道受理后，该签约所在组同类系统尚未提交的自动报备不再提交。
 
-        **微信 H5 支付权限**（`applicationType = h5_authorization`）另收以下字段，其他报备类型带了 → `400`：
+        **微信 H5 支付权限**（`applicationType = h5_authorization`）：不分限额档，申请只带商户经营网址（取商户资料）与付款域名。`paymentDomains` 可填 1 到 5 个，不填按系统默认（网址主机、收银台域名、AllValue 店铺平台域名）；只收 `h5_authorization`，其他报备类型带了 → `400`。系统自动发起的 H5 申请用默认域名；被驳回后在这里重提，仍是同一条报备；已通过后要改网址或付款域名的，改好再提，新建一条。是否获批由通道判，审核状态取通道给的 H5 授权状态。
 
-        - `limitType` 限额档、`websiteState` 网站状态，原样对应通道的同名项：`not_launched_website` / `normal` / `unlimited` 为未上线网站限额 / 普通限额 / 无限额，不传按 `normal`；`websiteState` 不传按 `launched`。
-        - 业务说明、营业执照与网站截图有则原样提交；档位、网站状态与材料是否相符由通道判，不受理的回 `308405` 并带通道给的原因。
-        - 选 `unlimited` 而不传 `businessLicenseFileId` 时取商户入驻证照中的图片件（PNG / JPEG），取不到不带。
-        - 另传的营业执照与网站截图先经 `uploadMerchantFile` 上传（用途 `channel_application_material`），再带上传得到的 `fileId`。
-
-        系统自动发起的 H5 申请是普通限额、已上线、不带材料；被驳回后在这里补改材料重提，仍是同一条报备。重提时档位与材料以本次请求为准整体改写、不与上次合并：先用 `ChannelApplication` 回读的上次提交内容预填，改好要改的再整份提交。
+        **换号进件**（`replaceSubMerchantId = true`，只收微信签约的 `maintain`，其他带了 → `400`）：该签约所在组已有子商户号也按子商户进件提交。审核通过前组内签约照用现号、启停不变；通过后新号替换组内现号、启停不变，此前经进件或资料修改成功回写过的旧号仍在签约总览的 `subMerchantIdCandidates` 里、可用 `updateMerchantChannelContract` 换回。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308416` 带的 `fileId` 不可用于这里（不存在、不是本商户上传的，或用途不是 `channel_application_material`）。`details` 指到该字段，重新上传后再带。
-        - `308404` 该签约或共用子商户号的另一条签约上同类报备还在审，不能再提；刷新状态后再定。
-        - `308417` 商户资料不合这类报备的要求（支付宝线上二级商户报备缺经营网址；微信缺注册证件号或国家、法定名与经营名皆空，或按经营形态缺营业地址或网址；微信 H5 缺经营网址、网址取不出主机或超出渠道长度上限），不向通道提交。`details` 逐项指到缺的或不合要求的资料项，改好商户资料后重提。
+        - `308404` 该签约或共用子商户号的另一条签约上同类报备还在审，不能再提；刷新状态后再定。微信 H5 只看组内现号的那条，旧号的 H5 在审不挡新号。
+        - `308417` 商户资料不合这类报备的要求（支付宝线上二级商户报备缺经营网址；微信缺注册证件号或国家、法定名与经营名皆空，或按经营形态缺营业地址或网址；微信 H5 缺经营网址、网址取不出主机或超出渠道长度上限），不向通道提交。`details` 逐项指到缺的或不合要求的资料项，改好商户资料后重提。微信 H5 另有一种：通道侧现有的子商户资料缺通道必填项或带掩码，`details` 指到通道侧的字段名，先提一次资料修改补齐再提。
         - `308405` 通道当场拒绝，`context.channelErrorCode` / `context.channelErrorMessage` 是通道给的原因（通道给了才带）；改资料后重提。
-        - `308418` 这次报备结果未明，系统不自动重提。两种情形：已发给通道、通道没给结论（请求超时或没收到通道应答），未记为在审，同一 `Idempotency-Key` 重放回同码；或调支付核心超时，支付核心可能已记为在审，同一 `Idempotency-Key` 重放回这次报备的实际结果。两种都先到渠道服务商平台核实这次报备在通道侧是否已生效、重读报备再决定：子商户进件已建成的录入子商户号，没生效的再重提。
+        - `308418` 这次报备结果未明，系统不自动重提。两种情形：已发给通道、通道没给结论（请求超时或没收到通道应答；微信 H5 只在第二步「修改子商户」已发出时，第一步查询失败回 `503`），未记为在审，同一 `Idempotency-Key` 重放回同码；或调支付核心超时，支付核心可能已记为在审，同一 `Idempotency-Key` 重放回这次报备的实际结果。两种都先到渠道服务商平台核实这次报备在通道侧是否已生效、重读报备再决定：子商户进件已建成的录入子商户号，没生效的再重提。
         - 该签约的通道不适用这类报备 → `400`。
 
         此 op 的 `503` 表示这次报备未提交到通道、什么都没记：可直接重提，不必先到渠道服务商平台核实。
@@ -321,53 +315,37 @@ paths:
               properties:
                 applicationType:
                   $ref: '#/components/schemas/ChannelApplicationType'
-                limitType:
-                  type: string
-                  enum:
-                    - not_launched_website
-                    - normal
-                    - unlimited
-                  default: normal
-                  description: H5 申请的限额档，与通道的限额档一一对应：`not_launched_website` 未上线网站限额 / `normal` 普通限额 / `unlimited` 无限额。只收 `h5_authorization`。
-                websiteState:
-                  type: string
-                  enum:
-                    - launched
-                    - not_launched
-                  default: launched
-                  description: H5 申请时商户网站的状态：`launched` 已上线 / `not_launched` 未上线。只收 `h5_authorization`。
-                businessDescription:
-                  type: string
-                  minLength: 1
-                  description: 业务说明，原样提交通道。只收 `h5_authorization`。
-                businessLicenseFileId:
-                  allOf:
-                    - $ref: '#/components/schemas/FileId'
-                  description: 另传的营业执照（`uploadMerchantFile` 用途 `channel_application_material`，只收 PNG / JPEG）；选 `unlimited` 而不传时取商户入驻证照中的图片件。只收 `h5_authorization`。
-                websiteHomepageScreenshotFileIds:
+                paymentDomains:
                   type: array
                   minItems: 1
-                  description: 网站首页截图（`uploadMerchantFile` 用途 `channel_application_material`），原样提交通道。只收 `h5_authorization`。
+                  maxItems: 5
+                  description: H5 申请的付款域名，1 到 5 个，不区分大小写；不填按系统默认。只收 `h5_authorization`。
                   items:
-                    $ref: '#/components/schemas/FileId'
-                websiteBusinessPageScreenshotFileIds:
-                  type: array
-                  minItems: 1
-                  description: 网站业务页截图（`uploadMerchantFile` 用途 `channel_application_material`），原样提交通道。只收 `h5_authorization`。
-                  items:
-                    $ref: '#/components/schemas/FileId'
+                    type: string
+                    minLength: 3
+                    maxLength: 253
+                    pattern: ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$
+                replaceSubMerchantId:
+                  type: boolean
+                  default: false
+                  description: 换号进件：组内已有子商户号也按子商户进件提交，审核通过后新号替换组内现号。只收微信签约的 `maintain`。
             examples:
               maintain:
                 summary: 子商户进件 / 资料修改
                 value:
                   applicationType: maintain
-              h5Unlimited:
-                summary: H5 支付权限，无限额
+              replaceSubMerchantId:
+                summary: 微信换号进件
+                value:
+                  applicationType: maintain
+                  replaceSubMerchantId: true
+              h5:
+                summary: H5 支付权限，指定付款域名
                 value:
                   applicationType: h5_authorization
-                  limitType: unlimited
-                  websiteState: launched
-                  businessDescription: Online store selling apparel to overseas customers.
+                  paymentDomains:
+                    - shop.example.com
+                    - checkout.example.com
       responses:
         '201':
           description: 通道已受理
@@ -392,7 +370,6 @@ paths:
       x-error-codes:
         - 308404
         - 308405
-        - 308416
         - 308417
         - 308418
   /merchants/{merchantId}/channel-contracts/{contractId}/applications/{channelApplicationId}/synchronization:
@@ -412,7 +389,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 刷新一条报备的状态
       description: |
-        向通道查询这条报备的当前状态并返回。共用子商户号的签约给的是同一组的报备，在其中任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。首次子商户进件因此查到成功时，系统同样回写子商户号并启用签约。刷新不进操作审计；按流程语义不挂幂等键，重复刷新无副作用。
+        向通道查询这条报备的当前状态并返回。共用子商户号的签约给的是同一组的报备，在其中任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。这条报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约）；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。刷新不进操作审计；按流程语义不挂幂等键，重复刷新无副作用。
+
+        `maintain` 报备另按组内现号（不按这条报备的号）实时查一次子商户在渠道侧登记的资料，放在 `channelRegistration` 里（原字段逐项列出，照片给渠道原地址），只读、不保存；组内没有子商户号，或渠道查不到、超时，就不带这个键，刷新结果照常返回，不重试。只在运营点开通道详情或点刷新时调，不随商户详情页加载调。手工录号、没有报备记录的签约没有可刷新的记录，看不到登记资料，到渠道服务商平台看。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -429,6 +408,15 @@ paths:
                 channelStatus: AUDIT_PASS
                 submittedAt: '2026-10-17T02:00:00Z'
                 decidedAt: '2026-10-18T01:30:00Z'
+                channelRegistration:
+                  fields:
+                    - label: merchant_name
+                      value: Example Store Ltd.
+                    - label: store_address
+                      value: 100 Example St
+                  photos:
+                    - label: store_photo
+                      value: https://img.example.com/store.jpg
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -827,7 +815,7 @@ paths:
       operationId: getMerchantSettlementTerms
       x-required-privilege: chcfg:config:view
       summary: 计费条款
-      description: 手续费结算模式、退款手续费退回、客户服务费开关与适用范围、APP 订阅开关、电商托管结算锁释放期。
+      description: 手续费模式（`billingModel`：`standard` 普通 / `postpaid` 月结）、退款手续费退回、用户手续费开关与适用范围、APP 订阅开关、电商托管结算锁释放期。
       responses:
         '200':
           description: OK
@@ -856,9 +844,9 @@ paths:
       description: |
         只提交要改的字段。
 
-        - `billingModel`：此后成交的手续费按新模式；改前未结算的仍按其发生时的模式。
-        - `refundFeeReturnable`：关闭后，此后的退款不退还商户承担的原支付手续费（未加收客户服务费订单的整笔手续费、加收订单的固定单笔费）；加收订单中付款人承担的比例手续费不受它约束，仍随退款按比例退回。
-        - `customerServiceFeeEnabled`：代商户开关客户服务费；适用范围用 `updateMerchantCsfCoverage`。
+        - `billingModel`：手续费模式（`standard` 普通 / `postpaid` 月结）；此后成交的手续费按新模式，改前未结算的仍按其发生时的模式。
+        - `refundFeeReturnable`：关闭后，此后的退款不退还商户承担的原支付手续费（未加收用户手续费订单的整笔手续费、加收订单的固定单笔费）；加收订单中付款人承担的比例手续费不受它约束，仍随退款按比例退回。
+        - `customerServiceFeeEnabled`：代商户开关用户手续费；适用范围用 `updateMerchantCsfCoverage`。
         - `appSubscriptionEnabled`：由关转开时，为该商户名下未解绑的 POS 设备补建收费计划。
         - `escrowReleaseClearingDays`：电商托管结算锁释放期（清算日数），改值对已加锁的托管明细同样生效；`null` = 用平台默认。
 
@@ -888,9 +876,9 @@ paths:
         - fees
       operationId: updateMerchantCsfCoverage
       x-required-privilege: chcfg:terms:edit
-      summary: 设客户服务费适用范围
+      summary: 设用户手续费适用范围
       description: |
-        **全量覆盖**：请求体就是要排除的完整集合；列入的场景或支付方式不加收客户服务费，其余照加。空数组 = 全部加收。只在客户服务费开着时起作用。
+        **全量覆盖**：请求体就是要排除的完整集合；列入的场景或支付方式不加收用户手续费，其余照加。空数组 = 全部加收。只在用户手续费开着时起作用。
 
         置值写，不挂幂等键。场景或支付方式不在目录内 → `400`。
       parameters:
@@ -1392,7 +1380,7 @@ paths:
                     status: UNPAID
                     dueDate: '2026-10-31'
                     createdAt: '2026-10-15T10:00:00Z'
-                    paymentUrl: https://checkout.example.com/i/Rt4vN8cY
+                    paymentUrl: https://checkout.example.com/q/2b8d4e60
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1442,7 +1430,7 @@ paths:
                     productLinkName: Holiday Gift Card
                     currency: CAD
                     enabled: true
-                    paymentUrl: https://checkout.example.com/l/Gc81Hq2
+                    paymentUrl: https://checkout.example.com/q/9c41a7d3
                     alipayPassTemplateId: '2021000123456789'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1606,7 +1594,7 @@ paths:
       operationId: listMerchantDeviceLogs
       x-required-privilege: chcfg:config:view
       summary: 设备日志
-      description: 某台设备（含已解绑）的日志，按时间倒序分页。日期范围两端必填，同管理后台约定「列表的日期范围」。
+      description: 某台设备（含已解绑）的日志，按时间倒序分页。日期范围两端必填，同管理后台约定「列表的日期范围」；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
       parameters:
         - name: logType
           in: query
@@ -2719,7 +2707,7 @@ components:
         channelStatus:
           type: string
           minLength: 1
-          description: 通道给的状态原值，供排查。
+          description: 通道给的状态原值，供排查；微信 H5 支付权限受理时为 `UNDER_REVIEW`，此后是通道给的 H5 授权状态。
         rejectReason:
           type: string
           minLength: 1
@@ -2730,42 +2718,41 @@ components:
         decidedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 通道给出结果的时刻；审核中不返回本键。
-        authorizationState:
+        channelRegistration:
+          $ref: '#/components/schemas/ChannelRegistration'
+    ChannelRegistration:
+      type: object
+      additionalProperties: false
+      description: 子商户在渠道侧登记的资料，刷新时实时问渠道所得、不保存；只在 `syncMerchantChannelApplication` 刷新 `maintain` 报备且渠道查到时返回，其余不返回本键。
+      required:
+        - fields
+        - photos
+      properties:
+        fields:
+          type: array
+          description: 渠道侧登记的字段，按渠道字段原名逐项列出；值是图片地址的在 `photos`。
+          items:
+            $ref: '#/components/schemas/ChannelRegistrationItem'
+        photos:
+          type: array
+          description: 渠道侧登记的照片，`value` 是渠道给的图片原地址；没有为空数组。
+          items:
+            $ref: '#/components/schemas/ChannelRegistrationItem'
+    ChannelRegistrationItem:
+      type: object
+      additionalProperties: false
+      required:
+        - label
+        - value
+      properties:
+        label:
           type: string
           minLength: 1
-          description: 通道给的授权状态原值；只微信 H5 支付权限有，其余不返回本键。
-        limitType:
-          type: string
-          enum:
-            - not_launched_website
-            - normal
-            - unlimited
-          description: 上次提交的限额档；只我方提交过的微信 H5 支付权限记录有，其余不返回本键。重提时据此预填。
-        websiteState:
-          type: string
-          enum:
-            - launched
-            - not_launched
-          description: 上次提交时的网站状态；返回条件同 `limitType`。
-        businessDescription:
+          description: 渠道字段原名。
+        value:
           type: string
           minLength: 1
-          description: 上次提交的业务说明；没提交过不返回本键。
-        businessLicenseFileId:
-          $ref: '#/components/schemas/FileId'
-          description: 上次提交另传的营业执照；取的是入驻证照时不返回本键。
-        websiteHomepageScreenshotFileIds:
-          type: array
-          minItems: 1
-          description: 上次提交的网站首页截图；没提交过不返回本键。
-          items:
-            $ref: '#/components/schemas/FileId'
-        websiteBusinessPageScreenshotFileIds:
-          type: array
-          minItems: 1
-          description: 上次提交的网站业务页截图；没提交过不返回本键。
-          items:
-            $ref: '#/components/schemas/FileId'
+          description: 字段值；在 `photos` 里是图片地址。
     AutoChannelApplication:
       type: object
       additionalProperties: false
@@ -2789,7 +2776,7 @@ components:
             - retry_exhausted
             - channel_rejected
             - assembly_failed
-          description: 失败类别：`outcome_unknown` 已发出、未得到通道应答（先到渠道服务商平台核实）/ `retry_exhausted` 多次未能送达通道 / `channel_rejected` 通道当场拒绝 / `assembly_failed` 商户资料不合报备要求（缺必填项或微信 H5 网址超出渠道长度上限）、没有提交；只 `FAILED` 返回本键。
+          description: 失败类别：`outcome_unknown` 已发出、未得到通道应答（先到渠道服务商平台核实；微信 H5 只在「修改子商户」已发出时）/ `retry_exhausted` 多次未能送达通道（含微信 H5 第一步查询子商户一直失败）/ `channel_rejected` 通道当场拒绝 / `assembly_failed` 资料不合报备要求（商户资料缺必填项、微信 H5 网址超出渠道长度上限，或通道侧现有子商户资料缺必填项或带掩码）、没有提交；只 `FAILED` 返回本键。
         failureMessage:
           type: string
           minLength: 1
@@ -3160,11 +3147,11 @@ components:
         - payment_link
         - retail_api
         - online_api
-      description: 客户服务费的收款场景：`pos` 终端 / `merchant_app` 商户 App / `store_qr_page` 店铺码 / `invoice_page` 账单 / `payment_link` 链接 / `retail_api` 线下开放 API / `online_api` 线上开放 API。
+      description: 用户手续费的收款场景：`pos` 终端 / `merchant_app` 商户 App / `store_qr_page` 店铺码 / `invoice_page` 账单 / `payment_link` 链接 / `retail_api` 线下开放 API / `online_api` 线上开放 API。
     CsfCoverage:
       type: object
       additionalProperties: false
-      description: 客户服务费不加收的范围；没列的照加。
+      description: 用户手续费不加收的范围；没列的照加。
       required:
         - excludedScenes
         - excludedPaymentMethods
@@ -3198,10 +3185,10 @@ components:
           $ref: '#/components/schemas/BillingModel'
         refundFeeReturnable:
           type: boolean
-          description: 退款时是否退还商户承担的原支付手续费；加收客户服务费订单中付款人承担的比例手续费不受它约束，恒随退款按比例退回。
+          description: 退款时是否退还商户承担的原支付手续费；加收用户手续费订单中付款人承担的比例手续费不受它约束，恒随退款按比例退回。
         customerServiceFeeEnabled:
           type: boolean
-          description: 客户服务费总开关。
+          description: 用户手续费总开关。
         csfCoverage:
           $ref: '#/components/schemas/CsfCoverage'
         appSubscriptionEnabled:
@@ -4568,11 +4555,6 @@ components:
         展示由消费方按本地时区换算(浏览器端即浏览器时区)。
 
         需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
-    FileId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 文件引用：上传后返回的稳定标识。
     FeeRateWrite:
       type: object
       additionalProperties: false

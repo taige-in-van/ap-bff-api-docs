@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.5.1
+  version: 2.5.2
   contact:
     name: 商户后台 BFF
   description: |
@@ -276,7 +276,7 @@ paths:
         - `business`：Currency × Country 须是 `/config/currencies` 里的有效组合；改了币种后 Services 已选方式不在新币种候选内的，在下次保存 Services 时报错。`business` 步改了 `country`，且已存结算银行账户的制式与新国家的制式不同（含新国家无条目）时，该账户整组视为未填：读申请不再返回 `bankAccount` / `bankName` / `storeId`，`settlement` 步要重填。
         - `services`：所选方式须在 Business 步所选结算币种的候选内；选了线上方式时，Business 的 `typeOfOnlineService` 必填、为 `WEBSITE` 时 `websiteUrl` 必填，缺了在 `details` 里指向 `business.*`。
         - `settlement`：两次 Refund PIN 须一致。
-        - `documents`：按 docKey 绑定上传得到的 `fileId`，未传的 docKey 保持原绑定，传 `null` 移除。门店内照、外照在 Services 选了线下方式时才必传；Business 步所填 Country 在 `bankAccountTypes` 无条目时 `docVoidCheque` 不必传。
+        - `documents`：按 docKey 绑定上传得到的 `fileId`，未传的 docKey 保持原绑定，传 `null` 移除。其他材料只收 `docOther1` / `docOther2`，带了 `docOther3`–`docOther5`（含 `null`）→ 400 `204001`，已有的第 3–5 份原样保留。门店内照、外照在 Services 选了线下方式时才必传；Business 步所填 Country 在 `bankAccountTypes` 无条目时 `docVoidCheque` 不必传。
 
         `readonlyFields` 里的字段服务端忽略写入。
 
@@ -1195,7 +1195,7 @@ components:
         - $ref: '#/components/schemas/DocumentRef'
     DocumentsStepRead:
       type: object
-      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。'
+      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。docOther3–docOther5 只在管理后台代客建档时上传过才有；Owner 续填页的读取不返回这三位，只出 docOther1 / docOther2。'
       additionalProperties: false
       properties:
         docStoreInside:
@@ -1211,6 +1211,12 @@ components:
         docOther1:
           $ref: '#/components/schemas/DocumentRefFeRead'
         docOther2:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther3:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther4:
+          $ref: '#/components/schemas/DocumentRefFeRead'
+        docOther5:
           $ref: '#/components/schemas/DocumentRefFeRead'
     ApplicationSteps:
       type: object
@@ -1356,7 +1362,12 @@ components:
           description: 是否已设 Refund PIN（write-only PIN 不回显，前端据此判断 Step 4 PIN 是否完成；跨设备恢复）。
     DocumentsStep:
       type: object
-      description: Step 5 Documents。docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传；docOther1 / docOther2 可选。绑定按 fileId。
+      description: |
+        Step 5 Documents，绑定按 fileId。
+
+        - docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传。
+        - docOther1 / docOther2 可选。
+        - docOther3 / docOther4 / docOther5 可选，只用于管理后台代客建档（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
       additionalProperties: false
       properties:
         docStoreInside:
@@ -1384,6 +1395,18 @@ components:
             - $ref: '#/components/schemas/DocumentRef'
             - type: 'null'
         docOther2:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther3:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther4:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentRef'
+            - type: 'null'
+        docOther5:
           oneOf:
             - $ref: '#/components/schemas/DocumentRef'
             - type: 'null'
@@ -1421,7 +1444,6 @@ components:
         | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
         | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
         | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `channel_application_material` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（渠道报备用的营业执照与网站截图，仅授权主体可取） |
 
         **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
       enum:
@@ -1434,7 +1456,6 @@ components:
         - link_banner
         - giftcard_brand_logo
         - product_image
-        - channel_application_material
     UploadedFile:
       type: object
       additionalProperties: false

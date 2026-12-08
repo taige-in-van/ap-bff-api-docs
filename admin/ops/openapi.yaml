@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.6.0
+  version: 2.6.2
   contact:
     name: 管理后台 BFF
   description: |
@@ -226,7 +226,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按操作对象标识 `targetRef`、改动内容 `changes` 里的文字包含匹配，不区分大小写；首尾空白不计，只有空白等于不传。不匹配操作人与代登人的显示名。
+          description: 按页面展示出来的文字包含匹配：操作对象标识 `targetRef`，改动内容 `changes` 里页面按键值展示的键名与值（字段名、改前改后的值、决定备注等）；只用来包装改前、改后的结构键不参与匹配，不按 `changes` 的原始整包文本匹配。不区分大小写；首尾空白不计，只有空白等于不传。不匹配操作人与代登人的显示名。
           schema:
             type: string
             minLength: 1
@@ -308,7 +308,7 @@ paths:
         - name: from
           in: query
           required: true
-          description: 建立日期范围起（含当日）；与 `to` 都要给。
+          description: 建立日期范围起（含当日）；与 `to` 都要给；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
@@ -495,7 +495,7 @@ paths:
         - name: from
           in: query
           required: true
-          description: 建立日期范围起（含当日）；与 `to` 都要给。
+          description: 建立日期范围起（含当日）；与 `to` 都要给；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to

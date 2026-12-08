@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.3.2
+  version: 2.3.4
   contact:
     name: 管理后台 BFF
   description: |
@@ -21,10 +21,10 @@ tags:
     description: 平台级运营参数：按声明列出，可改值、可恢复默认。
   - name: acquiring-parameters
     x-displayName: 平台收单参数
-    description: 收单相关的平台级参数（APP 订阅、小费默认档位、小红书默认上浮、费率上限与到期预警天数）：可改值、可恢复默认。
+    description: 收单相关的平台级参数（APP 订阅、小费默认档位、小红书默认上浮、商户费率上限与下限、到期预警天数）：可改值、可恢复默认。
   - name: refund-parameters
     x-displayName: 平台退款参数
-    description: 退款相关的平台级参数（退款审核总开关、审核金额阈值、最大退款期限）：可改值、可恢复默认。
+    description: 退款审核相关的平台级参数（退款审核总开关、审核金额阈值）：可改值、可恢复默认。
   - name: clearing-parameters
     x-displayName: 平台清结算参数
     description: 清结算相关的平台级参数（各结算币种默认出款格式、出款文件头、T&T 商户组、T&T 线上商户清单、出款文件与对账文件收件人、三个金额参数）：可改值、可恢复默认。三个金额参数（准备金最低金额下限、单笔调账上限、授信额度上限）有默认值，恢复即回到默认值；其余项无默认值，恢复后无值。
@@ -49,7 +49,7 @@ paths:
       x-required-privilege: syscfg:parameter:view
       summary: 平台参数列表（含生效值、默认值与写入用的版本）
       description: |
-        通用参数页：全部已声明的平台级运营参数，按分组给出。每项带展示名与写入用的版本；有默认值的带 `defaultValue`，平台设过值的带 `value`，有生效值的带 `effectiveValue`。有默认值而没有 `value` 的，当前用的是默认值；没有默认值的参数（如清结算参数中除三个金额参数外的各项）没录入时三者都不返回。已有专门维护页的参数同样列在本列表：收单相关的（平台收单参数页 `listAcquiringPlatformParameters`）、退款审核开关、审核金额阈值与最大退款期限（平台退款参数页 `listRefundPlatformParameters`）、清结算相关的（平台清结算参数页 `listClearingPlatformParameters`）、单笔上限（风控参数页 `listRiskPlatformParameters`）。两处读写的是同一个值、同一个版本：在一处改过，另一处读到的是新值与新版本。
+        通用参数页：全部已声明的平台级运营参数，按分组给出。每项带展示名与写入用的版本；有默认值的带 `defaultValue`，平台设过值的带 `value`，有生效值的带 `effectiveValue`。有默认值而没有 `value` 的，当前用的是默认值；没有默认值的参数（如清结算参数中除三个金额参数外的各项）没录入时三者都不返回。已有专门维护页的参数同样列在本列表：收单相关的（平台收单参数页 `listAcquiringPlatformParameters`）、退款审核开关与审核金额阈值（平台退款参数页 `listRefundPlatformParameters`；最大退款期限只在本列表）、清结算相关的（平台清结算参数页 `listClearingPlatformParameters`）、单笔上限（风控参数页 `listRiskPlatformParameters`）。两处读写的是同一个值、同一个版本：在一处改过，另一处读到的是新值与新版本。
 
         顺序即展示顺序。
       responses:
@@ -162,9 +162,9 @@ paths:
       x-required-privilege: chcfg:parameter:view
       summary: 平台收单参数列表（含生效值、默认值与写入用的版本）
       description: |
-        收单相关的平台级参数：APP 订阅的首月分界日、单台月费与合约期数，小费默认三档，AllValue 小红书默认上浮，商户费率上限，费率到期预警天数，设备产品当前 App 版本按台账推出所需的最少设备数。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。
+        收单相关的平台级参数：APP 订阅的首月分界日、单台月费与合约期数，小费默认三档，AllValue 小红书默认上浮，商户费率上限与下限，费率到期预警天数，设备产品当前 App 版本按台账推出所需的最少设备数。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。
 
-        单台月费是结算币种的最小单位整数，按各商户的结算币种解释，不带币种（如 `1000` 在 CAD 商户上是 10.00），换算为金额只在页面展示。AllValue 小红书默认上浮与商户费率上限是比例小数字符串（`stringValue`，如 `"0.05"` = 5%，至多 4 位小数），换算为百分数只在页面展示；商户费率上限与费率同形，小红书默认上浮是不小于 0 的小数串（格式同费率，可为 `"0"`）。AllValue 小红书默认上浮是未单独设上浮的商户所用的值，改值对此后算费的小红书单立即生效；单个商户的上浮在商户级收单参数里代配。顺序即展示顺序。
+        单台月费是结算币种的最小单位整数，按各商户的结算币种解释，不带币种（如 `1000` 在 CAD 商户上是 10.00），换算为金额只在页面展示。AllValue 小红书默认上浮与商户费率上限、下限是比例小数字符串（`stringValue`，如 `"0.05"` = 5%，至多 4 位小数），换算为百分数只在页面展示；商户费率上限、下限与费率同形，下限只约束新建商户代客建档条款步保存的比例费率（规则见 `FEE-INV-24`），小红书默认上浮是不小于 0 的小数串（格式同费率，可为 `"0"`）。AllValue 小红书默认上浮是未单独设上浮的商户所用的值，改值对此后算费的小红书单立即生效；单个商户的上浮在商户级收单参数里代配。顺序即展示顺序。
       responses:
         '200':
           description: OK
@@ -214,6 +214,16 @@ paths:
                     effectiveValue:
                       stringValue: '0.04'
                     version: 2
+                  - key: fee.merchant-rate.min-percentage
+                    groupName: 费率
+                    displayName: 新建商户费率下限
+                    valueType: string
+                    valueRangeNote: 大于 0 的比例小数字符串，至多 4 位小数（"0.01" = 1%）
+                    defaultValue:
+                      stringValue: '0.01'
+                    effectiveValue:
+                      stringValue: '0.01'
+                    version: 0
                   - key: tip.default-presets
                     groupName: 小费
                     displayName: 小费默认三档（%）
@@ -311,9 +321,9 @@ paths:
       x-required-privilege: txadm:parameter:view
       summary: 平台退款参数列表（含生效值、默认值与写入用的版本）
       description: |
-        退款相关的平台级参数：退款审核总开关、退款审核金额阈值、最大退款期限。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。
+        「系统设置 › 退款」页的两项平台级参数：退款审核总开关、退款审核金额阈值。形态与平台参数相同：每项带展示名、当前生效值、默认值与写入用的版本；平台设过值的另带 `value`。最大退款期限不在本页，在通用参数页（`listPlatformParameters`）维护。
 
-        总开关打开后，金额达到阈值的退款要经后台审核才送往通道；阈值是结算币种的最小单位整数，按各商户的结算币种解释，不带币种。最大退款期限是天数，订单成交超过这个天数的不能再发起退款。顺序即展示顺序。
+        总开关打开后，金额达到阈值的退款要经后台审核才送往通道；阈值是结算币种的最小单位整数，按各商户的结算币种解释，不带币种。顺序即展示顺序。
       responses:
         '200':
           description: OK
@@ -351,16 +361,6 @@ paths:
                       numberValue: 500000
                     effectiveValue:
                       numberValue: 500000
-                    version: 0
-                  - key: refund.max-age-days
-                    groupName: 退款
-                    displayName: 最大退款期限（天）
-                    valueType: number
-                    valueRangeNote: 正整数天
-                    defaultValue:
-                      numberValue: 365
-                    effectiveValue:
-                      numberValue: 365
                     version: 0
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
