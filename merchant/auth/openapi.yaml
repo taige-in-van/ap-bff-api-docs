@@ -1851,6 +1851,10 @@ components:
               type: string
               pattern: ^[0-9]+(\.[0-9]{1,6})?$
               description: 提交的比例费率超过平台上限时，当前的上限，小数（`0.05` = 5%；上限由运营调整，前端不写死，按本键提示「不能超过 N」）。
+            floorPercentage:
+              type: string
+              pattern: ^[0-9]+(\.[0-9]{1,6})?$
+              description: 比例费率低于新建商户的平台下限时带，值为保存时的下限，小数（`0.01` = 1%；下限由运营调整，前端不写死，按本键提示「不能低于 N」）。
             payable:
               $ref: '#/components/schemas/Money'
               description: 发起支付时提交的总应付与服务端此刻算出的不一致时，服务端此刻算出的总应付（页面按本键换成新数，付款人确认后重新发起）。
@@ -2406,6 +2410,7 @@ components:
 
         - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
+        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限，规则见 10-07 `FEE-INV-24`）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传即轧差。
       additionalProperties: false
       properties:

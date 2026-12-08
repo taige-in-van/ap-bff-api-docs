@@ -129,7 +129,7 @@ sequenceDiagram
 
 ## 页面：商户详情 · 冻结、解冻与关户
 
-详情页头描述行给治理档位下拉（正常 / 高风险 / 冻结 / 关户），选中即生效。各档对应：选冻结调 #5；选关户调 #6；选高风险、回正常调 09-clearing-settlement 的暂停 / 恢复结算；冻结档改选正常或高风险照下文「已冻结商户在页头治理档位下拉改选」一条。高风险、冻结、关户先弹确认框，回正常不另确认。待激活商户不出下拉：待审的页头给入驻审核按钮，见 05-merchant-review。合规结论（`complianceGate`）在详情里只读显示当前值、设置人与设置时刻，持 `mrev:compliance-gate:manage` 的另给「设合规结论」（#32），任何状态的商户都可设。已关户商户（详情带 `closedAt`）的详情只读：各页签照常可看，不给写操作按钮，写接口回 `404`；「支付配置」页签的资金动作照常（`09-clearing-settlement.flows.md`）。
+详情页头描述行给治理档位下拉（正常 / 高风险 / 冻结 / 关户），选中即生效。各档对应：选冻结调 #5；选关户调 #6；选高风险、回正常调 09-clearing-settlement 的暂停 / 恢复结算；冻结档改选正常或高风险照下文「已冻结商户在页头治理档位下拉改选」一条。各档都先弹确认框；选高风险、回正常的确认框里填说明（必填），见 09-clearing-settlement 的页头治理档位下拉一条（冻结档改选的照下文那条）。待激活商户不出下拉：待审的页头给入驻审核按钮，见 05-merchant-review。合规结论（`complianceGate`）在详情里只读显示当前值、设置人与设置时刻，持 `mrev:compliance-gate:manage` 的另给「设合规结论」（#32），任何状态的商户都可设。已关户商户（详情带 `closedAt`）的详情只读：各页签照常可看，不给写操作按钮，写接口回 `404`；「支付配置」页签的资金动作照常（`09-clearing-settlement.flows.md`）。
 
 ```mermaid
 sequenceDiagram
@@ -168,7 +168,7 @@ sequenceDiagram
 
 - 冻结的效果由商户状态决定，不逐个改通道开关；解冻不改通道开关。
 - 已冻结商户的合规结论为拦截时不能解冻（#5 `409`·`308209`），页面在档位下拉旁提示先改合规结论；未核与放行不拦。改合规结论不改商户状态：已激活的商户设为拦截不冻结、不暂停结算。
-- 已冻结商户在页头治理档位下拉改选「正常」或「高风险」：这两个选项只给同时持 `mops:merchant-status:manage`、`clr:settlement-terms:edit` 与 `clr:settlement:view`（读 09 的 #42 要它）的人。冻结档的详情只显示「冻结」、看不出有没有暂停结算，页面先调 09-clearing-settlement 的 `getMerchantSettlementControls`（09 的 #42）取 `settlementPaused`，再按下面编排；暂停与恢复结算调 09 的 `updateMerchantSettlementControls`（09 的 #43）。
+- 已冻结商户在页头治理档位下拉改选「正常」或「高风险」：这两个选项只给同时持 `mops:merchant-status:manage`、`clr:settlement-terms:edit` 与 `clr:settlement:view`（读 09 的 #42 要它）的人。冻结档的详情只显示「冻结」、看不出有没有暂停结算，页面先调 09-clearing-settlement 的 `getMerchantSettlementControls`（09 的 #42）取 `settlementPaused`，再按下面编排；暂停与恢复结算调 09 的 `updateMerchantSettlementControls`（09 的 #43）。说明在确认框里填：只有这次要调 09 的 #43 时（改选「正常」且原本已暂停、改选「高风险」且原本未暂停）才要、必填；只调 #5 的不要。
   - 改选「正常」= 解冻并恢复结算。原本已暂停的，先照 09 档位下拉选「正常」核合规侧：仍有阻断出款的原因、或读不到合规侧（含无权读）的，整次不做，#5 与 09 的 #43 都不调，提示同 09 选「正常」；核过后调 #5 解冻，成功后调 09 的 #43 带 `settlementPaused = false` 与 `note`（说明，暂停或恢复结算时必带）。原本未暂停的只调 #5。
   - 改选「高风险」= 解冻并暂停结算。确认框照设「高风险」带「同时加入禁入名单」。原本未暂停的，先调 09 的 #43 带 `settlementPaused = true` 与 `note`（说明，暂停或恢复结算时必带），成功后再调 #5 解冻；原本已暂停的只调 #5。勾了禁入名单的，全部成功后调 #31 带 `reasonCategory = HIGH_RISK`，失败处理同冻结。
   - 两步都成功后重读 #3 与 09 的 #42 刷新档位。

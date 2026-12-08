@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.15.2
+  version: 2.15.3
   contact:
     name: 管理后台 BFF
   description: |
@@ -1018,7 +1018,7 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 为成员代绑微信 — 结果轮询
       description: |
-        轮询这次代绑的结果，恒返回 `200` + 状态（同商户后台的成员绑微信）。未扫、未确认、扫码后被拒（如该微信已绑别的账号）、在微信里取消、确认后没能写入，都显示 `WAITING`；到发起时给的 `expiresAt` 仍未绑定的回 `EXPIRED`，票据不存在或不属该成员同样回 `EXPIRED`。拒绝原因只在扫码本人的微信里提示。微信绑定挂在成员的平台身份上、全局生效，同一成员经另一商户的路径轮询看到的是同一份绑定。
+        轮询这次代绑的结果，成员在册时恒返回 `200` + 状态（同商户后台的成员绑微信）。未扫、未确认、扫码后被拒（如该微信已绑别的账号）、在微信里取消、确认后没能写入，都显示 `WAITING`；到发起时给的 `expiresAt` 仍未绑定的回 `EXPIRED`，票据不存在或不属该成员同样回 `EXPIRED`。拒绝原因只在扫码本人的微信里提示。微信绑定挂在成员的平台身份上、全局生效，同一成员经另一商户的路径轮询看到的是同一份绑定。
       responses:
         '200':
           description: 轮询结果
@@ -2474,7 +2474,7 @@ components:
           description: 验证器是否已绑定。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
-          description: 成为本商户成员的时刻。
+          description: 首次成为本商户成员的时刻。
         wechat:
           $ref: '#/components/schemas/WechatBindingSummary'
           description: 该成员的微信登录绑定；未绑定不返回本键。
@@ -2764,6 +2764,10 @@ components:
               type: string
               pattern: ^[0-9]+(\.[0-9]{1,6})?$
               description: 提交的比例费率超过平台上限时，当前的上限，小数（`0.05` = 5%；上限由运营调整，前端不写死，按本键提示「不能超过 N」）。
+            floorPercentage:
+              type: string
+              pattern: ^[0-9]+(\.[0-9]{1,6})?$
+              description: 比例费率低于新建商户的平台下限时带，值为保存时的下限，小数（`0.01` = 1%；下限由运营调整，前端不写死，按本键提示「不能低于 N」）。
             payable:
               $ref: '#/components/schemas/Money'
               description: 发起支付时提交的总应付与服务端此刻算出的不一致时，服务端此刻算出的总应付（页面按本键换成新数，付款人确认后重新发起）。

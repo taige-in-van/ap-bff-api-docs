@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.9.2
+  version: 2.9.3
   contact:
     name: 管理后台 BFF
   description: |
@@ -740,7 +740,7 @@ paths:
       x-required-privilege: opacc:session:view
       summary: 在线会话列表（管理后台与商户后台，含代登会话）
       description: |
-        当前有效的会话，按登录时刻从新到旧，一次登录一行。一次只列一种来源（`client` 必填），两种来源不混合分页。代登会话归商户后台来源，带代登人与被代商户。
+        当前有效的会话，按登录时刻从新到旧，一次登录一行。管理后台来源只列未作废、未到期且未闲置失效的会话。一次只列一种来源（`client` 必填），两种来源不混合分页。代登会话归商户后台来源，带代登人与被代商户。
 
         **看得到哪些**：会话归账号，不归商户。管理后台会话全部可见；商户后台普通会话只返回在本人数据可见范围内任一商户有成员身份的账号的，不标商户；代登会话按被代商户是否在本人可见范围内决定是否返回。
       parameters:
@@ -1552,7 +1552,7 @@ components:
         - `own_merchants`：本人是其 BD 的商户。
         - `partner`：所属机构及其直接下级机构的商户；须有所属机构。
 
-        范围宽窄：`all` 最宽；`own_merchants` 与 `partner` 都窄于 `all`、彼此不可比。
+        范围宽窄：`all` 最宽；`partner` 窄于 `all`，操作者是 `partner` 的给他人设 `partner` 时，对方所属机构须为操作者所属机构或其直接下级机构；`own_merchants` 最窄，操作者是 `own_merchants` 的只能给人设 `own_merchants`；不满足 → `403`·`306009`。
     RoleRef:
       type: object
       additionalProperties: false
@@ -2207,6 +2207,10 @@ components:
               type: string
               pattern: ^[0-9]+(\.[0-9]{1,6})?$
               description: 提交的比例费率超过平台上限时，当前的上限，小数（`0.05` = 5%；上限由运营调整，前端不写死，按本键提示「不能超过 N」）。
+            floorPercentage:
+              type: string
+              pattern: ^[0-9]+(\.[0-9]{1,6})?$
+              description: 比例费率低于新建商户的平台下限时带，值为保存时的下限，小数（`0.01` = 1%；下限由运营调整，前端不写死，按本键提示「不能低于 N」）。
             payable:
               $ref: '#/components/schemas/Money'
               description: 发起支付时提交的总应付与服务端此刻算出的不一致时，服务端此刻算出的总应付（页面按本键换成新数，付款人确认后重新发起）。
