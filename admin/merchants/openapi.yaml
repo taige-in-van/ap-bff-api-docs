@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.9.0
+  version: 2.11.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -14,7 +14,7 @@ info:
     - 置值写（改状态、设合规结论、改角色、改资料、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
-    **数据可见范围**：同管理后台约定「数据可见范围」：列表与导出只含范围内的商户（含本人生效中的临时授权），按标识访问范围外的商户及其成员、文件、设置一律 `404`。成员接口里的 `userId` 不是该商户的在册成员 → `404`。
+    **数据可见范围**：同管理后台约定「数据可见范围」：列表与导出只含范围内的商户（含本人生效中的临时授权），按标识访问范围外的商户及其成员、文件、设置一律 `404`。KA 商户及其子商户只对有「查看 KA 商户」权限的人、此刻是它归属 BD 的本人、或持它生效中临时授权的人可见，其他人看它与范围外的商户相同。成员接口里的 `userId` 不是该商户的在册成员 → `404`。
 
     **操作审计**：本面的写操作记入操作审计并带上商户；例外（与现状相同的幂等重放、只发链接或待确认的提交）见各 op。可在该商户详情的操作记录页签查到；列表、详情、导出、文件查看不记。
 servers:
@@ -44,7 +44,12 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户列表（筛选、搜索、排序、分页）
       description: |
-        本人数据范围内、未关户的商户。每行带治理档位名所需的 `governanceTier`，以及近期统计 `recentTrade`：截至昨天的最近 N 天（N 由平台设定，默认 30；「昨天」按各商户的营业日）的成功收款金额、成功收款笔数与退款金额，按该商户结算币种，今天的交易不计入，没有交易为 0；待激活的商户不带 `recentTrade`。
+        本人数据范围内、未关户的商户；带 `merchantCode` 按商户码精确查时已关户的也照出（从订单、操作记录、子商户表等处按商户码进商户详情用）。每行带治理档位名所需的 `governanceTier`，待激活的商户另带最新一张入驻申请的状态 `onboardingStatus`，以及近期统计 `recentTrade`：截至昨天的最近 N 天（N 由平台设定，默认 30；「昨天」按各商户的营业日）的成功收款金额、成功收款笔数与退款金额，按该商户结算币种，今天的交易不计入，没有交易为 0；待激活的商户不带 `recentTrade`。
+
+        - 页面默认按状态档排：传 `sortField=status`。
+        - 注册日期（`createdFrom` / `createdTo`）两端一起传或都不传；只传一端、`createdTo` 早于 `createdFrom` → `400`。不设最长跨度：它筛的是商户本身，不按时间扫交易。
+        - 各状态的计数：按该状态的筛选再调一次、`pageSize=1`，取 `total`。
+        - 「当前列下载」由页面用已取到的列表行生成，不调接口；带统计列的导出用 `createMerchantExport`。
       parameters:
         - name: status
           in: query
@@ -56,7 +61,33 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/MerchantStatus'
+        - name: governanceTier
+          in: query
+          required: false
+          description: 按治理档位，可多选。待激活的商户没有档位，传本参数时不出现。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/GovernanceTier'
+        - name: onboardingStatus
+          in: query
+          required: false
+          description: 按待激活商户最新一张入驻申请的状态，可多选；已激活与已冻结的商户传本参数时不出现。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/ApplicationStatus'
         - $ref: '#/components/parameters/KeyAccountFilter'
+        - name: merchantCode
+          in: query
+          required: false
+          description: 按商户码精确匹配，商户码与别名商户码都能命中。带本参数时已关户的商户也返回；数据范围与 KA 可见规则照常，范围外或看不到的 KA 商户返回空列表。
+          schema:
+            $ref: '#/components/schemas/MerchantCode'
         - name: partnerId
           in: query
           required: false
@@ -76,6 +107,18 @@ paths:
           schema:
             type: boolean
             default: false
+        - name: createdFrom
+          in: query
+          required: false
+          description: 注册日期起（含当日，平台运营时区）。与 `createdTo` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: createdTo
+          in: query
+          required: false
+          description: 注册日期止（含当日，平台运营时区）。与 `createdFrom` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
         - $ref: '#/components/parameters/MerchantKeyword'
         - $ref: '#/components/parameters/MerchantSortField'
         - $ref: '#/components/parameters/SortOrder'
@@ -180,7 +223,11 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户详情
       description: |
-        商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。已关户的商户照常返回，带关户时刻（`closedAt`）。资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。成员与商户级设置各有接口；操作记录页签用操作审计接口按商户筛。
+        商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。
+
+        - 已关户的商户照常返回，带关户时刻（`closedAt`）；父商户与子商户含已关户的，按各自的 `closedAt` 区分。
+        - 资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。
+        - 成员与商户级设置各有接口；操作记录页签用运维与审计面的 `listMerchantAuditEvents`。
       responses:
         '200':
           description: OK
@@ -369,7 +416,7 @@ paths:
       x-required-privilege: mops:merchant-closure:create
       summary: 关户
       description: |
-        任何状态的商户都可关户，即时生效：商户标为已关户、不再出现在列表，记录不删除；未激活商户的在途申请随之撤回。名下仍有未关户的子商户时不能关户。
+        任何状态的商户都可关户，即时生效：商户标为已关户，商户列表默认不再出现（按商户码精确查时照出），记录不删除；未激活商户的在途申请随之撤回。名下仍有未关户的子商户时不能关户。
 
         幂等基准：`Idempotency-Key`。
 
@@ -433,6 +480,7 @@ paths:
 
         - `merchantCodeAlias`：别名商户码，一个商户至多一个、不设到期，与商户码共用同一个命名空间。
         - `homeOffice`：改为否时，商户须已有至少一张办公室照片。
+        - `internalNote`：内部备注，至多 500 字，只在管理后台看与改，商户侧任何页面都不出。
 
         置值写，不挂幂等键。
 
@@ -474,7 +522,7 @@ paths:
       description: |
         运营直接改已激活商户的结算账户和 / 或结算周期，即时生效，不生成结算变更申请。改动前后值记入操作审计（账号只记末 4 位）。
 
-        - `account`：整组提交新的结算账户，账号重新输入、不能只改其中一个字段；须先上传 Void Cheque（`uploadMerchantFile`，用途 `void_cheque`）并带上 `voidChequeFileId`。
+        - `account`：整组提交新的结算账户，账号重新输入、不能只改其中一个字段；须先上传 Void Cheque（`uploadMerchantFile`，用途 `void_cheque`）并带上 `voidChequeFileId`。换了银行账户（银行名、户名、账户制式、账号或制式专有字段与当前账户不同）须同时带 `accountVerification` 核验新账户，只换 Store ID 的可不带：核验依据（作废支票或直存表，文件即这份 Void Cheque）、确认新账户户名在商户法定名下、用系统里原有的哪种联系方式（电话或邮箱）向商户确认过并确认已确认；核验依据与确认方式随改动记入操作审计。
         - `settlementCycle`：取 `/config/settlement` 的候选档位 code。
         - `totpCode`：操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才执行改动。
 
@@ -486,7 +534,7 @@ paths:
         - `308314` 商户未激活：待激活商户的结算信息在审核中心的代客建档里改。
         - `308307` 商户有审核中的结算变更申请（先在审核中心处理它），或刚通过的申请新周期尚未同步（在审核中心重发该通过补做同步）。
         - `308206` 作废支票文件不可用（不是本商户上传的，或用途不符），重新上传后再引用。
-        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对 → `400`，`details` 定位字段。
+        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对、换了银行账户却没带 `accountVerification`、带了但两项确认不是 `true`、没带 `account` 却带了 `accountVerification` → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1381,7 +1429,7 @@ components:
       name: keyword
       in: query
       required: false
-      description: 按商户码、别名商户码、经营名、法定名、归属 BD 的显示名包含匹配。
+      description: 按商户码、别名商户码、经营名、法定名、归属 BD 的显示名、内部备注包含匹配；内部备注只参与匹配，列表行不返回。
       schema:
         type: string
         minLength: 1
@@ -1390,12 +1438,13 @@ components:
       name: sortField
       in: query
       required: false
-      description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传。按 `activatedAt` 排序时未激活的恒在末尾。
+      description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传（默认 `status`）。按 `activatedAt` 排序时未激活的恒在末尾。`status` 按状态档：待激活且最新入驻申请审核中 → 已激活 → 已冻结 → 其余待激活，`sortOrder=descend` 时档序倒过来；同档内恒按 `createdAt` 从新到旧。
       schema:
         type: string
         enum:
           - createdAt
           - activatedAt
+          - status
     SortOrder:
       name: sortOrder
       in: query
@@ -1467,8 +1516,9 @@ components:
       type: string
       enum:
         - normal
+        - high_risk
         - frozen
-      description: 治理档位（界面档位名，由商户状态派生）：`normal` 正常（已激活）/ `frozen` 冻结。待激活的商户没有档位。
+      description: 治理档位（界面档位名，由商户状态与结算暂停派生）：`normal` 正常（已激活、未暂停结算）/ `high_risk` 高风险（已激活、已暂停结算）/ `frozen` 冻结。待激活的商户没有档位。
     MerchantDocumentType:
       type: string
       enum:
@@ -1491,6 +1541,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MerchantStatus'
+        governanceTier:
+          type: array
+          items:
+            $ref: '#/components/schemas/GovernanceTier'
+        onboardingStatus:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApplicationStatus'
         keyAccount:
           type: boolean
           description: '`true` 只要 KA 商户 / `false` 只要普通商户。'
@@ -1498,6 +1556,10 @@ components:
           $ref: '#/components/schemas/PartnerId'
         bdUserId:
           $ref: '#/components/schemas/UserId'
+        createdFrom:
+          $ref: '#/components/schemas/LocalDate'
+        createdTo:
+          $ref: '#/components/schemas/LocalDate'
         keyword:
           type: string
           minLength: 1
@@ -1507,6 +1569,7 @@ components:
           enum:
             - createdAt
             - activatedAt
+            - status
         sortOrder:
           type: string
           enum:
@@ -1572,6 +1635,9 @@ components:
         - $ref: '#/components/schemas/MerchantSummary'
         - type: object
           properties:
+            onboardingStatus:
+              $ref: '#/components/schemas/ApplicationStatus'
+              description: 最新一张入驻申请的状态，用于区分审核中、待补料、已拒绝等；只有待激活的商户返回本键。
             recentTrade:
               $ref: '#/components/schemas/MerchantRecentTrade'
               description: 近期统计；待激活的商户还没有结算币种与营业日，不返回本键。
@@ -1614,6 +1680,11 @@ components:
               $ref: '#/components/schemas/Timestamp'
               readOnly: true
               description: 关户时刻；未关户不返回本键。已关户的商户详情只读。
+            internalNote:
+              type: string
+              minLength: 1
+              maxLength: 500
+              description: 内部备注，运营写给运营看，商户侧不可见；没有不返回本键。
             profile:
               $ref: '#/components/schemas/MerchantProfile'
             owner:
@@ -1631,7 +1702,7 @@ components:
               description: 父商户；主商户不返回本键。
             children:
               type: array
-              description: 子商户，按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；没有则为空数组。
+              description: 子商户，按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；含已关户的子商户（带 `closedAt`）；没有则为空数组。
               items:
                 $ref: '#/components/schemas/RelatedMerchant'
             inactiveMonths:
@@ -1832,6 +1903,9 @@ components:
           description: 子商户与父商户的关系：`BRANCH` 分店 / `NEW_LEGAL_ENTITY` 新法人主体；建立后不再变动。
         status:
           $ref: '#/components/schemas/MerchantStatus'
+        closedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 关户时刻；未关户不返回本键。已关户的商户 `status` 保持关户前的值。
     ImpersonationLanding:
       type: object
       additionalProperties: false
@@ -1921,6 +1995,13 @@ components:
             - $ref: '#/components/schemas/MerchantCode'
             - type: 'null'
           description: 别名商户码；`null` = 清空。
+        internalNote:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 500
+          description: 内部备注，商户侧不可见；`null` = 清空。
     MerchantSettlementAccountInput:
       type: object
       additionalProperties: false
@@ -1954,10 +2035,38 @@ components:
       required:
         - totpCode
       minProperties: 2
-      description: 直改结算：`account` 与 `settlementCycle` 只放要改的、至少一项，另带 `totpCode`。
+      description: 直改结算：`account` 与 `settlementCycle` 只放要改的、至少一项，另带 `totpCode`；`account` 换了银行账户时必带 `accountVerification`。
       properties:
         account:
           $ref: '#/components/schemas/MerchantSettlementAccountInput'
+        accountVerification:
+          type: object
+          additionalProperties: false
+          required:
+            - evidenceType
+            - accountHolderConfirmed
+            - contactMethod
+            - merchantContactConfirmed
+          description: 结算账户核验；`account` 换了银行账户时必带，只换 Store ID 时可带可不带（带了照记），没带 `account` 时不得带。核验依据的文件即 `account.voidChequeFileId`。
+          properties:
+            evidenceType:
+              type: string
+              enum:
+                - void_cheque
+                - direct_deposit_form
+              description: 核验依据：`void_cheque` 作废支票 / `direct_deposit_form` 直存表。
+            accountHolderConfirmed:
+              type: boolean
+              description: 已确认新账户户名在商户法定名下；须为 `true`。
+            contactMethod:
+              type: string
+              enum:
+                - phone
+                - email
+              description: 向商户确认用的系统里原有的联系方式：`phone` 电话 / `email` 邮箱。
+            merchantContactConfirmed:
+              type: boolean
+              description: 已用该联系方式向商户确认过这次变更；须为 `true`。
         settlementCycle:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'
@@ -2175,6 +2284,21 @@ components:
         - ACTIVE
         - FROZEN
       description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。关户不改商户状态，已关户另看所在对象的关户时刻（`closedAt`）。
+    ApplicationStatus:
+      type: string
+      enum:
+        - DRAFT
+        - UNDER_REVIEW
+        - MORE_INFO_REQUIRED
+        - APPROVED
+        - REJECTED
+        - WITHDRAWN
+      description: 申请状态：`DRAFT` 草稿 / `UNDER_REVIEW` 审核中 / `MORE_INFO_REQUIRED` 待补料 / `APPROVED` 已通过 / `REJECTED` 已拒绝 / `WITHDRAWN` 已撤回。
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     PartnerId:
       type: string
       minLength: 1
@@ -2185,6 +2309,13 @@ components:
       minLength: 1
       maxLength: 32
       description: 平台用户标识；商户操作员的标识就是它。
+    LocalDate:
+      type: string
+      format: date
+      description: |
+        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
+      examples:
+        - '2026-08-01'
     DiagnosticDetail:
       type: string
       description: '**诊断描述的单一口径**——凡叫「detail / resultDetail」这类的字段都用本类型，语义只此一份、各处不再复述。 面向排查（日志 / 客服 / 配合 `traceId` 定位），**不是给终端用户看的文案、也不做本地化**。 **不要直接展示本字段，也不要拿它做分支依据**；用户可见文案与分支依据另有结构化来源 （失败响应看 `code`，`200` 响应体内的失败态看该端点自己的原因枚举）。'
@@ -2244,18 +2375,6 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
-    LocalDate:
-      type: string
-      format: date
-      description: |
-        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
-      examples:
-        - '2026-08-01'
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。

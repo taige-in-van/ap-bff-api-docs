@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.4.1
+  version: 2.5.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的运维与审计契约：操作审计查询（`/audit-events`）、通知投递失败查询与重投（`/notification-deliveries`）、商户回调与平台回写的投递查询与重投（`/outbound-deliveries`）、批任务面板（`/batch-jobs`）。
+    管理后台 React SPA 消费的运维与审计契约：操作审计查询（全局横查 `/audit-events`、商户详情页签 `/merchants/{merchantId}/audit-events`）、通知投递失败查询与重投（`/notification-deliveries`）、商户回调与平台回写的投递查询与重投（`/outbound-deliveries`）、批任务面板（`/batch-jobs`）。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
@@ -38,7 +38,7 @@ paths:
       x-required-privilege: opscon:audit:view
       summary: 操作审计列表（筛选、分页，发生时间从新到旧）
       description: |
-        全平台的操作记录，固定按发生时间从新到旧，可叠加下列筛选。全局横查与商户详情的「本商户操作记录」页签都用本接口，页签固定带 `merchantId`，同条件下两处结果相同。
+        全平台的操作记录（全局横查），固定按发生时间从新到旧，可叠加下列筛选。商户详情的「本商户操作记录」页签用 `listMerchantAuditEvents`，同一商户、同一时间区间下两处结果相同。
 
         **记了什么**：人在各端界面上做的敏感操作。权限检查被拒的尝试没有发生操作，不在其中；后台程序自己的动作也不在其中。
 
@@ -187,6 +187,97 @@ paths:
                     numberValue: 5
                   after:
                     numberValue: 30
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /merchants/{merchantId}/audit-events:
+    get:
+      tags:
+        - audit-events
+      operationId: listMerchantAuditEvents
+      x-required-privilege: opscon:merchant-audit:view
+      summary: 一个商户的操作记录（商户详情的操作记录页签，含改动内容）
+      description: |
+        商户详情「本商户操作记录」页签用。只返回与该商户相关的记录：该商户用户的操作、代登期间的操作、后台用户对该商户的操作；商户条件固定，不出其他商户与平台级对象的记录。同一时间区间下，结果与 `listAuditEvents` 按该商户筛选的结果相同。
+
+        每条带改动内容（`changes`），页签展开单条不用再调详情接口。固定按发生时间从新到旧。
+
+        商户在本人数据可见范围外 → `404`；已关户的商户照常可查。
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/MerchantId'
+        - name: from
+          in: query
+          required: true
+          description: 发生日期范围起（含当日）；与 `to` 都要给。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: to
+          in: query
+          required: true
+          description: 发生日期范围止（含当日）。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: actorUserId
+          in: query
+          required: false
+          description: 按操作人：只返回该用户本人做的操作（代登期间的操作按被代的商户用户算）。
+          schema:
+            $ref: '#/components/schemas/UserId'
+        - name: action
+          in: query
+          required: false
+          description: 按动作码，取行里的 `action`。
+          schema:
+            $ref: '#/components/schemas/AuditAction'
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+              example:
+                total: 1
+                data:
+                  - eventId: 0b9d8c7e-1a2b-4c3d-8e9f-a0b1c2d3e4f5
+                    occurredAt: '2026-10-14T21:12:00Z'
+                    actorType: merchant_user
+                    actor:
+                      userId: usr_m33
+                      displayName: Jane Merchant
+                    impersonator:
+                      userId: usr_b07
+                      displayName: Bob Ops
+                    merchant:
+                      merchantId: mch_8812
+                      merchantName: Maple Coffee
+                    action: created
+                    targetType: operator
+                    targetRef: usr_m48
+                    result: SUCCEEDED
+                    clientIp: 198.51.100.4
+                    changes:
+                      after:
+                        roles:
+                          - cashier
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
