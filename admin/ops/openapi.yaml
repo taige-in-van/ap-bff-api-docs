@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.5.1
+  version: 2.6.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -202,6 +202,8 @@ paths:
 
         每条带改动内容（`changes`），页签展开单条不用再调详情接口。固定按发生时间从新到旧。
 
+        日期范围选填：`from` / `to` 两端一起传或都不传，只传一端、`to` 早于 `from` → `400`；都不传时从最新往前分页，可翻完这家商户的全部历史。本接口不套查询窗口上限，传了日期也不设最长跨度——这是对列表日期范围通用约定（两端必填、各读口设最长跨度）的例外：它只查一家商户。
+
         商户在本人数据可见范围外 → `404`；已关户的商户照常可查。
       parameters:
         - name: merchantId
@@ -211,16 +213,24 @@ paths:
             $ref: '#/components/schemas/MerchantId'
         - name: from
           in: query
-          required: true
-          description: 发生日期范围起（含当日）；与 `to` 都要给。
+          required: false
+          description: 发生日期范围起（含当日）；与 `to` 成对传。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
           in: query
-          required: true
-          description: 发生日期范围止（含当日）。
+          required: false
+          description: 发生日期范围止（含当日）；与 `from` 成对传。
           schema:
             $ref: '#/components/schemas/LocalDate'
+        - name: keyword
+          in: query
+          required: false
+          description: 按操作对象标识 `targetRef`、改动内容 `changes` 里的文字包含匹配，不区分大小写；首尾空白不计，只有空白等于不传。不匹配操作人与代登人的显示名。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
         - name: actorUserId
           in: query
           required: false

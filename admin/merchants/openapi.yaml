@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.11.2
+  version: 2.12.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -48,7 +48,7 @@ paths:
 
         - 页面默认按状态档排：传 `sortField=status`。
         - 注册日期（`createdFrom` / `createdTo`）两端一起传或都不传；只传一端、`createdTo` 早于 `createdFrom` → `400`。不设最长跨度：它筛的是商户本身，不按时间扫交易。
-        - 各状态的计数：按该状态的筛选再调一次、`pageSize=1`，取 `total`。
+        - 各状态分组的计数：每组只带 `statusGroup=<该组>`、`pageSize=1` 再调一次，取 `total`；「全部」不带 `statusGroup`。
         - 「当前列下载」由页面用已取到的列表行生成，不调接口；带统计列的导出用 `createMerchantExport`。
       parameters:
         - name: status
@@ -61,6 +61,16 @@ paths:
             type: array
             items:
               $ref: '#/components/schemas/MerchantStatus'
+        - name: statusGroup
+          in: query
+          required: false
+          description: 按状态分组，可多选，组内取并集，与其余筛选（含 `status`、`governanceTier`、`onboardingStatus`）取且。四组互不重叠，合起来是不带本参数时的全部。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/MerchantStatusGroup'
         - name: governanceTier
           in: query
           required: false
@@ -1517,6 +1527,14 @@ components:
         - high_risk
         - frozen
       description: 治理档位（界面档位名，由商户状态与结算暂停派生）：`normal` 正常（已激活、未暂停结算）/ `high_risk` 高风险（已激活、已暂停结算）/ `frozen` 冻结。待激活的商户没有档位。
+    MerchantStatusGroup:
+      type: string
+      enum:
+        - normal
+        - abnormal
+        - pending
+        - incomplete
+      description: 状态分组（列表页的状态快捷筛选）：`normal` 正常（治理档位 `normal`）/ `abnormal` 异常（治理档位 `high_risk` 或 `frozen`）/ `pending` 审核中（待激活且最新一张入驻申请 `UNDER_REVIEW`）/ `incomplete` 进件中（其余待激活）。
     MerchantDocumentType:
       type: string
       enum:
@@ -1539,6 +1557,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MerchantStatus'
+        statusGroup:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantStatusGroup'
         governanceTier:
           type: array
           items:
@@ -1554,6 +1576,10 @@ components:
           $ref: '#/components/schemas/PartnerId'
         bdUserId:
           $ref: '#/components/schemas/UserId'
+        mainMerchantOnly:
+          type: boolean
+          default: false
+          description: 传 `true` 只列主商户（没有父商户的），不列子商户；不传或 `false` 不按此筛。
         createdFrom:
           $ref: '#/components/schemas/LocalDate'
         createdTo:
