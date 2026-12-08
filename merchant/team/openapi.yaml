@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 团队成员 — 前端契约面
-  version: 2.2.4
+  version: 2.4.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -265,6 +265,7 @@ paths:
         - `904001` `roleIds` 里有本商户角色目录里没有的 `roleId`，或用户名形态的 `loginId` 不满足形状（去首尾空白后 1–64 个字符、不含空白与 `@`）；`details` 指对应字段。
         - `208003` 给尚未设密的员工（邀请中，含停用前未设密的）填了新密码。
         - `208013` 改登录邮箱发确认链接或重发邀请时冷却未到；剩余秒数见 `context.cooldownSeconds`。
+        - `208071` 该员工同时是后台用户，本次提交改了其登录名或密码；整次不生效，由管理后台处理。只改昵称、角色、可见分区照常。
         - `908003` 同一幂等键被用于不同的请求体。
         - `906003` 非 Owner 本人编辑 Owner 行、对 Owner 行改昵称以外的字段，或改自己这一行的角色、邮箱形态的登录名或密码。
       parameters:
@@ -295,6 +296,7 @@ paths:
         - 206013
         - 208003
         - 208013
+        - 208071
         - 968001
     delete:
       tags:
@@ -302,7 +304,7 @@ paths:
       operationId: deleteTeamMember
       x-required-privilege: account:team:manage
       summary: 删除员工（删后不在列表显示、全部会话失效；Owner 与操作者本人这一行不可删）
-      description: 软删除：员工从本商户移除、不能再登录，历史记录保留。之后可用同一登录名再新建（见 `createTeamMember`）。Owner 行与操作者自己这一行不可删，返回 `403`·`906003`；该成员的角色里有超出操作者权限边界的 → `403`·`206013`。已删除的员工再删同样回 `204`（并重做该员工终端登录的撤销）。
+      description: 软删除：员工从本商户移除、不能再登录商户后台，历史记录保留；员工同时是后台用户时只移出本商户，其平台账号保留、仍能登录管理后台。之后可用同一登录名再新建（见 `createTeamMember`），平台账号被保留的除外：其登录名仍被占用，再建回 `409`·`968001`。Owner 行与操作者自己这一行不可删，返回 `403`·`906003`；该成员的角色里有超出操作者权限边界的 → `403`·`206013`。已删除的员工再删同样回 `204`（并重做该员工终端登录的撤销）。
       parameters:
         - name: operatorId
           in: path
@@ -331,6 +333,7 @@ paths:
 
         - `208003` 该员工已设过密码（如已激活），重拉列表。
         - `208013` 重发冷却未到；剩余秒数见 `context.cooldownSeconds`。
+        - `208071` 该员工同时是后台用户，邀请由管理后台处理。
       parameters:
         - name: operatorId
           in: path
@@ -353,6 +356,7 @@ paths:
         - 206013
         - 208003
         - 208013
+        - 208071
   /team/members/{operatorId}/wechat:
     post:
       tags:
@@ -366,6 +370,7 @@ paths:
         错误码：
 
         - `968003` 该成员已绑定微信，须先解绑。
+        - `208071` 给他人绑定时，该成员同时是后台用户，由管理后台处理；给自己绑定不受此限；代登会话里给被代用户自己这一行绑定一律拒绝，不论其是否为后台用户。
       parameters:
         - name: operatorId
           in: path
@@ -388,6 +393,7 @@ paths:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 206013
+        - 208071
         - 968003
     delete:
       tags:
@@ -395,7 +401,7 @@ paths:
       operationId: deleteMemberWechatBinding
       x-required-privilege: account:team:manage
       summary: 给成员解绑微信（不影响其当前会话）
-      description: 解除该成员的微信绑定（成员账号只有这一份微信绑定，解绑即全局解除），此后不能再用该微信扫码登录商户后台；不影响其他登录方式，不影响其当前会话。
+      description: 解除该成员的微信绑定（成员账号只有这一份微信绑定，解绑即全局解除），此后不能再用该微信扫码登录商户后台；不影响其他登录方式，不影响其当前会话。给他人解绑时该成员同时是后台用户 → `409`·`208071`，由管理后台处理；给自己解绑不受此限；代登会话里给被代用户自己这一行解绑一律 `409`·`208071`，不论其是否为后台用户。
       parameters:
         - name: operatorId
           in: path
@@ -410,6 +416,7 @@ paths:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 206013
+        - 208071
   /team/members/{operatorId}/wechat/{qrTicket}:
     get:
       tags:
@@ -850,7 +857,7 @@ components:
             merchantCodes:
               type: array
               minItems: 1
-              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
     QuickFilterItem:

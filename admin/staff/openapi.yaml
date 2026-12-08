@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.8.0
+  version: 2.9.1
   contact:
     name: 管理后台 BFF
   description: |
@@ -297,7 +297,7 @@ paths:
       description: |
         只提交要改的字段，一次提交全部生效或全部不生效。各字段的效果：
 
-        - `roleIds`：整组换成所给的这组；角色与数据范围的改动对该账号已有会话的下一次请求即时生效。
+        - `roleIds`：整组换成所给的这组；角色与数据范围的改动对该账号已有会话即时生效、不等重新登录：数据范围改完即按新范围求值，角色的改动最多晚一个在线复核间隔生效。
         - `dataScopeType`：所属机构不可改；范围改为 `partner` 只允许有所属机构的账号。
         - `timeZone`：发给该员工本人的邮件里的时刻按它写出；传 `null` 清空，清空后按 UTC 写出。不是有效的 IANA 时区名 → `400`。
         - `loginIpAllowlist`：整组置换；为他人保存不要求包含操作者当前 IP。
@@ -382,7 +382,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未关户，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些主商户的商户码。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人数据范围外的商户不在转交列表里，要请能看到它的同事改派。
+        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未关户，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户不列，全不可见时不带此键。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人看不到的商户（数据范围外或看不到的 KA 商户）不在转交列表里，要请能看到它的同事改派。
         - `308001` 删除自己；`308002` 删除后不再有能管理账号、角色与凭据的在用账号。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
@@ -584,7 +584,7 @@ paths:
                   type: string
                   format: password
                   minLength: 8
-                  description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；下限 8 = 其中的长度那条，其余四条由前端校验并提示，服务端兜底拒绝（`400`）。
+                  description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；下限 8 = 其中的长度那条，其余四条由服务端校验、不满足即拒绝（`400`）；页面本地只做 Hub 现有页面已有的那几条校验，其余出统一的「不符合密码规则」文案（同 `auth` 的 `NewPassword`）。
                 totpCode:
                   allOf:
                     - $ref: '#/components/schemas/OtpCode'
@@ -1825,10 +1825,10 @@ components:
         - logId
         - occurredAt
         - result
-        - loginMethod
       properties:
         logId:
           type: integer
+          format: int64
           minimum: 1
         occurredAt:
           $ref: '#/components/schemas/Timestamp'
@@ -1842,7 +1842,7 @@ components:
           enum:
             - password
             - wecom
-          description: '`password` 密码登录 / `wecom` 企业微信扫码登录。'
+          description: '`password` 密码登录 / `wecom` 企业微信扫码登录；登出行不返回本键。'
         loginIp:
           type: string
           minLength: 1
@@ -2249,7 +2249,7 @@ components:
             merchantCodes:
               type: array
               minItems: 1
-              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
     UserId:

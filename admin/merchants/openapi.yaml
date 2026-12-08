@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.11.0
+  version: 2.11.2
   contact:
     name: 管理后台 BFF
   description: |
@@ -103,7 +103,7 @@ paths:
         - name: mainMerchantOnly
           in: query
           required: false
-          description: 传 `true` 只列主商户（没有父商户的），不列子商户；不传或 `false` 不按此筛。员工详情「转交名下商户」带 `true`。
+          description: 传 `true` 只列主商户（没有父商户的），不列子商户；不传或 `false` 不按此筛。
           schema:
             type: boolean
             default: false
@@ -762,12 +762,11 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 删除成员
       description: |
-        把该成员从本商户移除，其在本商户的会话随之失效。员工只归属一个商户，移除即其商户后台账号删除。不能删除 Owner。已不在册 → `404`。不挂幂等键。
+        把该成员从本商户移除，其在本商户的会话随之失效。员工只归属一个商户，移除即其商户后台账号删除；该成员同时是后台用户时只移出本商户，其后台账号保留、仍能登录管理后台。不能删除 Owner。已不在册 → `404`。不挂幂等键。
 
         **什么时候拒绝**：
 
         - `308304` 对象是 Owner。
-        - `308313` 该成员同时是后台用户，到后台账号管理处理。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -777,7 +776,6 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308304
-        - 308313
   /merchants/{merchantId}/members/{userId}/status:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1702,7 +1700,7 @@ components:
               description: 父商户；主商户不返回本键。
             children:
               type: array
-              description: 子商户，按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；含已关户的子商户（带 `closedAt`）；没有则为空数组。
+              description: 查看者可见的子商户（按本人数据范围，子商户按它自己的归属判；看不到的不列），按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；含已关户的子商户（带 `closedAt`）；没有则为空数组。
               items:
                 $ref: '#/components/schemas/RelatedMerchant'
             inactiveMonths:
@@ -1711,7 +1709,7 @@ components:
               description: 距最后一笔交易的整月数；从未有过交易不返回本键。
             pendingSalesAssignments:
               type: array
-              description: 尚未生效的改派（子商户显示其主商户的），按生效日从早到晚；没有则为空数组。
+              description: 该商户尚未生效的改派，按生效日从早到晚；没有则为空数组。
               items:
                 $ref: '#/components/schemas/PendingSalesAssignment'
     PendingSalesAssignment:
@@ -2504,7 +2502,7 @@ components:
             merchantCodes:
               type: array
               minItems: 1
-              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
     MerchantId:
