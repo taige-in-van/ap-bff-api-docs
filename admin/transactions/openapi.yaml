@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.3.6
+  version: 2.3.7
   contact:
     name: 管理后台 BFF
   description: |
@@ -325,7 +325,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口、字段格式不对 → `400`。
+        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -531,7 +531,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口、字段格式不对 → `400`。
+        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -583,7 +583,7 @@ paths:
         - name: from
           in: query
           required: false
-          description: 审核起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口 → `400`；`PENDING` 时不生效。
+          description: 审核起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`；`PENDING` 时不生效。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
@@ -810,7 +810,7 @@ components:
       name: from
       in: query
       required: true
-      description: 起始日期（含当日）：交易接口按订单创建日期，退款单接口按退款单创建日期。与 `to` 同为必填；跨度超过允许的最大查询窗口 → `400`。
+      description: 起始日期（含当日）：交易接口按订单创建日期，退款单接口按退款单创建日期。与 `to` 同为必填；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
       schema:
         $ref: '#/components/schemas/LocalDate'
     ToDate:
@@ -1798,6 +1798,11 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -1924,6 +1929,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     MerchantOrderNo:
       type: string
       minLength: 1
@@ -1942,11 +1953,6 @@ components:
         merchantName:
           type: string
           minLength: 1
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     PartnerId:
       type: string
       minLength: 1

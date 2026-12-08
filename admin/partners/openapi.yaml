@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.2.2
+  version: 2.2.4
   contact:
     name: 管理后台 BFF
   description: |
@@ -259,7 +259,7 @@ paths:
         **什么时候拒绝**（停用时，状态不变）：
 
         - `308703` 有当前或尚未生效的归属落在该机构的未删除商户（含子商户）；先改派名下商户。
-        - `308704` 还有所属机构为它的在册后台账号；先移除这些账号。
+        - `308704` 还有所属机构为它的在册后台账号；先删除这些账号。
 
         按目标值写，不挂幂等键。状态有变化时记入操作审计。
       parameters:
@@ -513,7 +513,7 @@ paths:
         - 同组各行的区间 × 档位不得重叠，可以有空档（空档不计提）。
         - 至少一行；要让该组自该月起不再计提，提交一行覆盖全部区间与档位（起 0、止不传）、提成比例为 0。
         - 落档按商户当月净流水；净流水不大于 0（退款多于收款）时按 0 落档，0 落在空档则不计提。
-        - 交易入口没有单列的组时用该支付方式的默认组，默认组也没有即不计提；落档用的商户签约比例费率取该笔收款成交时的商户比例费率，退款与退款回冲随原收款。
+        - 交易入口没有单列的组时用该支付方式的默认组，默认组也没有即不计提；落档用的商户签约比例费率取该笔收款明细上固化的商户比例费率（算费时固化），退款与退款回冲随原收款。
 
         **什么时候拒绝**（不生效）：
 
@@ -768,7 +768,7 @@ paths:
       x-required-privilege: orgbd:commission-report:view
       summary: 提成报表列表
       description: |
-        本人可见范围内的月度提成报表，一行 = 一个主体一个交易月一个币种，分页，按交易月从新到旧。交易月区间两端必填；跨度超过允许的最大查询窗口 → `400`。只有已结束的月份有报表，所选区间含当月或以后的月份时这些月份没有行。机构详情的提成报表 = 按该机构筛选（`subjectType = partner`、`subjectId` = 该机构）。
+        本人可见范围内的月度提成报表，一行 = 一个主体一个交易月一个币种，分页，按交易月从新到旧。交易月区间两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。只有已结束的月份有报表，所选区间含当月或以后的月份时这些月份没有行。机构详情的提成报表 = 按该机构筛选（`subjectType = partner`、`subjectId` = 该机构）。
 
         报表在月份结束后由系统计算，之后该月的交易明细、商户归属、分润配置或商户费率有变动时重算；页面展示最近一次计算的结果，`computedAt` 是最近一次计算该月的时刻；没有状态，付款在线下完成。每行的流水、手续费、机构成本、提成是该报表全部行的合计（机构成本只有差价方案的机构报表才有）；`activeMerchantCount` 是有交易商户数：当月有成交的去重商户数。
       parameters:
@@ -832,7 +832,7 @@ paths:
       x-required-privilege: orgbd:commission-report:view
       summary: 提成报表按币种合计
       description: |
-        与 `listCommissionReports` 同一组筛选命中的全部报表（不只是当前页），按结算币种分别合计：报表数、流水、手续费、提成。
+        与 `listCommissionReports` 同一组筛选命中的全部报表（不只是当前页），按结算币种分别合计：报表数、流水、手续费、提成。跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/FromMonth'
         - $ref: '#/components/parameters/ToMonth'
@@ -1048,7 +1048,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口 → `400`。
+        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -2312,6 +2312,11 @@ components:
         日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
       examples:
         - '2026-08-01'
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -2438,6 +2443,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     PartnerRef:
       type: object
       additionalProperties: false
@@ -2520,11 +2531,6 @@ components:
         merchantName:
           type: string
           minLength: 1
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     WebUrl:
       type: string
       pattern: ^https?://\S+$

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 登录与个人设置 — 前端契约面
-  version: 2.7.0
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -23,7 +23,7 @@ tags:
     description: 登录与会话：密码登录、动态码步（含首次绑定验证器）、企业微信扫码登录、当前会话、登出。
   - name: password-resets
     x-displayName: 忘记密码
-    description: 忘记密码自助重置：邮箱登录名收邮件验证码、用户名登录名用验证器码；重置不改验证器绑定。
+    description: 忘记密码自助重置：只凭本人验证器动态码，两步（核码换一次性设密凭据、凭凭据设新密码），不发邮件；重置不改验证器绑定。
   - name: invitation
     x-displayName: 受邀设密
     description: 受邀的后台用户在邀请链接落地页设置登录密码；不建会话。
@@ -32,7 +32,7 @@ tags:
     description: 管理员改了后台账号的登录邮箱后，当事人在新邮箱收到的确认链接落地页；不建会话。
   - name: me
     x-displayName: 本人资料
-    description: 本人资料与本人登录 IP 白名单。
+    description: 本人资料（姓名、头像、界面语言）与本人登录 IP 白名单。
   - name: email
     x-displayName: 更换登录邮箱
     description: 本人更换自己的登录邮箱：先核本人身份（验证器动态码；验证器未绑定时为当前邮箱的验证码），再验证新邮箱。
@@ -251,6 +251,8 @@ paths:
       description: |
         受保护页面的会话校验入口，返回身份摘要与可见权限点集合；会话无效返回 `401`。
 
+        也是闲置计时的操作信号：页面上有键盘、鼠标、触摸操作而一段时间没发过请求时，调一次本接口（不带 `X-Background-Request`）记为一次操作；保活间隔按响应里的 `idleTimeoutSeconds` 定。会话闲置失效的口径见管理后台约定「闲置失效」。
+
         权限点集合每次按最新的角色求值：角色、角色点集或资源目录被改后，下一次调用即反映。导航、入口、按钮与只读态一律按 `privileges` 判，不要按角色名判。
       responses:
         '200':
@@ -264,6 +266,7 @@ paths:
                 loginId: alice@example.com
                 displayName: Alice Ops
                 locale: zh
+                idleTimeoutSeconds: 3600
                 privileges:
                   - opacc:user:view
                   - opacc:user:manage
@@ -294,16 +297,17 @@ paths:
       x-required-privilege: session
       summary: 换发受众为 Hub 的短时令牌（页面带给 Hub 服务端）
       description: |
-        页面要用 Hub 的功能时调用：为当前会话的后台用户换发一张令牌，页面把它带给 Hub 服务端，Hub 用配置下发的公钥离线验签、按令牌里的登录邮箱认人。
+        页面要用 Hub 的功能时调用：为当前会话的后台用户换发一张令牌，页面把它带给 Hub 服务端，Hub 用配置下发的公钥离线验签、按令牌里的登录邮箱认人、按令牌里的 Hub 自有功能点判权。
 
-        - 令牌只说明是哪一个后台用户（用户标识、登录邮箱），不带 v2 的角色与权限点；Hub 功能谁能用由 Hub 按自己的角色判。
-        - 有效期由平台设定（默认 15 分钟），不续期；到 `expiresAt` 前页面可再调一次换新的。
+        - 令牌带后台用户的用户标识、登录邮箱，以及换发时该用户持有的 Hub 自有功能点（`hub:` 开头的权限点，可为空）；不带角色与其他权限点。页面不解析令牌，Hub 自有页的入口照常按 `getCurrentSession` 的 `privileges` 判。
+        - 角色或其点集改动后，Hub 侧从下一张令牌起生效。
+        - 有效期由平台设定（默认 15 分钟），不续期；到 `expiresAt` 前页面可再调一次换新的，这种自动续换带 `X-Background-Request: true`（不算用户操作，见管理后台约定「闲置失效」）。
         - 本接口只认会话 cookie：拿这张令牌调管理后台的任何接口（含本接口）都按未登录拒绝。
         - 换发后账号被停用、会话被强制下线或登出，已换出的令牌到期前 Hub 仍可能接受；此后再换发即拒。
 
         **什么时候拒绝**：
 
-        - 会话已失效、账号已停用或管理后台身份已移除 → `401`（同其他受保护接口）。
+        - 会话已失效、账号已停用或员工已删除 → `401`（同其他受保护接口）。
         - `308004` 账号没有登录邮箱，Hub 无从认人。
 
         换发不进操作审计。认证类签发，不挂幂等键，重试即重新换发。
@@ -328,19 +332,22 @@ paths:
       tags:
         - password-resets
       operationId: requestPasswordReset
-      summary: 找回密码 — 发起（恒 202，不暴露账号是否存在）
+      summary: 找回密码第 1 步 — 登录名 + 验证器动态码，换一次性设密凭据
       description: |
-        按 `loginId` 的形态选验证方式：
+        只凭本人验证器上的动态码找回，不发任何邮件。登录名与当前动态码一并提交，通过后返回一张一次性设密凭据，再调 `confirmPasswordReset` 设新密码。
 
-        - 是合法邮箱格式的按邮箱账号：账号存在、未停用、且有管理后台的角色则往该邮箱发 6 位验证码。
-        - 否则按用户名账号：用验证器里的 6 位码，不发邮件。账号已停用、没有管理后台的角色或未启用动态码的，确认永远不会成功。
+        只对未停用、有管理后台角色、已绑定验证器的账号成立：登录名不存在、账号已停用、没有角色或未绑定验证器的，与动态码错回同一个 `306012`，不暴露账号是否存在。未绑定验证器的请有权限的后台用户重置密码。
 
-        恒返 `202`，账号存在与否、是否停用、有无管理后台的角色，响应都一致。重发 = 冷却结束后再调本接口，得到新 `challengeId`，旧码作废。`429`·`906004` 为端点 / IP 级限流。
+        错误次数按登录名计（去首尾空白、不分大小写），不论该登录名的账号是否存在，每次失败都计入；同一登录名在锁定窗口内错满上限次后，窗口结束前一律回 `306003`。上限与窗口由平台设定。
 
-        验证码邮件按该账号的界面语言发；账号还没有语言偏好时，用本次请求 `Accept-Language` 对应的语言。
+        认证类，不挂幂等键；重新调用得到新凭据，上一张作废。错误不计入登录失败锁定。
+
+        **什么时候拒绝**：
+
+        - `306012` 动态码不正确（或上面几种账号情形），不带剩余次数，可重输。
+        - `306003` 该登录名错满上限，须稍后再试；不带上下文，同样不区分账号是否存在。
+        - `429`·`906004` 端点 / IP 级限流。
       security: []
-      parameters:
-        - $ref: '#/components/parameters/PreLoginAcceptLanguage'
       requestBody:
         required: true
         content:
@@ -350,50 +357,49 @@ paths:
               additionalProperties: false
               required:
                 - loginId
+                - code
               properties:
                 loginId:
                   $ref: '#/components/schemas/LoginId'
                   description: 邮箱或用户名
+                code:
+                  allOf:
+                    - $ref: '#/components/schemas/OtpCode'
+                  description: 本人验证器上的当前动态码。
             example:
               loginId: alice@example.com
+              code: '123456'
       responses:
-        '202':
-          description: 已受理（账号存在与否响应一致）
+        '200':
+          description: 已通过，返回一次性设密凭据
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PasswordResetChallenge'
+                $ref: '#/components/schemas/PasswordResetGrant'
               example:
-                challengeId: pwr_4e1a8c9b2d
-                cooldownSeconds: 60
+                resetToken: prt_8b3f1c2d9e7a4f60
+                expiresAt: '2026-12-07T08:10:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
-  /auth/password-resets/{challengeId}/confirmation:
+      x-error-codes:
+        - 306003
+        - 306012
+  /auth/password-resets/confirmation:
     post:
       tags:
         - password-resets
       operationId: confirmPasswordReset
-      summary: 找回密码 — 验证码 + 新密码一次提交
+      summary: 找回密码第 2 步 — 凭设密凭据设新密码
       description: |
-        验证码与新密码一次提交：码正确才改密，该账号全平台会话失效、受信浏览器全部失效，本人登录邮箱收到密码已修改通知（用户名账号不发）。只改密码、不改验证器绑定，下次登录仍要过动态码步。
+        凭第 1 步拿到的一次性设密凭据设新密码：该账号全平台会话失效、受信浏览器全部失效，本人登录邮箱收到密码已修改通知（没有登录邮箱的不发）。只改密码、不改验证器绑定，下次登录仍要过动态码步。
 
-        不挂幂等键（挑战类）。挑战已被消费后再提交返回 `306002`。
+        不挂幂等键（一次性凭据）。凭据设密成功即消费；新密码不合规则被拒时凭据不消费，可改了再交。
 
         **什么时候拒绝**：
 
-        - `304001` 验证码错，次数未超限，可重输（新密码无需重填）。
-        - `306002` 挑战已过期、已作废或已被消费，须重新发起。
-        - `306003` 错码次数超限，挑战作废，须重新发起。
+        - `306002` 凭据无效、已过期或已用过，须从第 1 步重来。
         - 新密码不满足密码规则 → `400`。
       security: []
-      parameters:
-        - name: challengeId
-          in: path
-          required: true
-          description: '`requestPasswordReset` 返回的挑战 id'
-          schema:
-            $ref: '#/components/schemas/ChallengeId'
       requestBody:
         required: true
         content:
@@ -402,15 +408,18 @@ paths:
               type: object
               additionalProperties: false
               required:
-                - code
+                - resetToken
                 - newPassword
               properties:
-                code:
-                  $ref: '#/components/schemas/OtpCode'
+                resetToken:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                  description: 第 1 步返回的一次性设密凭据
                 newPassword:
                   $ref: '#/components/schemas/NewPassword'
             example:
-              code: '123456'
+              resetToken: prt_8b3f1c2d9e7a4f60
               newPassword: N3w!Str0ngPass
       responses:
         '204':
@@ -418,9 +427,7 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 304001
         - 306002
-        - 306003
   /auth/invitation:
     post:
       tags:
@@ -531,11 +538,8 @@ paths:
               example:
                 userId: usr_a91
                 loginId: alice@example.com
-                displayName: Alice Ops
-                firstName: Alice
-                lastName: Wong
-                phone: '+16045550123'
-                jobTitle: 运营主管
+                displayName: Alice Wong
+                avatarKey: cartoon-03
                 roleNames:
                   - 运营
                 mfaEnrolled: true
@@ -552,9 +556,9 @@ paths:
         - me
       operationId: updateMyProfile
       x-required-privilege: session
-      summary: 改本人资料（显示名、姓名、电话、职务、界面语言）
+      summary: 改本人资料（姓名、头像、界面语言）
       description: |
-        只提交要改的，直接生效。只认资料字段：请求体里的其他字段（角色、数据范围、账号状态、登录邮箱等）一律忽略，不生效、不报错。
+        只提交要改的，直接生效。只认资料字段：请求体里的其他字段（角色、数据范围、时区、账号状态、登录邮箱等）一律忽略，不生效、不报错。登录邮箱只读显示，本人更换走 `requestMyLoginEmailChange`。
 
         幂等基准：天然幂等，不挂 `Idempotency-Key`。
       parameters:
@@ -567,7 +571,7 @@ paths:
               $ref: '#/components/schemas/MyProfileUpdate'
             example:
               displayName: Alice W.
-              jobTitle: 运营经理
+              avatarKey: cartoon-05
       responses:
         '204':
           description: 已更新
@@ -822,15 +826,15 @@ paths:
         - security
       operationId: changeMyPassword
       x-required-privilege: session
-      summary: 改密（用当前密码校验；其他会话失效、当前保留）
+      summary: 改密（用本人验证器动态码校验，可另带当前密码；其他会话失效、当前保留）
       description: |
-        用当前密码校验后改为新密码，新旧不能相同。改密后本人其他会话失效、当前会话保留，本人的受信浏览器全部失效，本人登录邮箱收到密码已修改通知。
+        `totpCode` 必填：本人验证器上的当前动态码。`currentPassword` 可选：记得当前密码的一并提交、一起校验；忘了的可不传，只凭动态码改。新旧密码不能相同。改密后本人其他会话失效、当前会话保留，本人的受信浏览器全部失效，本人登录邮箱收到密码已修改通知。
 
         幂等基准：`Idempotency-Key`。同键同请求体重发返回 `204`；同键改请求体返回 `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
 
         **什么时候拒绝**：
 
-        - `306004` 当前密码错（会话仍有效，不计入登录锁定）。
+        - `306004` 动态码错，或提交了当前密码而当前密码错（会话仍有效，不计入登录锁定）；动态码错时不看当前密码。
         - 新密码不满足密码规则，或与当前密码相同 → `400`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -843,17 +847,22 @@ paths:
               type: object
               additionalProperties: false
               required:
-                - currentPassword
+                - totpCode
                 - newPassword
               properties:
+                totpCode:
+                  allOf:
+                    - $ref: '#/components/schemas/OtpCode'
+                  description: 本人验证器上的当前动态码。
                 currentPassword:
                   type: string
                   format: password
                   minLength: 1
+                  description: 当前密码；忘了可不传。
                 newPassword:
                   $ref: '#/components/schemas/NewPassword'
             example:
-              currentPassword: Str0ng!Pass
+              totpCode: '123456'
               newPassword: N3w!Str0ngPass
       responses:
         '204':
@@ -868,9 +877,15 @@ paths:
         - security
       operationId: enrollMfa
       x-required-privilege: session
-      summary: 重绑验证器第 1 步（输当前密码，换发新密钥）
+      summary: 重绑验证器第 1 步（输当前验证器动态码，换发新密钥）
       description: |
-        校验当前密码后作废原验证器绑定，生成新密钥，返回二维码内容与手输密钥；再调 `confirmMfa` 提交新验证器上的一次动态码完成重绑。
+        校验后作废原验证器绑定，生成新密钥，返回二维码内容与手输密钥；再调 `confirmMfa` 提交新验证器上的一次动态码完成重绑。
+
+        校验什么看本人此刻的绑定状态（服务端提交时在线取，页面按 `getMyProfile` 的 `mfaEnrolled` 决定显示哪一项），只传此刻要求的那一项：
+
+        - 已绑定：只传 `code`，当前验证器上的动态码。手机丢失、拿不到当前验证器的，请有权限的后台用户重置验证器。
+        - 未绑定（上一次重绑第 1 步后没完成）：只传 `currentPassword`。
+        - 传了不该传的那一项（含两项都传）按校验不通过拒绝。
 
         原绑定在本步即失效，本人的受信浏览器全部失效：完成第 2 步之前，本人的新登录会在登录内被要求绑定验证器；当前会话不受影响。重新调用会换发新密钥、覆盖上一份未确认的。
 
@@ -878,7 +893,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `306004` 当前密码错，原绑定不变。
+        - `306004` 动态码错、当前密码错，或传的项与此刻绑定状态不符（含两项都传）；原绑定不变。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -888,15 +903,19 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-                - currentPassword
+              minProperties: 1
               properties:
+                code:
+                  allOf:
+                    - $ref: '#/components/schemas/OtpCode'
+                  description: 当前验证器上的动态码；已绑定时用。
                 currentPassword:
                   type: string
                   format: password
                   minLength: 1
+                  description: 当前密码；未绑定时用。
             example:
-              currentPassword: Str0ng!Pass
+              code: '123456'
       responses:
         '200':
           description: 新验证器的密钥，待确认
@@ -1127,7 +1146,7 @@ components:
         trustBrowser:
           type: boolean
           default: false
-          description: 勾选「信任本浏览器」：有效期内在本浏览器登录免动态码。有效期由平台设定。
+          description: 勾选「信任本浏览器」：有效期内在本浏览器登录免动态码。有效期由平台设定。页面上这个勾选框默认勾上，用户取消勾选时传 `false`。
     LoginResult:
       type: object
       additionalProperties: false
@@ -1210,20 +1229,24 @@ components:
           description: 企业微信回跳带回的一次性授权码。
         state:
           $ref: '#/components/schemas/WecomState'
-    PasswordResetChallenge:
+    PasswordResetGrant:
       type: object
       additionalProperties: false
+      description: 找回密码第 1 步通过后的一次性设密凭据。
       required:
-        - challengeId
-        - cooldownSeconds
+        - resetToken
+        - expiresAt
       properties:
-        challengeId:
-          $ref: '#/components/schemas/ChallengeId'
-          description: 挑战 id；提交到 `confirmPasswordReset`。账号不存在时同样返回（不暴露存在性）。
-        cooldownSeconds:
-          type: integer
-          minimum: 0
-          description: 重发验证码的冷却秒数（部署可配）；从收到响应时刻本地倒计时。账号存在与否都返同一值。
+        resetToken:
+          type: string
+          minLength: 1
+          maxLength: 256
+          readOnly: true
+          description: 一次性设密凭据；提交到 `confirmPasswordReset`，用过即失效。
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+          description: 凭据过期时刻（有效期由平台设定）；过期须从第 1 步重来。
     AdminSession:
       type: object
       additionalProperties: false
@@ -1233,6 +1256,7 @@ components:
         - loginId
         - displayName
         - locale
+        - idleTimeoutSeconds
         - privileges
       properties:
         userId:
@@ -1246,6 +1270,17 @@ components:
           type: string
           minLength: 1
           readOnly: true
+          description: 姓名。
+        idleTimeoutSeconds:
+          type: integer
+          minimum: 1
+          readOnly: true
+          description: 会话闲置时长（秒，平台设定）：这么久没有用户操作，会话即失效。前端按它定保活间隔，保活间隔须短于它。
+        avatarKey:
+          allOf:
+            - $ref: '#/components/schemas/AvatarKey'
+          readOnly: true
+          description: 本人所选头像，页面顶栏显示；没选过不返回本键，显示默认头像。
         locale:
           allOf:
             - $ref: '#/components/schemas/Language'
@@ -1287,24 +1322,11 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: 名；没填过不返回本键。
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: 姓；没填过不返回本键。
-        phone:
-          $ref: '#/components/schemas/Phone'
-          description: 电话；没填过不返回本键。
-        jobTitle:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 职务；没填过不返回本键。
+          description: 姓名。
+        avatarKey:
+          allOf:
+            - $ref: '#/components/schemas/AvatarKey'
+          description: 本人所选头像；没选过不返回本键。
         roleNames:
           type: array
           readOnly: true
@@ -1333,30 +1355,17 @@ components:
     MyProfileUpdate:
       type: object
       minProperties: 1
-      description: 本人可改的资料，只传要改的；电话与职务传 `null` 即清空。资料以外的字段忽略。
+      description: 本人可改的资料，只传要改的；头像传 `null` 即恢复默认头像。资料以外的字段忽略。
       properties:
         displayName:
           type: string
           minLength: 1
           maxLength: 128
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        phone:
+          description: 姓名。
+        avatarKey:
           oneOf:
-            - $ref: '#/components/schemas/Phone'
+            - $ref: '#/components/schemas/AvatarKey'
             - type: 'null'
-        jobTitle:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 64
         locale:
           allOf:
             - $ref: '#/components/schemas/Language'
@@ -1440,6 +1449,11 @@ components:
         日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
       examples:
         - '2026-08-01'
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -1566,6 +1580,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     MfaEnrollment:
       type: object
       required:
@@ -1612,6 +1632,12 @@ components:
       minLength: 1
       maxLength: 32
       description: 平台用户标识；商户操作员的标识就是它。
+    AvatarKey:
+      type: string
+      pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+      description: 头像：内置头像图库里那一张的标识，图库是前端静态资源。
+      examples:
+        - cartoon-07
     Language:
       type: string
       enum:
@@ -1619,16 +1645,6 @@ components:
         - fr
         - zh
       description: 平台支持的语言。
-    ChallengeId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 一次性验证挑战的标识。
-    Phone:
-      type: string
-      pattern: ^\+[1-9]\d{1,14}$
-      maxLength: 16
-      description: 电话号码，**国际格式整串**（`+` + 国家码 + 正文号，如 `+16045550123`）——**一个字段装完，没有独立的区号字段**。 上界 16 = `+` 加最多 15 位数字（国际号码总长上限）；**服务端只校验这一条通用规则 + 区号在白名单内**， **不按区号分别限长**。前端按所选区号收窄输入位数属输入体验、不是契约约束。 渲染「区号下拉 + 号码框」两个控件时，用前端参考数据里的区号表做**最长前缀匹配**拆分本串。
     WechatBindingSummary:
       type: object
       additionalProperties: false
@@ -1656,6 +1672,11 @@ components:
         examples:
           - 10.0.0.0/24
           - 2001:db8::/32
+    ChallengeId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 一次性验证挑战的标识。
     EmailChangeVerificationMethod:
       type: string
       enum:

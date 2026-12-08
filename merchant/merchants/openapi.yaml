@@ -720,6 +720,11 @@ components:
         日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
       examples:
         - '2026-08-01'
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -846,6 +851,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     MerchantId:
       type: string
       minLength: 1
@@ -859,11 +870,6 @@ components:
       properties:
         merchantId:
           $ref: '#/components/schemas/MerchantId'
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     ApplicationStatus:
       type: string
       enum:

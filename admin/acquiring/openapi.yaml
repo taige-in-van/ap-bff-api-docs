@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.15.2
+  version: 2.15.3
   contact:
     name: 管理后台 BFF
   description: |
@@ -173,7 +173,7 @@ paths:
       description: |
         为商户新增一个尚未签约的支付方式。通道只能选 `availableMethods` 里给出的；MCC 可选填；子商户号只有需要报备的通道（候选通道的 `applicationRequired` 为是）可选填，子商户号按规则生成或不需要子商户号的通道不接受。
 
-        费率：填了 `feeRate` 就按它写一条新费率，从当天起生效，该支付方式的当前费率在新费率的生效首日截断（与录入费率同规则）；不填时，该支付方式已有当前费率的沿用、不另写，没有的取该支付方式在商户结算币种下的标准费率。该支付方式已排定了未来生效的费率时，写入的新费率（所填的或取标准费率的）截止到该未来费率的生效首日。新增签约不写 AllValue 小红书费率（小红书单按 AllValue 费率加该商户的小红书上浮计费）。
+        费率：填了 `feeRate` 就按它写一条新费率，从当天起生效，该支付方式的当前费率在新费率的生效首日截断（与录入费率同规则）；不填时，该支付方式已有当前费率的沿用、不另写，没有的取该支付方式在商户结算币种下的标准费率。该支付方式已排定了未来生效的费率时，写入的新费率（所填的或取标准费率的）截止到该未来费率的生效首日。新增签约不写 AllValue 小红书费率（小红书单按 AllValue 费率加该商户的小红书上浮计费，卡类不加上浮）。
 
         子商户号就位即启用：不需要子商户号、或子商户号按规则生成的通道，新建即启用；需要报备的通道，填了子商户号视为已就位、新建即启用且不自动报备，没填的新建为未启用，由系统自动发起报备，首次报备成功、子商户号回写时启用。响应的 `enabled` 即建成后的启停。
 
@@ -4387,6 +4387,11 @@ components:
         日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
       examples:
         - '2026-08-01'
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -4513,6 +4518,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     PaymentMethod:
       type: string
       minLength: 1
@@ -4609,7 +4620,7 @@ components:
       enum:
         - plugin_shopify
         - plugin_allvalue
-      description: 费率专用行所属的插件入口。AllValue 小红书单不设专用费率行，按 AllValue 费率加商户的小红书上浮计费。
+      description: 费率专用行所属的插件入口。AllValue 小红书单不设专用费率行，按 AllValue 费率加商户的小红书上浮计费，卡类不加上浮。
     MerchantBrief:
       type: object
       additionalProperties: false
@@ -4714,11 +4725,6 @@ components:
         displayName:
           type: string
           minLength: 1
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     CredentialReissueRequest:
       type: object
       additionalProperties: false

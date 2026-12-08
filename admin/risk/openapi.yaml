@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 风控管理 — 前端契约面
-  version: 2.2.0
+  version: 2.3.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -263,7 +263,7 @@ paths:
 
         检索都是精确匹配，邮箱不分大小写：付款人标识对订单上的付款人通道侧标识或被命中名单项的值；买家邮箱只对被命中的邮箱类名单项，超单笔上限的被拒订单没有买家邮箱、按买家邮箱检不到。
 
-        **什么时候拒绝**：日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口、字段格式不对 → `400`。
+        **什么时候拒绝**：日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -717,7 +717,7 @@ paths:
       tags:
         - merchant-blocklist
       operationId: liftMerchantBlocklistEntry
-      x-required-privilege: risk:merchant-blocklist:manage
+      x-required-privilege: risk:merchant-blocklist-lift:manage
       summary: 解除禁入名单项
       description: |
         按主体解除，须填原因。解除后其全部标识不再参与比对，名单项不再出现在列表里，记录留存可按标识查看；已通过的审核与已建的商户不受影响。已解除的不能恢复，需要时重新新增。入驻申请因误伤被拦时，解除该名单项后即可走普通通过。
@@ -1787,7 +1787,7 @@ paths:
       description: |
         给定日期区间（平台运营时区，两端必填），返回区间内生成的告警数（合计与按规则）、当前待处理数（不随区间）、区间内被忽略的告警数（当前仍为已忽略、且忽略时刻落在区间内）。
 
-        **什么时候拒绝**：区间缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口 → `400`。
+        **什么时候拒绝**：区间缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - name: from
           in: query
@@ -2469,7 +2469,7 @@ components:
       name: from
       in: query
       required: true
-      description: 起始日期（含当日），按建单日期。与 `to` 同为必填；跨度超过允许的最大查询窗口 → `400`。
+      description: 起始日期（含当日），按建单日期。与 `to` 同为必填；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
       schema:
         $ref: '#/components/schemas/LocalDate'
     ToDate:
@@ -4035,6 +4035,11 @@ components:
         日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
       examples:
         - '2026-08-01'
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -4161,16 +4166,17 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     MerchantId:
       type: string
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     Timestamp:
       type: string
       format: date-time

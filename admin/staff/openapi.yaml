@@ -1,26 +1,26 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.7.0
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（列表导出、邀请建号、编辑、改登录邮箱、停用启用、移除加回、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
+    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（员工管理列表与详情、邀请建号、编辑、改登录邮箱、停用启用、删除加回、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
     - 建号、编辑账号、加回、为他人重置密码、建角色、建临时授权挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 带版本的写（改角色、改预设角色）以版本防并发覆盖、不挂幂等键；天然幂等的置值与删除（改账号状态、移除、重置验证器、解锁、强制下线、撤销授权）不挂。
+    - 带版本的写（改角色、改预设角色）以版本防并发覆盖、不挂幂等键；天然幂等的置值与删除（改账号状态、删除账号、重置验证器、解锁、强制下线、撤销授权）不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **权限边界**（服务端校验）：
 
     - 后台账号管理是平台级页面，不受数据可见范围限制。
-    - 逐个角色判，每个角色的点集都必须是操作者有效权限点集合的子集（可以相同）。用在三处：建号给的每个角色、编辑改成的每个角色、被操作账号现有的每个角色——不能对权限比自己宽的账号做编辑、改登录邮箱、停用启用、移除加回、重置密码、重置验证器、解锁、重发邀请。不满足 → `403`·`306007`。
+    - 逐个角色判，每个角色的点集都必须是操作者有效权限点集合的子集（可以相同）。用在三处：建号给的每个角色、编辑改成的每个角色、被操作账号现有的每个角色——不能对权限比自己宽的账号做编辑、改登录邮箱、停用启用、删除加回、重置密码、重置验证器、解锁、重发邀请。不满足 → `403`·`306007`。
     - 给他人设的数据范围不得宽于操作者自己的范围 → 否则 `403`·`306009`。
-    - 不能对自己做停用、移除、改角色、改数据范围、改登录邮箱、重置密码、重置验证器 → `403`·`308001`。
-    - 停用、移除、改角色、停用角色、改角色点集，若会使系统不再有同时持 `opacc:user:manage`、`rbac:role:manage`、`opacc:credential:manage` 的正常在册账号 → `409`·`308002`。
+    - 不能对自己做停用、删除、改角色、改数据范围、改登录邮箱、重置密码、重置验证器 → `403`·`308001`。
+    - 停用、删除、改角色、停用角色、改角色点集，若会使系统不再有同时持 `opacc:user:manage`、`rbac:role:manage`、`opacc:credential:manage` 的正常在册账号 → `409`·`308002`。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -29,7 +29,7 @@ security:
 tags:
   - name: staff
     x-displayName: 后台账号
-    description: 后台账号：列表与详情、邀请建号、编辑、停用启用、移除加回、为他人重置密码 / 验证器 / 解锁、为他人指定临时授权。
+    description: 后台账号（员工管理）：列表与详情、邀请建号、编辑、停用启用、删除加回、为他人重置密码 / 验证器 / 解锁、为他人指定临时授权。
   - name: sessions
     x-displayName: 在线会话
     description: 在线会话（管理后台与商户后台，含代登会话）与强制下线。
@@ -58,24 +58,18 @@ paths:
         - staff
       operationId: listStaff
       x-required-privilege: opacc:user:view
-      summary: 后台账号列表（搜索、筛选、排序、分页）
+      summary: 员工管理列表（按状态分页签、搜索、按创建日期筛、排序、分页）
       description: |
-        后台账号列表。不传 `status` 时不含已移除的账号；按 `status=REMOVED` 可查到已移除的账号并加回。
+        员工管理列表。页签对应 `status`：「全部」不传（不含已删除的账号）、「在职」`ACTIVE`、「待激活」`INVITED`、「已停用」`DISABLED`、「已删除」`REMOVED`（在这里查到已删除的账号并加回）。
       parameters:
         - name: keyword
           in: query
           required: false
-          description: 按显示名、姓名、登录邮箱包含匹配。
+          description: 按姓名、登录邮箱、所持角色名包含匹配，不区分大小写。
           schema:
             type: string
             minLength: 1
             maxLength: 128
-        - name: roleId
-          in: query
-          required: false
-          description: 只列持有该角色的账号（可同时持有别的角色）；取值取 `listStaffRoleOptions`。
-          schema:
-            $ref: '#/components/schemas/RoleId'
         - name: status
           in: query
           required: false
@@ -84,9 +78,21 @@ paths:
         - name: partnerId
           in: query
           required: false
-          description: 按所属机构。
+          description: 按所属机构。供机构详情的「机构账号」与停用机构被 `308704` 挡下后的处理入口使用；员工管理页本身不提供按机构筛选。
           schema:
             $ref: '#/components/schemas/PartnerId'
+        - name: createdFrom
+          in: query
+          required: false
+          description: 创建日期起（含当日，平台运营时区的日）；与 `createdTo` 要给都给，只给一端 → `400`。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: createdTo
+          in: query
+          required: false
+          description: 创建日期止（含当日）。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
         - name: sortField
           in: query
           required: false
@@ -124,7 +130,8 @@ paths:
                 data:
                   - userId: usr_b07
                     loginId: bob@example.com
-                    displayName: Bob BD
+                    displayName: Bob Lee
+                    avatarKey: cartoon-07
                     roles:
                       - roleId: role_bd
                         name: BD
@@ -142,16 +149,16 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 邀请新建后台账号（发邀请邮件，对方设密后激活）
       description: |
-        录入登录邮箱、显示名、角色、数据范围与所属机构（可选；数据范围为 `partner` 时必填），系统向该邮箱发邀请邮件；对方在邀请链接落地页设密后账号才可登录，此前状态为 `INVITED`。邀请链接的有效期由平台设定。BD 与机构账号走同一入口，差别只在角色、数据范围与所属机构；所属机构建号后不可改。建号成功即为该账号发一枚推荐码。
+        录入登录邮箱、姓名、角色、数据范围与所属机构（可选；数据范围为 `partner` 时必填），系统向该邮箱发邀请邮件；对方在邀请链接落地页设密后账号才可登录，此前状态为 `INVITED`。邀请链接的有效期由平台设定。BD 与机构账号走同一入口，差别只在角色、数据范围与所属机构；所属机构建号后不可改。建号成功即为该账号发一枚推荐码。
 
-        登录邮箱属于已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户时，不新建用户，而是为该用户加上管理后台身份，同样返回 `201`：不发邀请邮件、不改其密码（对方已有密码），授予所给角色与数据范围后即可登录管理后台，状态为 `ACTIVE`；还没绑定验证器的，登录时先绑定。之后停用对两边同时生效；移除、加回只作用于管理后台身份。
+        登录邮箱属于已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户时，不新建用户，而是为该用户加上管理后台身份，同样返回 `201`：不发邀请邮件、不改其密码（对方已有密码），授予所给角色与数据范围后即可登录管理后台，状态为 `ACTIVE`；还没绑定验证器的，登录时先绑定。之后停用对两边同时生效；删除、加回只作用于管理后台身份。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `968001` 登录邮箱已被在册的后台账号使用。
-        - `308003` 登录邮箱属于已移除的后台账号，改为在列表里找到它加回（`restoreStaff`）。
+        - `308003` 登录邮箱属于已删除的后台账号，改为在「已删除」页签找到它加回（`restoreStaff`）。
         - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户，不能直接授予后台身份；先完成激活 / 验证或由运营启用。不发邀请，该用户状态不变。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
         - `308701` 所给 `partnerId` 不存在或已停用，不建账号。
@@ -203,46 +210,15 @@ paths:
         - 308007
         - 308701
         - 968001
-  /staff-exports:
-    post:
-      tags:
-        - staff
-      operationId: createStaffExport
-      x-required-privilege: opacc:user:view
-      summary: 导出后台账号列表（xlsx）
-      description: |
-        按所给筛选导出命中的全部账号，不只是当前页；筛选字段与 `listStaff` 相同，不传 `status` 时同样不含已移除的账号。同步返回文件流。
-
-        - 列与列表相同：登录邮箱、显示名、姓名、角色、账号状态、数据范围、所属机构、最近登录时间、创建时间；不含密码与验证器密钥。
-        - 表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
-
-        按读处理：不记操作审计，不挂幂等键。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/AcceptLanguage'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StaffListFilter'
-            example:
-              status: DISABLED
-      responses:
-        '200':
-          $ref: '#/components/responses/XlsxFile'
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
   /role-options:
     get:
       tags:
         - staff
       operationId: listStaffRoleOptions
       x-required-privilege: opacc:user:view
-      summary: 账号表单与列表筛选用的角色候选
+      summary: 账号表单用的角色候选
       description: |
-        全部管理后台角色（含停用的），每项标出操作者能不能把它分配给别人（`assignable`）：角色点集是操作者有效权限点的子集、且角色启用时为 `true`。列表的角色筛选用全部项，账号表单只让选 `assignable` 的。
+        全部管理后台角色（含停用的），每项标出操作者能不能把它分配给别人（`assignable`）：角色点集是操作者有效权限点的子集、且角色启用时为 `true`。账号表单只让选 `assignable` 的。
       responses:
         '200':
           description: OK
@@ -280,7 +256,7 @@ paths:
       operationId: getStaff
       x-required-privilege: opacc:user:view
       summary: 后台账号详情
-      description: 账号资料、角色、数据范围与机构、验证器与企业微信是否已绑定、登录 IP 白名单、最近登录时间。不含密码与验证器密钥。已移除的账号同样可读。
+      description: 账号资料（姓名、头像）、角色、数据范围与机构、时区、邀请人、验证器与企业微信是否已绑定、登录 IP 白名单、最近登录时间。不含密码与验证器密钥。已删除的账号同样可读。该员工最近的登录记录另调 `listLoginLogs` 带 `userId`（要 `opacc:login-log:view`）；名下商户的转交见商户与改派接口。
       responses:
         '200':
           description: OK
@@ -291,15 +267,17 @@ paths:
               example:
                 userId: usr_b07
                 loginId: bob@example.com
-                displayName: Bob BD
-                firstName: Bob
-                lastName: Lee
-                jobTitle: BD
+                displayName: Bob Lee
+                avatarKey: cartoon-07
                 roles:
                   - roleId: role_bd
                     name: BD
                 status: ACTIVE
                 dataScopeType: own_merchants
+                timeZone: America/Toronto
+                invitedBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
                 lastLoginAt: '2026-10-15T09:12:00Z'
                 createdAt: '2026-03-02T10:00:00Z'
                 mfaEnrolled: true
@@ -315,12 +293,13 @@ paths:
         - staff
       operationId: updateStaff
       x-required-privilege: opacc:user:manage
-      summary: 编辑后台账号（资料、角色、数据范围、登录 IP 白名单、登录邮箱）
+      summary: 编辑后台账号（姓名、角色、数据范围、时区、登录 IP 白名单、登录邮箱）
       description: |
         只提交要改的字段，一次提交全部生效或全部不生效。各字段的效果：
 
         - `roleIds`：整组换成所给的这组；角色与数据范围的改动对该账号已有会话的下一次请求即时生效。
         - `dataScopeType`：所属机构不可改；范围改为 `partner` 只允许有所属机构的账号。
+        - `timeZone`：发给该员工本人的邮件里的时刻按它写出；传 `null` 清空，清空后按 UTC 写出。不是有效的 IANA 时区名 → `400`。
         - `loginIpAllowlist`：整组置换；为他人保存不要求包含操作者当前 IP。
         - `loginEmail`：已激活账号不直接生效，向新邮箱发确认链接，当事人确认后才切换，确认前旧邮箱照常可登录、新邮箱不占用；再改会顶掉上一笔未确认的；该账号冷却内 → `966006`（`context.cooldownSeconds`）、不发链接、在途一笔不顶掉。邀请中的账号改邮箱 = 向新邮箱重发邀请、旧链接作废，受邀请重发冷却 → `966006`。
 
@@ -331,7 +310,7 @@ paths:
         - `308001` 对自己改角色、数据范围或登录邮箱。
         - `308002` 改角色会让系统不再有能管理账号、角色与凭据的在用账号。
         - `306007` 改成的角色、或该账号现有的角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308004` 账号已移除（先加回）。
+        - `308004` 账号已删除（先加回）。
         - `968001` 新登录邮箱已被别的账号使用。
         - `966006` 改登录邮箱发确认链接或重发邀请时冷却未过，按 `context.cooldownSeconds` 倒计时。
         - 范围为 `partner` 而没有所属机构、白名单格式不对 → `400`，不改动。
@@ -352,6 +331,10 @@ paths:
                     - role_ops
                     - role_finance
                   dataScopeType: all
+              timeZone:
+                summary: 设时区
+                value:
+                  timeZone: America/Toronto
               email:
                 summary: 改登录邮箱
                 value:
@@ -393,25 +376,27 @@ paths:
         - staff
       operationId: deleteStaff
       x-required-privilege: opacc:user:manage
-      summary: 移除后台账号（收回管理后台访问）
+      summary: 删除员工（收回管理后台访问）
       description: |
-        收回该账号的管理后台身份：它的管理后台会话即时失效，商户后台身份不受影响。之后不在默认列表里，按状态 `REMOVED` 可查到，可加回（`restoreStaff`）。已移除的再移除同样返回 `204`。
+        收回该账号的管理后台身份：它的管理后台会话即时失效，商户后台身份不受影响；记录不物理删除。之后不在「全部」等页签里，在「已删除」页签（`status=REMOVED`）可查到，可加回（`restoreStaff`）。已删除的再删除同样返回 `204`。
 
         **什么时候拒绝**：
 
-        - `308001` 移除自己；`308002` 移除后不再有能管理账号、角色与凭据的在用账号。
+        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未关户，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些主商户的商户码。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人数据范围外的商户不在转交列表里，要请能看到它的同事改派。
+        - `308001` 删除自己；`308002` 删除后不再有能管理账号、角色与凭据的在用账号。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
-          description: 已移除
+          description: 已删除
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 306007
         - 308001
         - 308002
+        - 308009
   /staff/{userId}/restoration:
     parameters:
       - $ref: '#/components/parameters/StaffUserId'
@@ -420,15 +405,15 @@ paths:
         - staff
       operationId: restoreStaff
       x-required-privilege: opacc:user:manage
-      summary: 加回已移除的后台账号（重新指定角色与数据范围）
+      summary: 加回已删除的后台账号（重新指定角色与数据范围）
       description: |
-        恢复已移除账号的管理后台身份，须重新指定角色与数据范围，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。加回时该账号没有生效推荐码则发一枚。
+        恢复已删除账号的管理后台身份，须重新指定角色与数据范围，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。加回时该账号没有生效推荐码则发一枚。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308004` 账号未被移除。
+        - `308004` 账号未被删除。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
         - `308701` 沿用的所属机构已停用，先启用机构。
         - 账号没有所属机构却选 `partner` → `400`。
@@ -492,7 +477,7 @@ paths:
 
         - `308001` 停用自己；`308002` 停用后不再有能管理账号、角色与凭据的在用账号。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
-        - `308004` 账号已移除，或还在邀请中。
+        - `308004` 账号已删除，或还在邀请中。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -578,7 +563,7 @@ paths:
 
         - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
         - `308001` 对自己的账号（本人改密走 `changeMyPassword`）。
-        - `308004` 账号还在邀请中（没有密码可重置，改为重发邀请）或已移除。
+        - `308004` 账号还在邀请中（没有密码可重置，改为重发邀请）或已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
         - 新密码不满足密码规则 → `400`。
       parameters:
@@ -637,7 +622,7 @@ paths:
 
         - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
         - `308001` 对自己的账号。
-        - `308004` 账号已移除。
+        - `308004` 账号已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -681,7 +666,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308004` 账号已移除。
+        - `308004` 账号已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -851,7 +836,7 @@ paths:
       x-required-privilege: opacc:login-log:view
       summary: 管理后台登录日志（筛选、分页，发生时间从新到旧）
       description: |
-        管理后台的每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。只读，没有删除或清空接口。保留期由平台设定，超出保留期的不再返回。
+        管理后台的每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。只读，没有删除或清空接口。保留期由平台设定，超出保留期的不再返回。员工详情的「最近登录」用本接口带该员工的 `userId`。
       parameters:
         - name: keyword
           in: query
@@ -861,6 +846,12 @@ paths:
             type: string
             minLength: 1
             maxLength: 128
+        - name: userId
+          in: query
+          required: false
+          description: 只列这一个账号的记录（员工详情用）。
+          schema:
+            $ref: '#/components/schemas/UserId'
         - name: result
           in: query
           required: false
@@ -1513,18 +1504,6 @@ components:
         type: string
         minLength: 1
         pattern: .*\S.*
-    AcceptLanguage:
-      name: Accept-Language
-      in: header
-      required: false
-      description: |
-        页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
-
-        响应带 `Content-Language` 的接口，实际用的语言以该头为准。
-      schema:
-        type: string
-        minLength: 2
-        maxLength: 256
   schemas:
     AccessGrantId:
       type: string
@@ -1559,7 +1538,7 @@ components:
         - `INVITED`：已邀请、尚未设密，不能登录。
         - `ACTIVE`：正常。
         - `DISABLED`：已停用，全平台不能登录。
-        - `REMOVED`：已移除管理后台身份，可加回。
+        - `REMOVED`：已删除（管理后台身份已收回），可加回。
     DataScopeType:
       type: string
       enum:
@@ -1585,26 +1564,14 @@ components:
           $ref: '#/components/schemas/RoleId'
         name:
           $ref: '#/components/schemas/RoleName'
-    StaffListFilter:
-      type: object
-      additionalProperties: false
-      description: 后台账号导出的筛选，字段与 `listStaff` 的同名查询参数相同；都不传 = 全部未移除的账号。
-      properties:
-        keyword:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: 按显示名、姓名、登录邮箱包含匹配。
-        roleId:
-          allOf:
-            - $ref: '#/components/schemas/RoleId'
-          description: 只导出持有该角色的账号；取值取 `listStaffRoleOptions`。
-        status:
-          $ref: '#/components/schemas/StaffStatus'
-        partnerId:
-          allOf:
-            - $ref: '#/components/schemas/PartnerId'
-          description: 按所属机构。
+    StaffTimeZone:
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: ^[A-Za-z][A-Za-z0-9_-]*(/[A-Za-z0-9_+-]+)*$
+      description: IANA 时区名，如 `America/Toronto`。服务端另核取值在 IANA 时区库的区域 ID 列表内：`UTC`、`Etc/UTC` 合法，`GMT+8`、`UTC+8` 这类偏移写法不合法。
+      examples:
+        - America/Toronto
     StaffSummary:
       type: object
       x-parent: true
@@ -1634,20 +1601,16 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: 名；没填过不返回本键。
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 128
-          description: 姓；没填过不返回本键。
+          description: 姓名。
+        avatarKey:
+          allOf:
+            - $ref: '#/components/schemas/AvatarKey'
+          readOnly: true
+          description: 本人所选头像；没选过不返回本键，前端显示默认头像。
         roles:
           type: array
           readOnly: true
-          description: 所持的管理后台角色；已移除的账号为空数组。
+          description: 所持的管理后台角色；已删除的账号为空数组。
           items:
             $ref: '#/components/schemas/RoleRef'
         status:
@@ -1674,14 +1637,14 @@ components:
             - mfaEnrolled
             - loginIpAllowlist
           properties:
-            phone:
-              $ref: '#/components/schemas/Phone'
-              description: 电话；没填过不返回本键。
-            jobTitle:
-              type: string
-              minLength: 1
-              maxLength: 64
-              description: 职务；没填过不返回本键。
+            timeZone:
+              allOf:
+                - $ref: '#/components/schemas/StaffTimeZone'
+              description: 时区；发给该员工本人的邮件里的时刻按它写出。没设不返回本键（按 UTC 写出）。
+            invitedBy:
+              $ref: '#/components/schemas/UserRef'
+              readOnly: true
+              description: 邀请人（发起建号的后台用户）；没有邀请人（不是经邀请建的号）不返回本键。
             mfaEnrolled:
               type: boolean
               readOnly: true
@@ -1712,20 +1675,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        phone:
-          $ref: '#/components/schemas/Phone'
-        jobTitle:
-          type: string
-          minLength: 1
-          maxLength: 64
+          description: 姓名。
         roleIds:
           type: array
           minItems: 1
@@ -1744,30 +1694,17 @@ components:
       type: object
       additionalProperties: false
       minProperties: 1
-      description: 编辑账号，只传要改的；电话与职务传 `null` 即清空。
+      description: 编辑账号，只传要改的；时区传 `null` 即清空。
       properties:
         displayName:
           type: string
           minLength: 1
           maxLength: 128
-        firstName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        lastName:
-          type: string
-          minLength: 1
-          maxLength: 128
-        phone:
+          description: 姓名。
+        timeZone:
           oneOf:
-            - $ref: '#/components/schemas/Phone'
+            - $ref: '#/components/schemas/StaffTimeZone'
             - type: 'null'
-        jobTitle:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 64
         loginEmail:
           type: string
           format: email
@@ -2107,16 +2044,18 @@ components:
         revokedBy:
           $ref: '#/components/schemas/UserRef'
           description: 仅 `REVOKED` 时返回。
-    RoleId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 角色标识。
     PartnerId:
       type: string
       minLength: 1
       maxLength: 32
       description: 机构标识。
+    LocalDate:
+      type: string
+      format: date
+      description: |
+        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
+      examples:
+        - '2026-08-01'
     DiagnosticDetail:
       type: string
       description: '**诊断描述的单一口径**——凡叫「detail / resultDetail」这类的字段都用本类型，语义只此一份、各处不再复述。 面向排查（日志 / 客服 / 配合 `traceId` 定位），**不是给终端用户看的文案、也不做本地化**。 **不要直接展示本字段，也不要拿它做分支依据**；用户可见文案与分支依据另有结构化来源 （失败响应看 `code`，`200` 响应体内的失败态看该端点自己的原因枚举）。'
@@ -2176,13 +2115,11 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
-    LocalDate:
+    MerchantCode:
       type: string
-      format: date
-      description: |
-        日期,`YYYY-MM-DD`。按字面值收发:展示直接用这个字符串,不要塞进 `Date` 再按浏览器时区渲染(负偏移时区会显示成前一天)。
-      examples:
-        - '2026-08-01'
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -2309,6 +2246,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     UserId:
       type: string
       minLength: 1
@@ -2319,6 +2262,17 @@ components:
       minLength: 1
       maxLength: 254
       description: 登录名：用户名或邮箱。新建或修改登录名时：符合邮箱格式的按邮箱处理；其余为用户名，须为去首尾空白后 1–64 个字符、不含空白与 `@`，比较不区分大小写、按输入的大小写保存。登录时按已保存的登录名匹配，不套这条形状规则（早期账号的用户名可能不满足它）。
+    AvatarKey:
+      type: string
+      pattern: ^[a-z0-9][a-z0-9-]{0,63}$
+      description: 头像：内置头像图库里那一张的标识，图库是前端静态资源。
+      examples:
+        - cartoon-07
+    RoleId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 角色标识。
     PartnerRef:
       type: object
       additionalProperties: false
@@ -2345,11 +2299,6 @@ components:
         展示由消费方按本地时区换算(浏览器端即浏览器时区)。
 
         需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
-    Phone:
-      type: string
-      pattern: ^\+[1-9]\d{1,14}$
-      maxLength: 16
-      description: 电话号码，**国际格式整串**（`+` + 国家码 + 正文号，如 `+16045550123`）——**一个字段装完，没有独立的区号字段**。 上界 16 = `+` 加最多 15 位数字（国际号码总长上限）；**服务端只校验这一条通用规则 + 区号在白名单内**， **不按区号分别限长**。前端按所选区号收窄输入位数属输入体验、不是契约约束。 渲染「区号下拉 + 号码框」两个控件时，用前端参考数据里的区号表做**最长前缀匹配**拆分本串。
     LoginIpAllowlist:
       type: array
       maxItems: 171
@@ -2366,6 +2315,19 @@ components:
         examples:
           - 10.0.0.0/24
           - 2001:db8::/32
+    UserRef:
+      type: object
+      additionalProperties: false
+      description: 一个平台用户的标识与显示名（列表与记录上展示「谁」）。
+      required:
+        - userId
+        - displayName
+      properties:
+        userId:
+          $ref: '#/components/schemas/UserId'
+        displayName:
+          type: string
+          minLength: 1
     WechatBindingSummary:
       type: object
       additionalProperties: false
@@ -2402,19 +2364,6 @@ components:
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
-    UserRef:
-      type: object
-      additionalProperties: false
-      description: 一个平台用户的标识与显示名（列表与记录上展示「谁」）。
-      required:
-        - userId
-        - displayName
-      properties:
-        userId:
-          $ref: '#/components/schemas/UserId'
-        displayName:
-          type: string
-          minLength: 1
     MerchantBrief:
       type: object
       additionalProperties: false
@@ -2433,11 +2382,6 @@ components:
       minLength: 1
       maxLength: 100
       description: 授权会话标识。
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
   responses:
     AdminBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见管理后台约定与 API 基础约定「错误响应体」。
@@ -2445,21 +2389,3 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorEnvelope'
-    XlsxFile:
-      description: Excel 文件（xlsx）
-      headers:
-        Content-Disposition:
-          required: true
-          description: '`attachment; filename=...xlsx`（下载；filename 编码 RFC 5987）。'
-          schema:
-            type: string
-        Content-Language:
-          required: true
-          description: 文件实际用的语言（BCP-47）。
-          schema:
-            type: string
-      content:
-        application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
-          schema:
-            type: string
-            format: binary

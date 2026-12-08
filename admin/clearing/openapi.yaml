@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.8.2
+  version: 2.8.3
   contact:
     name: 管理后台 BFF
   description: |
@@ -88,7 +88,7 @@ paths:
       x-required-privilege: clr:reconciliation:view
       summary: 通道账单与对账结果
       description: |
-        按账单日区间列出各通道的账单与对账结果，分页，按账单日从新到旧。日期范围按账单日（通道日），两端必填。同一通道同一账单日同一类账单只给当前生效的一份：重新对账后，旧的一份不再出现。
+        按账单日区间列出各通道的账单与对账结果，分页，按账单日从新到旧。日期范围按账单日（通道日），两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。同一通道同一账单日同一类账单只给当前生效的一份：重新对账后，旧的一份不再出现。
 
         每行带通道声明的汇总与各分类差异的待处理 / 已处理 / 已核销计数；`resultLevel` 是这份账单的结果档，见字段说明。
       parameters:
@@ -235,7 +235,7 @@ paths:
       x-required-privilege: clr:reconciliation:view
       summary: 对账差异列表
       description: |
-        按账单日区间列出对账差异，分页，按账单日从新到旧。日期范围按账单日，两端必填；跨度超过允许的最大查询窗口 → `400`。
+        按账单日区间列出对账差异，分页，按账单日从新到旧。日期范围按账单日，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
 
         平台订单号与商户只在平台有这一笔时给出；通道单边的差异没有平台订单号。核销时计入平台资损的差异带原因归属，向商户追回过的另带追回额与调账单号。
       parameters:
@@ -597,7 +597,7 @@ paths:
         本人数据范围内商户的、已转人工确认的退款，按 `confirmationState` 分两档：
 
         - `PENDING` 待确认（默认）：处于通道处理中且已转人工的退款，不按日期，按转人工时刻从新到旧。此时的 `total` 就是导航上的待确认数。
-        - `CONFIRMED` 已确认：已由人工确认结果的退款，按确认日期区间筛选（`from` / `to` 两端必填，跨度超过允许的最大查询窗口 → `400`），按确认时刻从新到旧。
+        - `CONFIRMED` 已确认：已由人工确认结果的退款，按确认日期区间筛选（`from` / `to` 两端必填，跨度超过允许的最大查询窗口〔最长 90 天，含起止两端〕→ `400`），按确认时刻从新到旧。
 
         两档都含已关户商户的退款。`PENDING` 时传了 `from` / `to` 不生效。已确认的行 `status` 是确认后的终态：`SUCCESS` = 确认通道已退，`FAILED`（`failureReason = UNCONFIRMED`）= 确认通道未退。
       parameters:
@@ -909,7 +909,7 @@ paths:
       x-required-privilege: clr:settlement:view
       summary: 清算记录（结算单列表）
       description: |
-        本人数据范围内商户的结算单，分页，按清算日从新到旧。日期范围按清算日，两端必填；跨度超过允许的最大查询窗口 → `400`。商户详情的「结算」页签用本接口并固定 `merchantId`。
+        本人数据范围内商户的结算单，分页，按清算日从新到旧。日期范围按清算日，两端必填；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。商户详情的「结算」页签用本接口并固定 `merchantId`。
 
         状态三种，按结算单自身互斥推导：`PENDING` 待出款（含已装进出款文件、文件还没被下载的，以及文件已下载但本张还没过账的）；`PAYING` 出款中（本张已出款，所在出款文件还没标记已付款）；`PAID` 已付款（本张已出款且所在出款文件已标记已付款，或 0 元结算单）。打入账户是装进出款文件那一刻该商户生效的结算账户，与所在出款文件一起记在结算单上；还没装进出款文件的结算单与 0 元结算单不返回 `payoutAccount` 与 `payoutFileId`。`settledAt` 是出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批时刻；待出款的不返回。
       parameters:
@@ -1104,7 +1104,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口、字段格式不对 → `400`。
+        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -1213,7 +1213,7 @@ paths:
       x-required-privilege: clr:payout:view
       summary: 出款文件列表
       description: |
-        按生成日期区间列出出款文件，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填。状态三种：`GENERATED` 已生成、`DOWNLOADED` 已下载、`PAID` 已付款；技术侧作废的文件不列出。渠道方执行的文件以首次投递成功为首次下载，不返回 `firstDownloadedBy`。
+        按生成日期区间列出出款文件，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。状态三种：`GENERATED` 已生成、`DOWNLOADED` 已下载、`PAID` 已付款；技术侧作废的文件不列出。渠道方执行的文件以首次投递成功为首次下载，不返回 `firstDownloadedBy`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1429,7 +1429,7 @@ paths:
       x-required-privilege: clr:channel-settlement:view
       summary: 通道结算单列表
       description: |
-        按结算日区间列出通道结算单，分页，按结算日从新到旧。日期范围按通道结算日，两端必填。按通道的小计另取 `getChannelSettlementSummary`，两者带同一组筛选。
+        按结算日区间列出通道结算单，分页，按结算日从新到旧。日期范围按通道结算日，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。按通道的小计另取 `getChannelSettlementSummary`，两者带同一组筛选。
 
         `awaitingDiscrepancyNote` 为真表示这张单有待说明的差异（核对结果不一致，或到账确认金额与通道声明净额不一致，且尚未说明）。
       parameters:
@@ -1505,7 +1505,7 @@ paths:
       x-required-privilege: clr:channel-settlement:view
       summary: 通道结算单按通道小计
       description: |
-        与 `listChannelSettlements` 用同一组筛选、基于同一批通道结算单，按通道（及结算币种）小计：通道声明净额合计、已确认到账的笔数与确认金额合计、未确认的笔数。没有命中的通道结算单时 `items` 为空数组。
+        与 `listChannelSettlements` 用同一组筛选、基于同一批通道结算单，按通道（及结算币种）小计：通道声明净额合计、已确认到账的笔数与确认金额合计、未确认的笔数。没有命中的通道结算单时 `items` 为空数组。跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1651,7 +1651,7 @@ paths:
       x-required-privilege: clr:remittance:view
       summary: 渠道方汇回单列表
       description: |
-        按到账日区间列出渠道方汇回单，分页，按到账日从新到旧。日期范围按到账日，两端必填。已冲销的单照常列出、带冲销时刻与冲销人。
+        按到账日区间列出渠道方汇回单，分页，按到账日从新到旧。日期范围按到账日，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。已冲销的单照常列出、带冲销时刻与冲销人。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1972,7 +1972,7 @@ paths:
       x-required-privilege: clr:report:view
       summary: T&T 对账文件列表
       description: |
-        按生成日期区间列出 T&T 对账文件与推送结果，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填。每个 KA 清算日生成线下与线上两份：线下覆盖 T&T 商户组全部商户，线上覆盖 T&T 线上商户清单所列商户，两份范围可重叠。每份含本期的成功收款与退款、退款受理后失败的回冲、本期创建且仍未成功的订单，另把上一期的成功收款、退款与回冲再报一次；本期 = 上一 KA 清算日（含）至生成当日（不含），各份本期首尾相接，上一期再报是有意的重复。
+        按生成日期区间列出 T&T 对账文件与推送结果，分页，按生成时刻从新到旧。日期范围按生成日期，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。每个 KA 清算日生成线下与线上两份：线下覆盖 T&T 商户组全部商户，线上覆盖 T&T 线上商户清单所列商户，两份范围可重叠。每份含本期的成功收款与退款、退款受理后失败的回冲、本期创建且仍未成功的订单，另把上一期的成功收款、退款与回冲再报一次；本期 = 上一 KA 清算日（含）至生成当日（不含），各份本期首尾相接，上一期再报是有意的重复。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -2318,7 +2318,7 @@ paths:
       x-required-privilege: clr:statement:view
       summary: 月度对账单列表
       description: |
-        本人数据范围内商户已出具的月度对账单（对账单文件已生成的才列），分页，按交易月从新到旧。交易月区间两端必填；跨度超过允许的最大查询窗口 → `400`。商户详情里查看时固定 `merchantId`。交易月取对账单出具时记下的值，之后不变。
+        本人数据范围内商户已出具的月度对账单（对账单文件已生成的才列），分页，按交易月从新到旧。交易月区间两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。商户详情里查看时固定 `merchantId`。交易月取对账单出具时记下的值，之后不变。
       parameters:
         - $ref: '#/components/parameters/FromMonth'
         - $ref: '#/components/parameters/ToMonth'
@@ -2485,7 +2485,7 @@ paths:
       x-required-privilege: clr:statement:view
       summary: 对账单税行汇总
       description: |
-        按交易月区间（两端必填）汇总已出具对账单的税：按交易月 × 税种 × 计税省 × 结算币种分组，给出税基合计、税额合计与涉及的对账单数。计税省、税种与税率取对账单出具时记下的值，商户之后改了进件省也不变。平台级汇总，不按数据可见范围过滤。按交易月从新到旧，同月按税种、计税省、币种排序；不分页。跨度超过允许的最大查询窗口 → `400`。
+        按交易月区间（两端必填）汇总已出具对账单的税：按交易月 × 税种 × 计税省 × 结算币种分组，给出税基合计、税额合计与涉及的对账单数。计税省、税种与税率取对账单出具时记下的值，商户之后改了进件省也不变。平台级汇总，不按数据可见范围过滤。按交易月从新到旧，同月按税种、计税省、币种排序；不分页。跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/FromMonth'
         - $ref: '#/components/parameters/ToMonth'
@@ -2532,7 +2532,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口 → `400`。
+        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -2566,7 +2566,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小区间后重试。
-        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口 → `400`。
+        - 交易月区间缺一端、`toMonth` 早于 `fromMonth`、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -2594,7 +2594,7 @@ paths:
       x-required-privilege: clr:fee-collection:view
       summary: 服务费收款记录
       description: |
-        本人数据范围内商户的服务费收款记录，分页，按到账日从新到旧。日期范围按到账日，两端必填；跨度超过允许的最大查询窗口 → `400`。带 `merchantId` 时另回该商户当前的应收服务费款 `feeReceivable`（应收按商户累计冲减，不按对账单分摊）。
+        本人数据范围内商户的服务费收款记录，分页，按到账日从新到旧。日期范围按到账日，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。带 `merchantId` 时另回该商户当前的应收服务费款 `feeReceivable`（应收按商户累计冲减，不按对账单分摊）。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -2765,7 +2765,7 @@ paths:
         **什么时候拒绝**：
 
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
-        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口、字段格式不对 → `400`。
+        - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）、字段格式不对 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -3077,7 +3077,7 @@ paths:
       x-required-privilege: clr:promotion:view
       summary: 营销账户记录
       description: |
-        本人数据范围内商户的营销账户操作（返利入账与取现），分页，按创建时刻从新到旧。日期范围按创建日期，两端必填；跨度超过允许的最大查询窗口 → `400`。只读：返利由系统按活动发放，取现由商户发起。营销账户余额见 `getMerchantFundOverview`。
+        本人数据范围内商户的营销账户操作（返利入账与取现），分页，按创建时刻从新到旧。日期范围按创建日期，两端必填；跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`。只读：返利由系统按活动发放，取现由商户发起。营销账户余额见 `getMerchantFundOverview`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -5772,6 +5772,11 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+    MerchantCode:
+      type: string
+      minLength: 1
+      maxLength: 20
+      description: 对外商户码。
     ErrorEnvelope:
       type: object
       description: 统一错误返回(错误响应体:结构化整数 code + detail + 可选 links;扩展 traceId/details/context)。
@@ -5898,6 +5903,12 @@ components:
             earliestAllowedDate:
               $ref: '#/components/schemas/LocalDate'
               description: 生效日不被允许时最早可选的生效日（`YYYY-MM-DD`）。
+            merchantCodes:
+              type: array
+              minItems: 1
+              description: 删除员工因名下仍有商户被拒时，挡住删除的主商户的商户码（页面据此列出还要改派哪些商户）。
+              items:
+                $ref: '#/components/schemas/MerchantCode'
     ChannelBrief:
       type: object
       additionalProperties: false
@@ -5998,11 +6009,6 @@ components:
       minLength: 1
       maxLength: 32
       description: 平台退款号。
-    MerchantCode:
-      type: string
-      minLength: 1
-      maxLength: 20
-      description: 对外商户码。
     RefundStatus:
       type: string
       enum:
