@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 收款产品 — 前端契约面
-  version: 2.8.7
+  version: 2.8.8
   contact:
     name: 商户后台 BFF
   description: |
@@ -43,6 +43,8 @@ paths:
         当前商户的店铺码：结算币种的标准码与预授权码恒有；商户在店铺码收款页上有能以 CNY 标价的已开通支付方式时另有 CNY 的标准码与预授权码；开通银联时另有银联码。第 1 项是主码，即结算币种的标准码，其余按返回顺序排列。
 
         `checkoutEnabled` 为 `false` 表示收银台收款已被平台关闭：码照常返回、可展示和下载，但付款人扫标准码、预授权码后付不了款（银联码不经收银台，不受影响），页面据此提示商户。
+
+        当前商户此刻不能收款时码同样照常返回、可展示和下载，付款人扫任一个码都付不了款；页面的「当前不能收款」提示看会话 `getCurrentSession` 的 `acceptingPayments`，与 `checkoutEnabled` 各说各的；切换当前商户后以 `switchCurrentMerchant` 返回的为准。
       responses:
         '200':
           description: 店铺码的各个码

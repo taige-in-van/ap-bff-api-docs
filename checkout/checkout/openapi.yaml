@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.12.6
+  version: 2.12.7
   contact:
     name: 收银台
   description: |
@@ -72,6 +72,8 @@ paths:
         - 账单：已付清为 `PAID`，已过 `invoice.expiresAt` 为 `EXPIRED`，商户当前不能用账单收款为 `INACTIVE`，其余为 `PAYABLE`；
         - 商品、票务：链接已停用或商户当前不能收这一产品为 `INACTIVE`，其余为 `PAYABLE`；
         - 礼卡：链接已停用或商户当前不能收这一产品为 `INACTIVE`，已过活动截止日为 `EXPIRED`，其余为 `PAYABLE`。
+
+        「商户当前不能收」含商户此刻整体暂停收款（码与链接本身照旧有效）：付款人扫码或打开链接、进入时就返回 `INACTIVE`，不等到发起支付才拒。
 
         码已删除（含账单已删除）时，带着有效会话令牌或 `resumeCode`、且该会话已有订单的照常认回，`state` 为 `INACTIVE`；编号不存在，或码已删除而没有可认回的会话，返回 `404`。
 

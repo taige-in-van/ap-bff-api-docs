@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.7.0
+  version: 2.7.1
   contact:
     name: 商户后台 BFF
   description: |
@@ -41,7 +41,7 @@ paths:
 
         排除之后，主商户、关联商户各按上面的顺序取前 1000 个，入驻中的商户也计在内，排除掉的不占名额。当前商户若未被排除、但排在它那一段的 1000 个之外，另外照样列在它按序的位置，不占这 1000 个；所以列表至多是主商户 1000 个、关联商户 1000 个，再加排在外面的当前商户 1 个。没列出的商户仍可切换（`switchCurrentMerchant` 按会话能进的商户判，不受本列表主商户、关联商户各只列前 1000 个的限制）。
 
-        - 已激活的商户 `status` 为 `ACTIVE`；未激活的返回入驻申请的状态（`DRAFT` / `UNDER_REVIEW` / `MORE_INFO_REQUIRED`）。
+        - 启用的商户（已激活、未冻结、未关户；冻结与关户的已在上面排除）`status` 为 `ACTIVE`；未激活的返回入驻申请的状态（`DRAFT` / `UNDER_REVIEW` / `MORE_INFO_REQUIRED`）。
         - 主子关系按此刻算：关联商户被运营解绑后即成为主商户、不再带 `parentMerchantId`，主商户的员工随即不再能进入它。
         - 当前商户以 `getCurrentSession` 的 `merchantId` 为准，本接口不返回。
         - 代登会话只列被代的那个商户。
@@ -550,7 +550,7 @@ components:
             - DRAFT
             - UNDER_REVIEW
             - MORE_INFO_REQUIRED
-          description: 已激活为 `ACTIVE`；未激活时是入驻申请的状态，与 `getOnboardingApplication` 的 `status` 同义。
+          description: 启用（已激活、未冻结、未关户）为 `ACTIVE`；未激活时是入驻申请的状态，与 `getOnboardingApplication` 的 `status` 同义。
     AddMerchantRequest:
       type: object
       additionalProperties: false

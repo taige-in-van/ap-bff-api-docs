@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.8.2
+  version: 2.9.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -296,6 +296,7 @@ paths:
                 locale: en
                 isOwner: true
                 merchantId: '1000023'
+                acceptingPayments: true
                 roleNames:
                   - Owner
                 privileges:
@@ -331,6 +332,7 @@ paths:
                 locale: en
                 isOwner: true
                 merchantId: '1000023'
+                acceptingPayments: true
                 roleNames:
                   - Owner
                 privileges:
@@ -348,7 +350,7 @@ paths:
       x-required-privilege: session
       summary: 切换当前商户
       description: |
-        把会话的当前商户切到目标商户，返回切换后的会话（`privileges` / `visibleModules` / `isOwner` 按新商户算；员工切到关联商户仍用自己在主商户的角色）。
+        把会话的当前商户切到目标商户，返回切换后的会话（`privileges` / `visibleModules` / `isOwner` / `acceptingPayments` 按新商户算；员工切到关联商户仍用自己在主商户的角色）。
 
         - 目标须是会话能进的商户（范围同 `listMerchants`，代登会话只有被代的那个商户）里 `ACTIVE` 的商户，不受 `listMerchants` 主商户、关联商户各只列前 1000 个的限制；在范围内但还没激活 → `409`·208003。
         - 目标不在这个范围内（不存在、不是登录者名下的、已删除、已冻结、关户、入驻被拒）→ 404。
@@ -378,6 +380,7 @@ paths:
                 locale: en
                 isOwner: true
                 merchantId: '1000024'
+                acceptingPayments: true
                 roleNames:
                   - Owner
                 privileges:
@@ -1636,6 +1639,7 @@ components:
         - locale
         - isOwner
         - merchantId
+        - acceptingPayments
         - privileges
         - roleNames
       properties:
@@ -1663,6 +1667,13 @@ components:
           $ref: '#/components/schemas/MerchantId'
           readOnly: true
           description: 当前商户内部 id
+        acceptingPayments:
+          type: boolean
+          readOnly: true
+          description: |
+            当前商户此刻能否收款。为 `false` 时付款人扫码或打开链接、账单后付不了款；商户后台各页、码与链接照常可看、可下载，页面可在合适位置提示当前不能收款，不展示原因。当前商户还在首次入驻中或入驻被拒时同样为 `false`。
+
+            与店铺码 `listStoreQrcodes` 的 `checkoutEnabled`（收银台收款是否被平台关闭）各说各的，互不推导。切换商户后重算。
         roleNames:
           type: array
           minItems: 1
