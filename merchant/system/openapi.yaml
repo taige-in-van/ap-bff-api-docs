@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 系统 — 前端契约面
-  version: 2.6.0
+  version: 2.7.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -10,7 +10,7 @@ info:
 
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
     - 代客建档续填页（免登录）取入驻候选的几个 `/config/*` 接口凭请求头 `X-Resume-Token` 里的续填令牌代替会话，不带 cookie、不要求 CSRF。
-    - 代客建档确认页（免登录）按码显示行业、MCC 与省州名时调 `listCountryOptions` / `listIndustryOptions`，凭请求头 `X-Confirmation-Token` 里的确认令牌代替会话，不带 cookie、不要求 CSRF。
+    - 代客建档确认页（免登录）按码显示行业、MCC、省州名与支付方式名、图标时调 `listCountryOptions` / `listIndustryOptions` / `listPaymentMethodCatalog`，凭请求头 `X-Confirmation-Token` 里的确认令牌代替会话，不带 cookie、不要求 CSRF。
     - 参考数据与当前商户无关；站内信与开发者接入以会话的当前商户为准、不看请求体，当前商户不可访问时返回 `409`·`208022`。
 servers:
   - url: /api/merchant/v1
@@ -268,6 +268,12 @@ paths:
         业务数据里的支付方式只给方式码或族，前端按码或族在这里取图标：同一族的各支付方式图标相同，按族取其中任一项即可。展示名按方式码先取前端多语言资源，取不到再用这里该项的 `displayName`。
 
         需要时就调，前端不必缓存。
+
+        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；代客建档确认页（免登录）同样调，按码显示支付方式名与图标，凭确认令牌（`onboardingConfirmationToken`）代替会话。令牌无效时回 `206018`（续填令牌情形同 `getOnboardingResume`，确认令牌情形同 `getOnboardingConfirmation`）。
+      security:
+        - cookieAuth: []
+        - onboardingResumeToken: []
+        - onboardingConfirmationToken: []
       responses:
         '200':
           description: OK
@@ -303,7 +309,8 @@ paths:
                     logoUrl: https://cdn.example.com/core/payment-method-logo/unionpay.png
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 206018
   /config/settlement:
     get:
       tags:
@@ -621,12 +628,12 @@ components:
       type: apiKey
       in: header
       name: X-Resume-Token
-      description: 代客建档续填页的续填令牌（同 `auth.openapi.yaml` 的 `onboardingResumeToken`）；只用于续填页 Business、Services、Settlement 步取候选的几个 `/config/*` 接口，令牌无效 → `206018`。
+      description: 代客建档续填页的续填令牌（同 `auth.openapi.yaml` 的 `onboardingResumeToken`）；只用于续填页 Business、Services、Settlement 步取候选与支付方式目录的几个 `/config/*` 接口，令牌无效 → `206018`。
     onboardingConfirmationToken:
       type: apiKey
       in: header
       name: X-Confirmation-Token
-      description: 代客建档确认页的确认令牌（同 `auth.openapi.yaml` 的 `onboardingConfirmationToken`）；只用于确认页按码显示行业、MCC 与省州名的 `listCountryOptions`、`listIndustryOptions` 两个接口，令牌无效 → `206018`。
+      description: 代客建档确认页的确认令牌（同 `auth.openapi.yaml` 的 `onboardingConfirmationToken`）；只用于确认页按码显示行业、MCC、省州名与支付方式名、图标的 `listCountryOptions`、`listIndustryOptions`、`listPaymentMethodCatalog` 三个接口，令牌无效 → `206018`。
   schemas:
     CatalogPaymentMethod:
       type: object

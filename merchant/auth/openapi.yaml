@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.9.0
+  version: 2.12.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -33,7 +33,7 @@ tags:
     description: 账号开通（公开、无会话）：自助注册与邮箱激活（提交注册建待验证账号并发验证邮件，邮件链接落地页输注册密码后激活，含重发验证邮件；经推荐链接进入时先判推荐码）；受邀员工在邀请链接落地页设密激活；员工在确认链接落地页确认 Owner 改的新登录邮箱。都不建会话。
   - name: onboarding-confirmation
     x-displayName: 代客建档确认页
-    description: 工作人员代为建档后，Owner 凭确认邮件里的链接免登录核对资料与合同，签署提交或提异议。不建会话。
+    description: 工作人员代为建档后，Owner 凭确认邮件里的链接免登录核对资料、议价条款与合同，签署提交或提异议。不建会话。
   - name: onboarding-resume
     x-displayName: 代客建档续填页
     description: 工作人员代为建档后，Owner 凭继续填写邮件里的链接免登录查看并补填入驻资料与文件，提交后收到确认邮件。不建会话。
@@ -809,9 +809,9 @@ paths:
       tags:
         - onboarding-confirmation
       operationId: getOnboardingConfirmation
-      summary: 取代客建档确认页内容（申请资料与合同）
+      summary: 取代客建档确认页内容（申请资料、议价条款与合同）
       description: |
-        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回运营代填的申请资料与待签合同，供 Owner 核对。打开页面、刷新与重复读取都不消费令牌。
+        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回运营代填的申请资料、议价条款与待签合同，供 Owner 核对；确认页据议价条款列费率表。打开页面、刷新与重复读取都不消费令牌。
 
         资料文件只给文件名、不给访问地址；合同用 `contractUrl` 预览或下载，地址短时有效，过期后重新读取本接口拿新的。
 
@@ -828,11 +828,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/OnboardingConfirmation'
               example:
+                merchantCode: C3BM68
                 tradeName: Maple Vet Clinic
                 legalName: Maple Veterinary Inc.
                 ownerName: Jane Doe
                 ownerEmail: owner@maplevet.example.com
+                requestedByName: Alex Sample
                 steps:
+                  services:
+                    selectedPaymentMethods:
+                      - wechat_instore
+                      - alipay_online
                   business:
                     currency: CAD
                     country: CA
@@ -843,6 +849,13 @@ paths:
                       fileName: incorporation.pdf
                     docOwnerId:
                       fileName: owner-id.jpg
+                terms:
+                  feeTerms:
+                    - paymentMethod: wechat_instore
+                      rate:
+                        percentageRate: '0.022'
+                        fixedFee: '0'
+                  billingModel: standard
                 contractUrl: https://files.example.com/o/c71e04ab?exp=1755331200&sig=REDACTED&disp=inline
                 expiresAt: '2026-10-24T15:00:00Z'
         default:
@@ -942,7 +955,7 @@ paths:
       operationId: disputeOnboardingConfirmation
       summary: 对代填资料提异议（不签署）
       description: |
-        Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署；为其建档的工作人员收到通知后改资料并重新发确认邮件。页面展示已提交异议。
+        Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署；发起本次确认的工作人员收到通知后改资料并重新发确认邮件。页面展示已提交异议，并提示已发给该工作人员（`getOnboardingConfirmation` 返回 `requestedByName` 时点名）。
 
         确认令牌就是这次提交的去重依据：令牌一经提异议即失效，重复提交得到 `206018`。
 
@@ -1007,6 +1020,8 @@ paths:
                   - business
                 readonlyFields:
                   - contact.email
+                salesName: Alex Sample
+                salesPartnerName: Example Partner Inc.
                 steps:
                   contact:
                     email: owner@maplevet.example.com
@@ -1218,7 +1233,7 @@ components:
     OnboardingResume:
       type: object
       additionalProperties: false
-      description: 续填页内容：草稿申请当前的入驻五步资料与议价条款（只读）。不含退款密码。
+      description: 续填页内容：草稿申请当前的入驻五步资料、议价条款与归属销售（只读）。不含退款密码。
       required:
         - merchantCode
         - completedSteps
@@ -1247,6 +1262,16 @@ components:
             type: string
         steps:
           $ref: '#/components/schemas/ApplicationSteps'
+        salesName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 本商户此刻的归属销售的姓名，Contact 步只读显示。没有归属销售，或该销售账号已删除、没有设姓名时不返回本键，页面不显示这一格。
+        salesPartnerName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 归属销售所属机构的名称，Contact 步只读显示。Platform 直营或没有归属销售时不返回本键，页面显示 Platform。
         terms:
           $ref: '#/components/schemas/ApplicationTermsStep'
           description: 工作人员录入的议价条款，只读；未录入时不返回本键。
@@ -1274,14 +1299,19 @@ components:
       type: object
       additionalProperties: false
       required:
+        - merchantCode
         - tradeName
         - legalName
         - ownerName
         - ownerEmail
         - steps
+        - terms
         - contractUrl
         - expiresAt
       properties:
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+          description: 对外商户号；签署完成页显示。
         tradeName:
           type: string
           minLength: 1
@@ -1298,8 +1328,16 @@ components:
           type: string
           format: email
           description: Owner 邮箱。
+        requestedByName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 发起本次确认的工作人员姓名；Owner 提异议后，异议通知发给此人，页面提示异议已发给他。该工作人员账号已删除或没有设姓名时不返回本键，页面改用通用说法、不点名。
         steps:
           $ref: '#/components/schemas/OnboardingConfirmationSteps'
+        terms:
+          $ref: '#/components/schemas/ApplicationTermsStep'
+          description: 运营录入的议价条款，只读，与合同所列一致，总返回：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行不返回，没有时为空数组；`billingModel` 总带，未设即 `standard`（轧差）。所选支付方式没有条款行的按标准费率开通。
         contractUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 待签合同的短时效访问地址，不要持久化、不要分享。
@@ -2276,6 +2314,77 @@ components:
           type: boolean
           readOnly: true
           description: 是否已设 Refund PIN（write-only PIN 不回显，前端据此判断 Step 4 PIN 是否完成；跨设备恢复）。
+    FeeRateEntryPoint:
+      type: string
+      enum:
+        - plugin_shopify
+        - plugin_allvalue
+      description: 费率专用行所属的插件入口。AllValue 小红书单不设专用费率行，按 AllValue 费率加商户的小红书上浮计费，卡类不加上浮。
+    FeeRateWrite:
+      type: object
+      additionalProperties: false
+      description: 写入商户费率时给出的费率：比例费率、固定单笔费与固定费免收截止日。
+      required:
+        - percentageRate
+        - fixedFee
+      properties:
+        percentageRate:
+          type: string
+          pattern: ^0(\.[0-9]{1,4})?$
+          description: 比例费率，小数、最多四位小数（即百分数两位，`0.0225` = 2.25%）；须大于 0，为 0 → 通用 `400`。
+          examples:
+            - '0.022'
+        fixedFee:
+          type: string
+          pattern: ^[0-9]+$
+          description: 固定单笔费，商户结算币种最小单位整数串；没有为 `0`。
+          examples:
+            - '30'
+        fixedFeeWaivedUntil:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 固定单笔费免收截止日（含）；不带 = 不免。
+    ApplicationFeeTerm:
+      type: object
+      additionalProperties: false
+      required:
+        - paymentMethod
+        - rate
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        entryPoint:
+          allOf:
+            - $ref: '#/components/schemas/FeeRateEntryPoint'
+          description: 专用行所属的插件入口；不带即通用行。
+        rate:
+          $ref: '#/components/schemas/FeeRateWrite'
+    BillingModel:
+      type: string
+      enum:
+        - standard
+        - postpaid
+      description: 手续费结算模式：`standard` 轧差（从结算款里扣）、`postpaid` 月结。
+    ApplicationTermsStep:
+      type: object
+      description: |
+        议价条款步，只用于代客建档的入驻申请。
+
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
+        - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
+        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
+        - `billingModel` 不传即轧差。
+      additionalProperties: false
+      properties:
+        feeTerms:
+          type: array
+          description: 约定费率，一行一个支付方式（或其插件入口专用行）。
+          items:
+            $ref: '#/components/schemas/ApplicationFeeTerm'
+        billingModel:
+          allOf:
+            - $ref: '#/components/schemas/BillingModel'
+          description: 手续费结算模式；不传即轧差。
     WebUrl:
       type: string
       pattern: ^https?://\S+$
@@ -2363,77 +2472,6 @@ components:
           $ref: '#/components/schemas/SettlementStepRead'
         documents:
           $ref: '#/components/schemas/DocumentsStepRead'
-    FeeRateEntryPoint:
-      type: string
-      enum:
-        - plugin_shopify
-        - plugin_allvalue
-      description: 费率专用行所属的插件入口。AllValue 小红书单不设专用费率行，按 AllValue 费率加商户的小红书上浮计费，卡类不加上浮。
-    FeeRateWrite:
-      type: object
-      additionalProperties: false
-      description: 写入商户费率时给出的费率：比例费率、固定单笔费与固定费免收截止日。
-      required:
-        - percentageRate
-        - fixedFee
-      properties:
-        percentageRate:
-          type: string
-          pattern: ^0(\.[0-9]{1,4})?$
-          description: 比例费率，小数、最多四位小数（即百分数两位，`0.0225` = 2.25%）；须大于 0，为 0 → 通用 `400`。
-          examples:
-            - '0.022'
-        fixedFee:
-          type: string
-          pattern: ^[0-9]+$
-          description: 固定单笔费，商户结算币种最小单位整数串；没有为 `0`。
-          examples:
-            - '30'
-        fixedFeeWaivedUntil:
-          allOf:
-            - $ref: '#/components/schemas/LocalDate'
-          description: 固定单笔费免收截止日（含）；不带 = 不免。
-    ApplicationFeeTerm:
-      type: object
-      additionalProperties: false
-      required:
-        - paymentMethod
-        - rate
-      properties:
-        paymentMethod:
-          $ref: '#/components/schemas/PaymentMethod'
-        entryPoint:
-          allOf:
-            - $ref: '#/components/schemas/FeeRateEntryPoint'
-          description: 专用行所属的插件入口；不带即通用行。
-        rate:
-          $ref: '#/components/schemas/FeeRateWrite'
-    BillingModel:
-      type: string
-      enum:
-        - standard
-        - postpaid
-      description: 手续费结算模式：`standard` 轧差（从结算款里扣）、`postpaid` 月结。
-    ApplicationTermsStep:
-      type: object
-      description: |
-        议价条款步，只用于代客建档的入驻申请。
-
-        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
-        - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
-        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
-        - `billingModel` 不传即轧差。
-      additionalProperties: false
-      properties:
-        feeTerms:
-          type: array
-          description: 约定费率，一行一个支付方式（或其插件入口专用行）。
-          items:
-            $ref: '#/components/schemas/ApplicationFeeTerm'
-        billingModel:
-          allOf:
-            - $ref: '#/components/schemas/BillingModel'
-          description: 手续费结算模式；不传即轧差。
     BusinessStep:
       type: object
       description: Business 步（向导第 2 步）。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在 Services 步保存与提交时校验）。
