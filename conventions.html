@@ -45,7 +45,7 @@
 2. `listMerchants`（`GET /merchants`）→ 当前商户**在列表里**就按它的 `status` 分流：`ACTIVE` 进商户后台，`DRAFT` / `MORE_INFO_REQUIRED` 进入驻向导，`UNDER_REVIEW` 进审核状态页；**不在列表里**（被拒的商户不进列表）调 `getOnboardingApplication`（`GET /merchants/{merchantId}/application`），`REJECTED` 进拒绝结果页——申请接口按「登录者名下的商户、未删除」授权，比列表宽，被拒、已冻结的商户也能读。
 3. 进商户后台时落 Dashboard；按 `privileges` / `visibleModules` 看不到 Dashboard 时，落侧边栏里第一个能看到的页面（前端自行决定，服务端不下发落地页）。
 
-> 当前商户在会话期间被冻结或删除时，由服务端在下一次 `getCurrentSession` 换一个，或在一个都取不到时结束会话（`208028`），前端不做判断。
+> 当前商户在会话期间被冻结、关户或删除时，由服务端在下一次 `getCurrentSession` 换一个，或在一个都取不到时结束会话（`208028`），前端不做判断。
 >
 > 邮箱激活不建会话：激活成功后用户回登录页用密码登录，再从第 1 步起步。
 

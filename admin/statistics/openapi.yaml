@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.4.3
+  version: 2.5.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -175,9 +175,9 @@ paths:
       x-required-privilege: stat:dashboard:view
       summary: 运营首页商户数
       description: |
-        可见范围内的商户数。商户总数与已激活商户数按当前状态计、不含已关户商户、不随所选区间回溯；两项新增按发生计，含之后已关户的商户：
+        可见范围内的商户数。商户总数与已激活商户数按当前状态计、不含已删除商户、不随所选区间回溯；两项新增按发生计，含之后已删除的商户：
 
-        - `merchantCount`：商户总数（未关户，含子商户）。
+        - `merchantCount`：商户总数（未删除，含子商户）。
         - `activatedMerchantCount`：已激活商户数。
         - `newlyActivatedCount`：激活时刻落在所选区间内的商户数（区间按平台的日界）；所选区间只作用于本项。
         - `newlyQualifiedCount`：本月新增达标商户数（达标的清算日落在本月）。
@@ -326,7 +326,7 @@ paths:
         - 未清算金额 `unsettledAmount` = 该商户当前的待结算，与清算结算页商户资金概览的「待结算」同口径、同为现值。
         - 基础信息 `basicInfo`：商户码、经营名、法定名称、此刻生效的所属机构与归属销售、开户时间（激活时刻）。各支付方式的通道子商户号与清算记录不在本接口：有 `chcfg:config:view` 的另调 `listMerchantChannelContracts`，有 `clr:settlement:view` 的另调 `listSettlementBatches`（固定该商户），没有对应权限的不调、页面不显示该块。
 
-        商户不存在或不在本人数据范围内 → `404`。
+        商户不存在、已删除或不在本人数据范围内 → `404`。
       responses:
         '200':
           description: OK
@@ -859,7 +859,7 @@ paths:
       x-required-privilege: stat:credit-merchant:view
       summary: 授信退款商户
       description: |
-        本人数据范围内授信额度大于 0 的商户（含已关户），分页，按商户码排序：商户、商户状态、关户时刻（已关户的才有）、授信额度、应收商户款、剩余授信（与商户资金概览同口径，均为现值）。可按商户码精确筛选。
+        本人数据范围内授信额度大于 0 的商户，分页，按商户码排序：商户、商户状态、授信额度、应收商户款、剩余授信（与商户资金概览同口径，均为现值）。可按商户码精确筛选。
       parameters:
         - name: merchantCode
           in: query
@@ -1575,7 +1575,7 @@ components:
       name: merchantId
       in: path
       required: true
-      description: 商户标识。不存在或不在本人数据范围内 → `404`。
+      description: 商户标识。不存在、已删除或不在本人数据范围内 → `404`。
       schema:
         $ref: '#/components/schemas/MerchantId'
     PartnerIdPath:
@@ -1788,7 +1788,7 @@ components:
         merchantCount:
           type: integer
           minimum: 0
-          description: 商户总数（未关户，含子商户）。
+          description: 商户总数（未删除，含子商户）。
         activatedMerchantCount:
           type: integer
           minimum: 0
@@ -1796,11 +1796,11 @@ components:
         newlyActivatedCount:
           type: integer
           minimum: 0
-          description: 所选区间内新激活的商户数，含之后已关户的。
+          description: 所选区间内新激活的商户数，含之后已删除的。
         newlyQualifiedCount:
           type: integer
           minimum: 0
-          description: 本月新增达标商户数，含之后已关户的。
+          description: 本月新增达标商户数，含之后已删除的。
     EntryPointDistribution:
       type: object
       additionalProperties: false
@@ -2403,10 +2403,6 @@ components:
           $ref: '#/components/schemas/MerchantCode'
         merchantStatus:
           $ref: '#/components/schemas/MerchantStatus'
-        closedAt:
-          $ref: '#/components/schemas/Timestamp'
-          readOnly: true
-          description: 关户时刻；未关户不返回本键。
         creditLimit:
           $ref: '#/components/schemas/Money'
           description: 授信额度。
@@ -3131,8 +3127,9 @@ components:
       enum:
         - PENDING_ACTIVATION
         - ACTIVE
+        - SUSPENDED
         - FROZEN
-      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。关户不改商户状态，已关户另看所在对象的关户时刻（`closedAt`）。
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `SUSPENDED` 关户档 / `FROZEN` 已冻结。已删除的商户在本后台不出现。
     WebUrl:
       type: string
       pattern: ^https?://\S+$

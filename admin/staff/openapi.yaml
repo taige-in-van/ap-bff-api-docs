@@ -1,23 +1,23 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.9.3
+  version: 2.11.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（员工管理列表与详情、邀请建号、编辑、改登录邮箱、停用启用、删除加回、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
+    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（员工管理列表与详情、邀请建号、编辑、改登录邮箱、停用启用、删除、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
-    - 建号、编辑账号、加回、为他人重置密码、建角色、建临时授权挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
+    - 建号、编辑账号、`restoreStaff`、为他人重置密码、建角色、建临时授权挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
     - 带版本的写（改角色、改预设角色）以版本防并发覆盖、不挂幂等键；天然幂等的置值与删除（改账号状态、删除账号、重置验证器、解锁、强制下线、撤销授权）不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **权限边界**（服务端校验）：
 
     - 后台账号管理是平台级页面，不受数据可见范围限制。
-    - 逐个角色判，每个角色的点集都必须是操作者有效权限点集合的子集（可以相同）。用在三处：建号给的每个角色、编辑改成的每个角色、被操作账号现有的每个角色——不能对权限比自己宽的账号做编辑、改登录邮箱、停用启用、删除加回、重置密码、重置验证器、解锁、重发邀请。不满足 → `403`·`306007`。
+    - 逐个角色判，每个角色的点集都必须是操作者有效权限点集合的子集（可以相同）。用在三处：建号给的每个角色、编辑改成的每个角色、被操作账号现有的每个角色——不能对权限比自己宽的账号做编辑、改登录邮箱、停用启用、删除、重置密码、重置验证器、解锁、重发邀请。不满足 → `403`·`306007`。
     - 给他人设的数据范围不得宽于操作者自己的范围 → 否则 `403`·`306009`。
     - 不能对自己做停用、删除、改角色、改数据范围、改登录邮箱、重置密码、重置验证器 → `403`·`308001`。
     - 停用、删除、改角色、停用角色、改角色点集，若会使系统不再有同时持 `opacc:user:manage`、`rbac:role:manage`、`opacc:credential:manage` 的正常在册账号 → `409`·`308002`。
@@ -29,7 +29,7 @@ security:
 tags:
   - name: staff
     x-displayName: 后台账号
-    description: 后台账号（员工管理）：列表与详情、邀请建号、编辑、停用启用、删除加回、为他人重置密码 / 验证器 / 解锁、为他人指定临时授权。
+    description: 后台账号（员工管理）：列表与详情、邀请建号、编辑、停用启用、删除、为他人重置密码 / 验证器 / 解锁、为他人指定临时授权。
   - name: sessions
     x-displayName: 在线会话
     description: 在线会话（管理后台与商户后台，含代登会话）与强制下线。
@@ -58,9 +58,9 @@ paths:
         - staff
       operationId: listStaff
       x-required-privilege: opacc:user:view
-      summary: 员工管理列表（按状态分页签、搜索、按创建日期筛、排序、分页）
+      summary: 员工管理列表（按状态多选筛、搜索、按创建日期筛、排序、分页）
       description: |
-        员工管理列表。页签对应 `status`：「全部」不传（不含已删除的账号）、「在职」`ACTIVE`、「待激活」`INVITED`、「已停用」`DISABLED`、「已删除」`REMOVED`（在这里查到已删除的账号并加回）。
+        员工管理列表。已删除的员工不在列表里。
       parameters:
         - name: keyword
           in: query
@@ -73,8 +73,17 @@ paths:
         - name: status
           in: query
           required: false
+          description: 按状态，可多选：「在职」`ACTIVE`、「待激活」`INVITED`、「已停用」`DISABLED`；不传 = 全部。
+          style: form
+          explode: true
           schema:
-            $ref: '#/components/schemas/StaffStatus'
+            type: array
+            items:
+              type: string
+              enum:
+                - INVITED
+                - ACTIVE
+                - DISABLED
         - name: partnerId
           in: query
           required: false
@@ -96,13 +105,14 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传。按 `lastLoginAt` 排序时从未登录的恒在末尾。
+          description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传。按 `lastLoginAt` 排序时从未登录的恒在末尾。`invitedFirst` = 待激活的排在其余之前，两部分内各按创建时间从早到晚，`sortOrder` 对它无效。
           schema:
             type: string
             enum:
               - createdAt
               - lastLoginAt
               - displayName
+              - invitedFirst
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -151,17 +161,25 @@ paths:
       description: |
         录入登录邮箱、姓名、角色、数据范围与所属机构（可选；数据范围为 `partner` 时必填），系统向该邮箱发邀请邮件；对方在邀请链接落地页设密后账号才可登录，此前状态为 `INVITED`。邀请链接的有效期由平台设定。BD 与机构账号走同一入口，差别只在角色、数据范围与所属机构；所属机构建号后不可改。建号成功即为该账号发一枚推荐码。
 
-        登录邮箱属于已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户时，不新建用户，而是为该用户加上管理后台身份，同样返回 `201`：不发邀请邮件、不改其密码（对方已有密码），授予所给角色与数据范围后即可登录管理后台，状态为 `ACTIVE`；还没绑定验证器的，登录时先绑定。之后停用对两边同时生效；删除、加回只作用于管理后台身份。
+        登录邮箱属于已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户时，不新建用户，而是为该用户加上管理后台身份，同样返回 `201`：不发邀请邮件、不改其密码（对方已有密码），授予所给角色与数据范围后即可登录管理后台，状态为 `ACTIVE`；还没绑定验证器的，登录时先绑定。之后停用对两边同时生效；删除只作用于管理后台身份。
+
+        登录邮箱属于已删除的后台账号时，按新邀请处理，同样返回 `201`，账号回到列表：姓名、角色、数据范围与登录 IP 白名单取本次所给，时区回到未设，原账号的角色与数据范围不沿用。所属机构沿用原账号、不可改，所给 `partnerId` 须与之相同（原账号是总部账号的不传）。
+
+        - 原账号只用于管理后台的：原密码与验证器作废，状态为 `INVITED`，向该邮箱发邀请邮件、此前的链接作废。
+        - 该用户还在商户后台使用、账号正常的：同上面已有用户，沿用其密码与验证器，不发邀请邮件，状态为 `ACTIVE`。
+        - 该用户还在商户后台使用、尚未设密的：重发邀请邮件、此前的链接作废（距上次发出未过重发冷却的这次不发，稍后可重发邀请）；已设过密码但待验证或已停用的，同下面 `308007`。
+
+        删除前已停用的，再邀请后仍为 `DISABLED`，需另行启用。原账号还有生效推荐码的不再发新码。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `968001` 登录邮箱已被在册的后台账号使用。
-        - `308003` 登录邮箱属于已删除的后台账号，改为在「已删除」页签找到它加回（`restoreStaff`）。
         - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户，不能直接授予后台身份；先完成激活 / 验证或由运营启用。不发邀请，该用户状态不变。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308701` 所给 `partnerId` 不存在或已停用，不建账号。
+        - `308010` 登录邮箱属于已删除的后台账号，所给 `partnerId` 与原账号的所属机构不同（含一边是总部）：所属机构不可改，换一个登录邮箱建号。不改动。
+        - `308701` 所给 `partnerId` 不存在或已停用，不建账号；登录邮箱属于已删除的后台账号时看原账号的所属机构，已停用的先启用机构。
         - 数据范围为 `partner` 却没给 `partnerId`、白名单格式不对 → `400`，不建账号。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -206,8 +224,8 @@ paths:
       x-error-codes:
         - 306007
         - 306009
-        - 308003
         - 308007
+        - 308010
         - 308701
         - 968001
   /role-options:
@@ -256,7 +274,7 @@ paths:
       operationId: getStaff
       x-required-privilege: opacc:user:view
       summary: 后台账号详情
-      description: 账号资料（姓名、头像）、角色、数据范围与机构、时区、邀请人、验证器与企业微信是否已绑定、登录 IP 白名单、最近登录时间。不含密码与验证器密钥。已删除的账号同样可读。该员工最近的登录记录另调 `listLoginLogs` 带 `userId`（要 `opacc:login-log:view`）；名下商户的转交见商户与改派接口。
+      description: 账号资料（姓名、头像）、角色、数据范围与机构、时区、邀请人、验证器与企业微信是否已绑定、登录 IP 白名单、最近登录时间。不含密码与验证器密钥。已删除的账号同样可读。该员工最近的登录记录另调 `listLoginLogs` 带 `client = admin` 与 `userId`（要 `opacc:login-log:view`）；名下商户的转交见商户与改派接口。
       responses:
         '200':
           description: OK
@@ -310,7 +328,7 @@ paths:
         - `308001` 对自己改角色、数据范围或登录邮箱。
         - `308002` 改角色会让系统不再有能管理账号、角色与凭据的在用账号。
         - `306007` 改成的角色、或该账号现有的角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308004` 账号已删除（先加回）。
+        - `308004` 账号已删除。
         - `968001` 新登录邮箱已被别的账号使用。
         - `966006` 改登录邮箱发确认链接或重发邀请时冷却未过，按 `context.cooldownSeconds` 倒计时。
         - 范围为 `partner` 而没有所属机构、白名单格式不对 → `400`，不改动。
@@ -378,11 +396,11 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 删除员工（收回管理后台访问）
       description: |
-        收回该账号的管理后台身份：它的管理后台会话即时失效，商户后台身份不受影响；记录不物理删除。之后不在「全部」等页签里，在「已删除」页签（`status=REMOVED`）可查到，可加回（`restoreStaff`）。已删除的再删除同样返回 `204`。
+        收回该账号的管理后台身份：它的管理后台会话即时失效，发给它的管理后台邀请与重置密码链接随之失效，商户后台身份不受影响；记录不物理删除。之后不在员工列表里；以同一登录邮箱再邀请（`createStaff`）按新邀请处理。已删除的再删除同样返回 `204`。
 
         **什么时候拒绝**：
 
-        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未关户，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户不列，全不可见时不带此键。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人看不到的商户（数据范围外或看不到的 KA 商户）不在转交列表里，要请能看到它的同事改派。
+        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未删除，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户不列，全不可见时不带此键。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人看不到的商户（数据范围外或看不到的 KA 商户）不在转交列表里，要请能看到它的同事改派。
         - `308001` 删除自己；`308002` 删除后不再有能管理账号、角色与凭据的在用账号。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
@@ -407,13 +425,15 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 加回已删除的后台账号（重新指定角色与数据范围）
       description: |
-        恢复已删除账号的管理后台身份，须重新指定角色与数据范围，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。加回时该账号没有生效推荐码则发一枚。
+        管理后台页面不出此入口：页面上对已删除员工的登录邮箱再邀请（`createStaff`），按新邀请处理。
+
+        恢复已删除账号的管理后台身份，须重新指定角色与数据范围，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。加回时该账号没有生效推荐码则发一枚。只用于管理后台的账号删除后不能加回，只能以同一登录邮箱再邀请。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308004` 账号未被删除。
+        - `308004` 账号未被删除，或该账号只用于管理后台、删除后已不能加回（以同一登录邮箱再邀请）。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
         - `308701` 沿用的所属机构已停用，先启用机构。
         - 账号没有所属机构却选 `partner` → `400`。
@@ -740,7 +760,7 @@ paths:
       x-required-privilege: opacc:session:view
       summary: 在线会话列表（管理后台与商户后台，含代登会话）
       description: |
-        当前有效的会话，按登录时刻从新到旧，一次登录一行。管理后台来源只列未作废、未到期且未闲置失效的会话。一次只列一种来源（`client` 必填），两种来源不混合分页。代登会话归商户后台来源，带代登人与被代商户。
+        当前有效的会话，按登录时刻从新到旧，一次登录一行。已闲置失效的管理后台会话不会立即从列表消失，要再过一段时间才不再列出。一次只列一种来源（`client` 必填），两种来源不混合分页。代登会话归商户后台来源，带代登人与被代商户。
 
         **看得到哪些**：会话归账号，不归商户。管理后台会话全部可见；商户后台普通会话只返回在本人数据可见范围内任一商户有成员身份的账号的，不标商户；代登会话按被代商户是否在本人可见范围内决定是否返回。
       parameters:
@@ -834,10 +854,20 @@ paths:
         - login-logs
       operationId: listLoginLogs
       x-required-privilege: opacc:login-log:view
-      summary: 管理后台登录日志（筛选、分页，发生时间从新到旧）
+      summary: 登录日志（管理后台与商户后台，一次一种来源；筛选、分页，发生时间从新到旧）
       description: |
-        管理后台的每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。只读，没有删除或清空接口。保留期由平台设定，超出保留期的不再返回。员工详情的「最近登录」用本接口带该员工的 `userId`。
+        每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。一次只列一种来源（`client` 必填），两种来源不混合分页。只读，没有删除或清空接口。保留期由平台设定，超出保留期的不再返回。员工详情的「最近登录」用本接口带 `client = admin` 与该员工的 `userId`。
+
+        **看得到哪些**：记录归账号，不归商户。管理后台来源全部可见；商户后台来源只返回在本人数据可见范围内任一商户有成员身份的账号的，不标商户；登录名不存在的失败尝试没有账号，商户后台来源下只有数据可见范围为全部商户的才看得到。
+
+        **什么时候拒绝**：日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
       parameters:
+        - name: client
+          in: query
+          required: true
+          description: 来源：一次只列一种来源。
+          schema:
+            $ref: '#/components/schemas/SessionClient'
         - name: keyword
           in: query
           required: false
@@ -865,7 +895,7 @@ paths:
         - name: from
           in: query
           required: true
-          description: 发生日期范围起（含当日）；与 `to` 都要给。
+          description: 发生日期范围起（含当日）；与 `to` 都要给，跨度最长 90 天（含起止两端）。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
@@ -899,6 +929,7 @@ paths:
                 total: 2
                 data:
                   - logId: 90012
+                    client: admin
                     occurredAt: '2026-10-16T07:41:00Z'
                     user:
                       userId: usr_b07
@@ -907,6 +938,7 @@ paths:
                     loginMethod: password
                     loginIp: 198.51.100.20
                   - logId: 90011
+                    client: admin
                     occurredAt: '2026-10-16T06:00:00Z'
                     user:
                       userId: usr_a91
@@ -1402,7 +1434,7 @@ paths:
       description: |
         按商户码或名称查找本人数据范围外的商户，供自助申请临时授权（`createAccessGrant`）。只回商户码、名称与能否申请，不回其他资料。
 
-        - 只含范围外、未关户的商户；范围内的与本商户或其主商户为 KA 的不返回。
+        - 只含范围外、未删除的商户；范围内的与本商户或其主商户为 KA 的不返回。
         - `requestable = false` 表示本人已持该商户生效中的临时授权，无需再申请。
         - 最多返回 20 条，不分页；命中更多时请输入更完整的商户码或名称。
       parameters:
@@ -1538,7 +1570,7 @@ components:
         - `INVITED`：已邀请、尚未设密，不能登录。
         - `ACTIVE`：正常。
         - `DISABLED`：已停用，全平台不能登录。
-        - `REMOVED`：已删除（管理后台身份已收回），可加回。
+        - `REMOVED`：已删除（管理后台身份已收回）。
     DataScopeType:
       type: string
       enum:
@@ -1686,7 +1718,7 @@ components:
           $ref: '#/components/schemas/DataScopeType'
         partnerId:
           $ref: '#/components/schemas/PartnerId'
-          description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。候选取自机构候选接口（`listPartnerOptions`）。
+          description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。候选取自机构候选接口（`listPartnerOptions`）；页面的「所属机构」候选里另有「Platform 总部」一项，选它即不传 `partnerId`。
         loginIpAllowlist:
           $ref: '#/components/schemas/LoginIpAllowlist'
           description: 登录 IP 白名单；不传 = 不限。
@@ -1759,7 +1791,7 @@ components:
       enum:
         - admin
         - merchant
-      description: 会话来源：`admin` 管理后台 / `merchant` 商户后台（代登会话也是 `merchant`）。
+      description: 来源（在线会话与登录日志共用）：`admin` 管理后台 / `merchant` 商户后台（代登会话也是 `merchant`）。
     OnlineSession:
       type: object
       additionalProperties: false
@@ -1814,7 +1846,7 @@ components:
         - `NOT_ADMITTED`：发起 client 的登录准入回调判不准入。
         - `IP_NOT_ALLOWED`：来源 IP 不在该账号的登录 IP 白名单。
         - `EMAIL_NOT_VERIFIED`：密码正确但登录邮箱尚未验证。
-        - `NO_ACCESS`：账号没有管理后台角色。
+        - `NO_ACCESS`：账号在该来源下没有角色。
         - `THROTTLED`：登录名不存在、且同一登录名短时间内失败过多被拒（此时没有账号）。
         - `LOGOUT`：主动登出。
     LoginLogEntry:
@@ -1823,6 +1855,7 @@ components:
       description: 一行登录日志。
       required:
         - logId
+        - client
         - occurredAt
         - result
       properties:
@@ -1830,6 +1863,8 @@ components:
           type: integer
           format: int64
           minimum: 1
+        client:
+          $ref: '#/components/schemas/SessionClient'
         occurredAt:
           $ref: '#/components/schemas/Timestamp'
         user:
@@ -1842,17 +1877,18 @@ components:
           enum:
             - password
             - wecom
-          description: '`password` 密码登录 / `wecom` 企业微信扫码登录；登出行不返回本键。'
+            - wechat
+          description: '`password` 密码登录 / `wecom` 企业微信扫码登录 / `wechat` 公众号扫码登录；登出行不返回本键。'
         loginIp:
           type: string
           minLength: 1
           maxLength: 45
-          description: 来源 IP；登出行不返回本键。
+          description: 来源 IP；登出行与公众号扫码登录（`wechat`）行不返回本键。
         userAgent:
           type: string
           minLength: 1
           maxLength: 512
-          description: 浏览器 UA；登出行不返回本键。
+          description: 浏览器 UA；登出行与公众号扫码登录（`wechat`）行不返回本键。
     Role:
       type: object
       additionalProperties: false

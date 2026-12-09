@@ -1,17 +1,17 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.15.0
+  version: 2.17.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的审核中心与代客建档契约：四类申请（入驻、受理模式开通、插件入口开通、结算信息变更）的审核队列、详情、文件取用与决定，通过入驻申请前的禁入名单比对；代客建档（新建商户，或为已有主商户建子商户）的检查、建档、逐步填资料（含议价条款）、一键复制主商户资料、上传、给 Owner 发继续填写链接、生成合同并发确认链接、代补料后代提交、撤回；线上平台标识补录待办。
+    管理后台 React SPA 消费的审核中心与代客建档契约：四类申请（入驻、受理模式开通、插件入口开通、结算信息变更）的审核队列、详情、文件取用与决定，通过入驻申请前的禁入名单比对；代客建档（新建商户，或为已有主商户建子商户）的检查、建档、逐步填资料（含议价条款）、一键复制主商户资料、上传、给 Owner 发继续填写链接、子商户归属审核、生成合同并发确认链接、代补料后代提交、撤回；线上平台标识补录待办。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
     - 代客建档、发继续填写链接、发起确认挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 决定、代提交、撤回带状态前置，同一申请重复提交时后到者按状态不符拒绝，不挂幂等键；逐步保存与一键复制主商户资料是置值写，不挂；上传每次产生新文件，不挂。
+    - 决定、子商户归属审核、代提交、撤回带状态前置，同一申请重复提交时后到者按状态不符拒绝，不挂幂等键；逐步保存与一键复制主商户资料是置值写，不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **数据可见范围**：按商户组织，同管理后台约定「数据可见范围」：列表只含范围内商户的申请，按标识访问范围外商户的申请返回 `404`。
@@ -28,7 +28,7 @@ tags:
     description: 四类申请的审核队列、详情、文件取用与决定。
   - name: assisted-onboarding
     x-displayName: 代客建档
-    description: 代客建档：检查、建档、逐步填资料、一键复制主商户资料、上传、发继续填写链接、发起确认、代提交、撤回（按使用顺序排列）。
+    description: 代客建档：检查、建档、逐步填资料、一键复制主商户资料、上传、发继续填写链接、发起确认、子商户归属审核、代提交、撤回（按使用顺序排列）。
 paths:
   /applications:
     get:
@@ -40,7 +40,9 @@ paths:
       description: |
         四类申请同一个列表，每行带申请类型。不传 `status` 时只列审核中的申请；草稿与已撤回的申请不进待审列表，要看须显式按状态筛。持改派归属销售权限点的用户找待归属把关的子商户申请用 `attributionReviewPending = true`。
 
-        按决定日期筛（`decidedFrom` / `decidedTo`）可与状态组合，如某段时间内被拒的入驻申请；按提交日期筛（`submittedFrom` / `submittedTo`，按最近一次提交时刻 `submittedAt`）可与状态、决定日期组合。两对日期都是两端成对传或都不传，不设默认区间（默认队列只列审核中的申请，它们还没有决定时间）。只传一端、截止日期早于起始日期、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`，两对各自判。按决定日期筛时没决定过的申请不出现；按提交日期筛时没提交过的申请（草稿）不出现。
+        管理后台页面不给入驻申请的终态拒绝，审核队列与商户列表不出「已拒绝」档；`status = REJECTED` 照常可筛（被拒的结算信息变更与开通申请）。
+
+        按决定日期筛（`decidedFrom` / `decidedTo`）可与状态组合，如某段时间内被拒的结算信息变更申请；按提交日期筛（`submittedFrom` / `submittedTo`，按最近一次提交时刻 `submittedAt`）可与状态、决定日期组合。两对日期都是两端成对传或都不传，不设默认区间（默认队列只列审核中的申请，它们还没有决定时间）。只传一端、截止日期早于起始日期、跨度超过允许的最大查询窗口（最长跨度默认 366 天，可配置）→ `400`，两对各自判。按决定日期筛时没决定过的申请不出现；按提交日期筛时没提交过的申请（草稿）不出现。
       parameters:
         - name: applicationType
           in: query
@@ -85,7 +87,7 @@ paths:
         - name: attributionReviewPending
           in: query
           required: false
-          description: 传 `true` 只列待归属把关的申请：记下了归属申请原因、仍为草稿且尚无确认记录的子商户入驻申请（与 `createApplicationSignatureRequest` 的 `308213` 同一判据）；此时不传 `status` 也不按默认只列审核中，传了 `status` 则两者同时满足。不传或 `false` 不按此筛。
+          description: 传 `true` 只列待归属把关的申请：记下了归属申请原因、尚无审核结论、仍为草稿且尚无确认记录的子商户入驻申请（与 `createApplicationSignatureRequest` 的 `308213` 同一判据）；此时不传 `status` 也不按默认只列审核中，传了 `status` 则两者同时满足。不传或 `false` 不按此筛。
           schema:
             type: boolean
             default: false
@@ -196,10 +198,10 @@ paths:
         **什么时候拒绝**：
 
         - `308205` Owner 的已有账号不能成为 Owner：新建商户时 Owner 邮箱属其他商户的员工，或待验证、已停用；为已有主商户建子商户时主商户 Owner 的账号待验证或已停用。不建任何记录。
-        - `308208` 所选主商户不能作主商户：尚未激活或已冻结；不建任何记录。按上面的例外挂靠范围外主商户时不回本码，按 `404` 回。
+        - `308208` 所选主商户不能作主商户：尚未激活、在关户档或已冻结；不建任何记录。按上面的例外挂靠范围外主商户时不回本码，按 `404` 回。
         - `308202` Owner 联系人命中禁入名单，`context.blocklistHits` 列出命中项；不建任何记录。确属误伤时，先在风控的商户禁入名单里解除该名单项，再建档。
         - `308702` 所选归属 BD 不可选：不在册或已停用，所属组织不在本人可选范围内，或当前用户既不持 `mrev:assisted-onboarding-bd:edit`、也不持 `orgbd:merchant-assignment:manage` 却传了他人；重取 BD 候选再选（不持该权限点的不传 `bdUserId` 即可），不建任何记录。
-        - `404` 主商户的商户码不存在、该商户已删除或关户，或该商户不在本人数据范围内且不合上面的例外（不区分）。
+        - `404` 主商户的商户码不存在、该商户已删除，或该商户不在本人数据范围内且不合上面的例外（不区分）。
         - 字段格式不对；不带 `parentMerchantCode` 时缺 `owner`；带 `parentMerchantCode` 时出现 `owner` → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -262,7 +264,7 @@ paths:
         - 受理模式开通：`acceptanceMode` 与 `paymentMethods`；线上模式另带 `typeOfOnlineService` 与 `websiteUrl`（商户资料当前值）。改线上服务类型或网址触发的复审也是这一类，`paymentMethods` 为空。
         - 插件入口开通：`entryPoint` 与 `storeUrl`；改店铺网址触发的复审也是这一类。
 
-        `complianceGate` 是商户当前的合规结论（各类申请都带）；代客建档的入驻申请 Owner 签署过的，另带 `complianceDeclaration`：最近一次签署时在签字页填的合规声明与确认项，只读。`blocklistHits` 是本次读取时与禁入名单比对的命中项（仅入驻申请比对，无命中为空数组）；`history` 按时间列出每次提交、决定与代客建档的操作，要求补料带补料说明，做过结算账户核验的通过带核验记录。待补料时另带最近一次的补料说明 `moreInfoNote`；为已有主商户建的子商户，发起确认时记下了归属申请原因的另带 `attributionReviewReason`。`settlementVerificationRequired = true` 表示「通过」须带结算账户核验：代客建档的入驻申请签署后改过结算账户，或结算信息变更改了账户。查看不进操作审计。
+        `complianceGate` 是商户当前的合规结论（各类申请都带）；代客建档的入驻申请 Owner 签署过的，另带 `complianceDeclaration`：最近一次签署时在签字页填的合规声明与确认项，只读。`blocklistHits` 是本次读取时与禁入名单比对的命中项（仅入驻申请比对，无命中为空数组）；`history` 按时间列出每次提交、决定与代客建档的操作，要求补料带补料说明，做过结算账户核验的通过带核验记录。待补料时另带最近一次的补料说明 `moreInfoNote`；为已有主商户建的子商户，发起确认时记下了归属申请原因的另带 `attributionReview`（原因与归属审核结论）。代客建档的草稿带 `editable`：当前用户能否改这份草稿（填写人或持 `mrev:assisted-onboarding-others:manage`），为 `false` 时页面只读、不出操作。`settlementVerificationRequired = true` 表示「通过」须带结算账户核验：代客建档的入驻申请签署后改过结算账户，或结算信息变更改了账户。查看不进操作审计。
       responses:
         '200':
           description: OK
@@ -440,8 +442,8 @@ paths:
         对审核中的申请下决定：
 
         - `APPROVED`：通过。入驻申请通过即商户激活，同一次完成；结算信息变更通过即新账户生效、新周期随后生效；开通申请通过后，入口能否使用由通道进件与产品配置后续置位决定；线上服务类型或网址复审（无支付方式）通过后无变化、不建签约。入驻申请通过须商户合规结论为放行（`ALLOWED`），并与禁入名单比对，命中即拒绝；其余三类申请不看合规结论。详情 `settlementVerificationRequired = true` 的申请（代客建档的入驻申请签署后改过结算账户，或结算信息变更改了账户）通过时须带 `settlementAccountVerification`，核验记录随这次通过进申请历史与操作审计；其余申请与拒绝、要求补料不带。
-        - `REJECTED`：拒绝，`remark` 必填，作为拒绝说明。结算信息变更被拒，旧值保留。
-        - `MORE_INFO_REQUIRED`：要求补料，只用于入驻申请；`missingFields` 至少一项，可另带 `moreInfoNote` 补料说明。不给商户发邮件；补料说明只在申请详情与归属 BD 的补料邮件里出现，商户侧看不到。
+        - `REJECTED`：拒绝，`remark` 必填，作为拒绝说明。结算信息变更被拒，旧值保留。入驻申请的拒绝保留在本接口，但管理后台页面不给入口：要了结审核中或待补料的商户，页面用删除商户（商户运营面的 `closeMerchant`）。
+        - `MORE_INFO_REQUIRED`：要求补料，只用于入驻申请；`moreInfoNote` 补料说明必填，`missingFields` 待补项选填（可缺省或空）。不给商户发邮件；补料说明在申请详情、归属 BD 的补料邮件与商户后台补料页出现。
 
         通过不改 Owner 的凭据，任何通知都不带明文凭据。两人同时决定以先到者为准。带状态前置，不挂幂等键。通过时同步支付核心暂时失败（可稍后重试的失败）返回 `503`，按申请类型分两种：
 
@@ -458,7 +460,8 @@ paths:
         - `308211` 须核验新结算账户的申请通过时没带 `settlementAccountVerification`；申请不变。填齐核验项再通过。
         - `308202` 入驻申请禁入名单命中，`context.blocklistHits` 列出命中项（法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上相同的注册号、联系人或电话一并列出）；不能通过。确属误伤时，先在风控的商户禁入名单里解除该名单项，再通过。
         - `304201` 对非入驻申请要求补料。
-        - 拒绝没填说明、要求补料没给待补项、`moreInfoNote` 用在要求补料以外、核验项没确认（`accountHolderConfirmed` / `merchantContactConfirmed` 不是 `true`）→ `400`。
+        - 拒绝没填说明、要求补料没填补料说明、`missingFields` 或 `moreInfoNote` 用在要求补料以外、核验项没确认（`accountHolderConfirmed` / `merchantContactConfirmed` 不是 `true`）→ `400`。
+        - `missingFields` 里有补料方改不了的项（该申请只读的字段，如关联商户的联系人；或该申请没有的文档位，如自助入驻的第 3–5 份其他材料）→ `400`，申请不变。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -531,7 +534,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `404` 主商户的商户码不存在、该商户已删除或关户，或该商户不在本人数据范围内且不合例外（不区分）。
+        - `404` 主商户的商户码不存在、该商户已删除，或该商户不在本人数据范围内且不合例外（不区分）。
         - 字段格式不对；`ownerEmail` 与 `parentMerchantCode` 都没带或都带了 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -607,22 +610,23 @@ paths:
       description: |
         保存代客建档申请的一步资料，申请须为草稿或待补料。请求体恰含一个步骤键，且须与路径的 `{step}` 一致；各步字段规则同商户自己填入驻向导时的那一步。保存只校验已填字段的格式、不要求本步填齐，资料是否齐全在发起确认与代提交时统一校验。
 
-        - `contact`：为已有主商户建的子商户（申请详情带 `parentMerchant`）本步全部字段只读，服务端忽略其写入，不改主商户 Owner 的联系人资料；前端按只读展示、不提交本步。
+        - `contact`：为已有主商户建的子商户（申请详情带 `parentMerchant`）本步全部字段只读，服务端忽略其写入，不改主商户 Owner 的联系人资料；前端按只读展示、不提交本步。新建商户的 `contact` 步不收 `referredBy`；`monerisMid` / `monerisManagerName` 只在建档人持改选归属 BD 的权限点、且所选归属 BD 的所属机构是 Moneris 时由页面要求填，服务端原样存、不按机构判必填。
         - `business`：改了 `country`，且已存结算银行账户的制式与新国家的制式不同（含新国家无条目）时，该账户整组视为未填：读申请不再返回 `bankAccount` / `bankName` / `storeId`，`settlement` 步要重填。
         - `documents`：按文档位绑定上传得到的 `fileId`，未传的文档位保持原绑定，传 `null` 移除。
-        - `terms`：议价条款，只代客建档的入驻申请有。按支付方式（含 Shopify、AllValue 插件入口专用行）的比例费率、固定单笔费与固定费免收截止日，外加手续费模式；整组置换。不含 AllValue 小红书费率或上浮，开户后由运营在商户级收单参数里设。比例费率是小数字符串（`"0.022"` = 2.2%），须大于 0、不超过平台上限、不低于新建商户下限（主商户为 KA 的子商户不判下限，规则见 10-07 `FEE-INV-24`），至多 4 位小数（折成百分数至多两位小数）；固定单笔费是结算币种的最小单位整数串。条款随申请进合同，商户签署、申请提交后按它建立该商户的费率与手续费模式。
-        - 有未签的确认请求时，任何改动都使它作废（链接失效），须重新发起确认、按改后资料重新生成合同；已签的确认只在改到签署关键字段（议价条款、结算币种、法定名、注册号）时作废，须重新发起确认、Owner 重签。签署后改结算账户不作废已签的确认；签署后（同主体免签以首次免签提交为基线）改了结算账户的银行名、户名、账户制式、账号或制式专有字段的，审核通过时核验新账户（`decideApplication` 的 `settlementAccountVerification`，详情 `settlementVerificationRequired = true`），只改 Store ID 不算。作废时响应 `signatureInvalidated = true`。
+        - `terms`：议价条款，只代客建档的入驻申请有。按支付方式（含 Shopify、AllValue 插件入口专用行）的比例费率、固定单笔费与固定费免收截止日，外加手续费模式；整组置换。不含 AllValue 小红书费率或上浮，开户后由运营在商户级收单参数里设。比例费率是小数字符串（`"0.022"` = 2.2%），须大于 0、不超过平台上限、不低于新建商户下限（主商户为 KA 的子商户不判下限），至多 4 位小数（折成百分数至多两位小数）；固定单笔费是结算币种的最小单位整数串。条款随申请进合同，商户签署、申请提交后按它建立该商户的费率与手续费模式。
+        - 有未签的确认请求时，任何改动都使它作废（链接失效），须重新发起确认、按改后资料重新生成合同；已签的确认只在改到签署关键字段（议价条款、结算币种、法定名、注册号）时作废（议价条款按合同所列的比、连同所选支付方式：选上或取消任一支付方式、改所选方式上的条款或结算模式都算改了，未选方式上的条款不算），须重新发起确认、Owner 重签。签署后改结算账户不作废已签的确认；签署后（同主体免签以首次免签提交为基线）改了结算账户的银行名、户名、账户制式、账号或制式专有字段的，审核通过时核验新账户（`decideApplication` 的 `settlementAccountVerification`，详情 `settlementVerificationRequired = true`），只改 Store ID 不算。作废时响应 `signatureInvalidated = true`。
 
         置值写，不挂幂等键。
 
         **什么时候拒绝**：
 
         - `308201` 申请不在草稿或待补料（已提交审核、已决定或已撤回），重读详情。
+        - 申请为草稿、当前用户不是填写人（建档的后台用户）也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`；待补料不判这一条。
         - `308204` 不是代客建档的申请。
         - `304202` 字段格式或长度不对、不在候选内；`details` 每项的 `field` 是字段路径（如 `settlement.bankAccount.accountNumber`），前端在对应字段旁提示。
         - `304204` 结算周期不在当前候选档位内，重取结算配置后重选。
         - `308206` 文档位引用的文件不可用，`details` 指到 `documents.<docKey>`，重新上传后再绑定。
-        - `308406` 条款里的比例费率超过平台上限，或低于新建商户下限，`context.capPercentage` 是当时的上限（小数）；低于下限时另带 `context.floorPercentage`（下限，小数）。主商户为 KA 的子商户不判下限，规则见 10-07 `FEE-INV-24`。
+        - `308406` 条款里的比例费率超过平台上限，或低于新建商户下限，`context.capPercentage` 是当时的上限（小数）；低于下限时另带 `context.floorPercentage`（下限，小数）。主商户为 KA 的子商户不判下限。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -688,13 +692,14 @@ paths:
       description: |
         只用于为已有主商户建的子商户（申请详情带 `parentMerchant`）：把主商户当前的 `business`、`services`、`settlement` 三步资料复制进这份申请，字段范围同商户后台新增分店时的预填（含经营名、国家与币种，结算步不含退款密码），覆盖申请里这些字段的当前值，主商户某项没有值时该项随之清空；结算周期例外：只在主商户设了结算周期、且结算周期适用于本商户时随之覆盖，否则保持原值。之后仍可逐步修改。`contact`、`documents` 与议价条款不动。申请须为草稿或待补料。
 
-        复制算一次资料改动：有未签的确认请求时使它作废；已签的只在复制改到签署关键字段（结算币种、法定名、注册号）时作废；复制改到结算账户的，按 `updateAssistedApplicationStep` 的同一条件判审核通过时要不要核验新账户：签署后（同主体免签以首次免签提交为基线）才算，只改 Store ID 不算。作废时响应 `signatureInvalidated = true`，须重新发起确认。
+        复制算一次资料改动：有未签的确认请求时使它作废；已签的只在复制改到签署关键字段（议价条款、结算币种、法定名、注册号；复制会改写所选支付方式，选上或取消任一支付方式都算改了议价条款）时作废；复制改到结算账户的，按 `updateAssistedApplicationStep` 的同一条件判审核通过时要不要核验新账户：签署后（同主体免签以首次免签提交为基线）才算，只改 Store ID 不算。作废时响应 `signatureInvalidated = true`，须重新发起确认。
 
         置值写，不挂幂等键：重复调用按主商户当时的资料再覆盖一次。结算周期暂未写成功 → `503`，资料已复制，同样的请求重发即补上。
 
         **什么时候拒绝**：
 
         - `308201` 申请不在草稿或待补料，重读详情。
+        - 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`（同 `updateAssistedApplicationStep`）。
         - `308204` 不是代客建档的申请。
         - 申请所属商户没有主商户（新建商户的代客建档）→ `400`；正确页面下不出现。
         - 主商户不在本人数据范围内（按例外挂靠的子商户，见 `createAssistedApplication`）→ `404`，与主商户不存在相同。
@@ -730,6 +735,7 @@ paths:
 
         - `304205` 文件格式或大小不合（以服务端判定为准），换一个文件再传。
         - `308201` 申请不在草稿或待补料。
+        - 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`（同 `updateAssistedApplicationStep`）。
         - `308204` 不是代客建档的申请。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -782,17 +788,18 @@ paths:
         - Owner 提交后系统即生成合同、发确认链接（同 `createApplicationSignatureRequest`），这次确认的发起人记为发继续填写链接的人；继续填写链接随之失效。
         - 再发一次即生成新链接，前一封里的链接失效；发起确认、撤回或到期后链接失效。
 
-        只对草稿、且没有待签署的确认（未发起过、或最近一次已作废、已过期或已提异议）的代客建档申请可用；待补料的申请由运营代补，不发本链接；最近一次确认已由 Owner 签署、因开通准备暂未完成仍为草稿的，由运营代提交（`submitAssistedApplication`），也不发本链接；签署后改了签署关键字段、该次确认已作废的照常可发。
+        只对草稿、且没有待签署的确认（未发起过、或最近一次已作废、已过期或已提异议）的代客建档申请可用；待补料的申请由运营代补，不发本链接；最近一次确认已由 Owner 签署、因开通准备暂未完成仍为草稿的，由运营重新发起确认，也不发本链接；签署后改了签署关键字段、该次确认已作废的照常可发。
 
         幂等基准：`Idempotency-Key`。同键重放回首次结果、不再发信；换键即发新链接。记入操作审计。
 
         **什么时候拒绝**：
 
         - `308201` 申请不是草稿，或最近一次确认已由 Owner 签署（签署后仍为草稿的）。
+        - 当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`（同 `updateAssistedApplicationStep`）。
         - `308204` 不是代客建档的申请。
         - `308210` 已发起确认、确认链接未到期，Owner 还没签署也没提异议；先等 Owner 处理或改资料使其作废。
         - `308212` 子商户申请须先过归属把关而还没有记下归属申请原因（条件同 `createApplicationSignatureRequest`）；Owner 不收邮件，申请不变。本接口不收原因，先经发起确认填原因。
-        - `308213` 申请待归属把关、当前用户不持 `orgbd:merchant-assignment:manage`，判据同 `createApplicationSignatureRequest`；Owner 不收邮件，申请不变。持该点的用户发出本链接后，申请要等 Owner 经链接提交才不再待把关，在那之前别人发起确认或再发链接仍回本码。
+        - `308213` 申请待归属把关，判据同 `createApplicationSignatureRequest`（持不持 `orgbd:merchant-assignment:manage` 都拦）；Owner 不收邮件，申请不变。先经 `decideApplicationAttributionReview` 通过后再发。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -829,20 +836,21 @@ paths:
 
         再次发起会使之前未签的链接失效。申请须为草稿或待补料。
 
-        **归属把关**：为已有主商户建的子商户，申请为草稿、尚无确认记录、还没记下归属申请原因时，当前用户不持 `orgbd:merchant-assignment:manage`、且子商户此刻的归属与主商户此刻的归属不同（所属机构不同，或主商户有归属 BD 而不是同一人）的，须在请求体带 `attributionReviewReason`：没带回 `308212`；带了即记下原因，回 `200` `attributionReviewPending = true`，本次不生成合同、不发链接，申请成为待归属把关。这一步先于资料完整性与禁入名单校验，资料不齐也可记下原因。其余情形带了原因也不记。
+        **归属把关**：为已有主商户建的子商户，申请为草稿、尚无确认记录、还没记下归属申请原因（或上次归属审核未通过）时，当前用户不持 `orgbd:merchant-assignment:manage`、且子商户此刻的归属与主商户此刻的归属不同（所属机构不同，或主商户有归属 BD 而不是同一人）的，须在请求体带 `attributionReviewReason`：没带回 `308212`；带了即记下原因（上次未通过的覆盖原因、清空上次结论），回 `200` `attributionReviewPending = true`，本次不生成合同、不发链接，申请成为待归属把关，主商户此刻的归属 BD 收到待审邮件。这一步先于资料完整性与禁入名单校验，资料不齐也可记下原因。其余情形带了原因也不记。
 
-        申请待归属把关（记下了归属申请原因、仍为草稿、尚无确认记录），当前用户不持 `orgbd:merchant-assignment:manage` 时拒绝（`308213`），不再改原因；不再按此刻的归属重比，记下原因后的改派不改变是否待把关。持该权限点的用户本人发起即为同意，当即有确认记录、不再待把关，操作审计记发起人；他发继续填写链接的，要等 Owner 经链接提交、系统以他为发起人发起确认后才不再待把关。不同意的由他改派子商户（`updateMerchantSalesAssignment`）后本人发起，或由申请人撤回。
+        申请待归属把关（记下了归属申请原因、尚无审核结论、仍为草稿、尚无确认记录）时一律拒绝（`308213`），持不持 `orgbd:merchant-assignment:manage` 都一样，不再改原因；不再按此刻的归属重比，记下原因后的改派不改变是否待把关。持该点的用户先经 `decideApplicationAttributionReview` 通过或拒绝：通过后申请人发起确认不再被归属把关拦；未通过的，申请人再发起须重填原因。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `308201` 申请不在草稿或待补料，或免签进审核前再比时已不是同主体。
+        - 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`（同 `updateAssistedApplicationStep`），先于归属把关判。
         - `308204` 不是代客建档的申请。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全。两者的 `details` 都逐项指到缺项（字段路径同 `updateAssistedApplicationStep`），前端跳到缺项所在步标出。
         - `308202` 申请资料或 Owner 联系人命中禁入名单，`context.blocklistHits` 列出命中项；不生成合同、不发链接，申请不变。确属误伤时，先在风控的商户禁入名单里解除该名单项，再发起。
         - `308212` 须带归属申请原因而没带（条件见上）；不生成合同、不发链接，申请不变，页面弹原因框后带原因重提。
-        - `308213` 申请待归属把关、当前用户不持该点（见上）；不生成合同、不发链接，申请不变。
+        - `308213` 申请待归属把关（见上）；不生成合同、不发链接，申请不变。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -891,6 +899,49 @@ paths:
         - 308204
         - 308212
         - 308213
+  /applications/{applicationId}/attribution-review:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationIdPath'
+    put:
+      tags:
+        - assisted-onboarding
+      operationId: decideApplicationAttributionReview
+      x-required-privilege: orgbd:merchant-assignment:manage
+      summary: 代客建档：子商户归属审核（通过 / 拒绝）
+      description: |
+        对待归属把关的子商户申请（记下了归属申请原因、尚无审核结论、仍为草稿、尚无确认记录，同 `attributionReviewPending`）通过或拒绝，拒绝须带原因。结论、审核人与时刻记在申请上，申请详情的 `attributionReview` 随之显示；结论邮件发给申请人（建档的后台用户），通过时另发主商户此刻的归属 BD（主商户无归属 BD 不发）。申请状态不变、不发确认链接：通过后由申请人发起确认；未通过的，申请人再发起确认须重填原因，申请重新待归属把关。记入操作审计。带状态前置，不挂幂等键。
+
+        **什么时候拒绝**：
+
+        - `308201` 申请不待归属把关（已有结论、已发起过确认、已不是草稿，或没记过原因），重读详情。
+        - `308204` 不是代客建档的申请。
+        - 拒绝没带原因、原因超过 500 字，或通过时带了拒绝原因 → `400`。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttributionReviewDecision'
+            examples:
+              approve:
+                summary: 通过
+                value:
+                  result: APPROVED
+              reject:
+                summary: 拒绝
+                value:
+                  result: REJECTED
+                  rejectReason: Main merchant's BD has an active deal with this store.
+      responses:
+        '204':
+          description: 已记下结论
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308201
+        - 308204
   /applications/{applicationId}/submission:
     parameters:
       - $ref: '#/components/parameters/ApplicationIdPath'
@@ -901,11 +952,11 @@ paths:
       x-required-privilege: mrev:assisted-onboarding:manage
       summary: 代客建档：代提交
       description: |
-        由运营代为提交，申请从草稿或待补料进入审核中，待补项清空，商户侧不收补料通知。用于审核员要求补料后由运营代补并代提交，以及 Owner 已签署、但提交时开通准备（签约、费率与报备）没做成、申请仍留在原状态时补做。须最近一次确认已由 Owner 签署、且签署后没改过签署关键字段；改过的须重新发起确认，Owner 签署后申请自动回到审核中，不必再调本接口。签署后只改了结算账户的照常代提交（审核通过时核验新账户）。同主体免签进入审核的子商户没有签署，补料后调 `createApplicationSignatureRequest` 重新比对，不调本接口。带状态前置，不挂幂等键。开通准备暂时没做成（可稍后重试的失败）时返回 `503`，申请未提交、状态不变；再调一次即可。
+        由运营代为提交，申请从待补料进入审核中，待补项与补料说明清空，商户侧不收补料通知。用于审核员要求补料后由运营代补并代提交（含补料期重签后开通准备没做成的补做）；Owner 已签署、但签署时开通准备（签约、费率与报备）没做成而申请仍为草稿的，由运营重新发起确认、Owner 再签一次，不调本接口。须最近一次确认已由 Owner 签署、且签署后没改过签署关键字段；改过的须重新发起确认，Owner 签署后申请自动回到审核中，不必再调本接口。签署后只改了结算账户的照常代提交（审核通过时核验新账户）。同主体免签进入审核的子商户没有签署，补料后调 `createApplicationSignatureRequest` 重新比对，不调本接口。带状态前置，不挂幂等键。开通准备暂时没做成（可稍后重试的失败）时返回 `503`，申请未提交、状态不变；再调一次即可。
 
         **什么时候拒绝**：
 
-        - `308201` 申请不在草稿或待补料（含已在审核中）。
+        - `308201` 申请不在待补料（含草稿、已在审核中）。
         - `308203` 从未签署，或签署后改过签署关键字段，须重新发起确认（`createApplicationSignatureRequest`）。
         - `308204` 不是代客建档的申请。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全。两者的 `details` 都逐项指到缺项（字段路径同 `updateAssistedApplicationStep`），前端跳到缺项所在步标出。
@@ -945,6 +996,7 @@ paths:
         **什么时候拒绝**：
 
         - `308201` 申请不是草稿，或 Owner 已签署（含已签署进入审核、已决定或已撤回）。
+        - 当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage` → `403`·`906003`（同 `updateAssistedApplicationStep`）。
         - `308204` 不是代客建档的申请。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1089,6 +1141,9 @@ components:
         decidedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 最近一次决定的时刻；还没决定过不返回本键。
+        editable:
+          type: boolean
+          description: 当前用户能否改这份草稿：是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`；仅代客建档的草稿返回。
     ApplicationDetail:
       type: object
       description: 申请详情 = 队列行 + 下列字段。按申请类型只返回对应部分，其余键不返回。
@@ -1113,12 +1168,10 @@ components:
               type: string
               minLength: 1
               maxLength: 512
-              description: 最近一次要求补料时审核员填的补料说明；仅待补料、且填过说明时返回。只给后台用户看，商户侧不带。
-            attributionReviewReason:
-              type: string
-              minLength: 1
-              maxLength: 500
-              description: 为已有主商户建的子商户，申请人发起确认时填的归属申请原因（`createApplicationSignatureRequest`）；仅代客建档的入驻申请、且填过时返回。只给后台用户看。
+              description: 最近一次要求补料时审核员填的补料说明；仅待补料时返回。
+            attributionReview:
+              $ref: '#/components/schemas/AttributionReview'
+              description: 子商户归属把关：申请人发起确认时填的归属申请原因与归属审核结论；仅代客建档的入驻申请、且记下过原因时返回。只给后台用户看。
             settlementVerificationRequired:
               type: boolean
               description: 「通过」是否须带结算账户核验（`decideApplication` 的 `settlementAccountVerification`）：代客建档的入驻申请签署后改过结算账户（同主体免签以首次免签提交为基线），或结算信息变更换了银行账户（变更前没有账户也算）时为 `true`；两支都指银行名、户名、账户制式、账号或制式专有字段有不同，只改 Store ID 不算。仅入驻申请与结算信息变更返回。
@@ -1127,10 +1180,9 @@ components:
               description: 商户的主商户；仅入驻申请、且商户是子商户时返回。代客建档的申请带本键时 `contact` 步只读；`restricted = false` 时可调 `copyParentMerchantProfile`。
             missingFields:
               type: array
-              description: 审核标记的待补项，写作 `<step>.<field>`（文档为 `documents.<docKey>`）；仅待补料时非空。
+              description: 审核标记的待补项，取值见 `OnboardingMissingField`；仅待补料时可有值，待补料时也可为空。
               items:
-                type: string
-                minLength: 1
+                $ref: '#/components/schemas/OnboardingMissingField'
             steps:
               $ref: '#/components/schemas/ApplicationReviewSteps'
               description: 入驻五步的资料；仅入驻申请返回。
@@ -1403,6 +1455,8 @@ components:
         - rejected
         - more_info_required
         - resume_link_sent
+        - attribution_review_requested
+        - attribution_reviewed
         - signature_requested
         - signature_exempted
         - signed
@@ -1414,6 +1468,7 @@ components:
         - `created` 代客建档 / `updated` 改资料（后台用户代客建档时改，或 Owner 经继续填写页改）
         - `submitted` 提交 / `resubmitted` 补料后重提
         - `approved` 通过 / `rejected` 拒绝 / `more_info_required` 要求补料
+        - `attribution_review_requested` 记下子商户归属申请原因 / `attribution_reviewed` 子商户归属审核通过或拒绝
         - `resume_link_sent` 发继续填写链接 / `signature_requested` 发起确认 / `signature_exempted` 同主体子商户免签 / `signed` Owner 签署 / `disputed` Owner 提异议
         - `withdrawn` 撤回
     ApplicationHistoryEntry:
@@ -1490,7 +1545,7 @@ components:
     ApplicationDecision:
       type: object
       additionalProperties: false
-      description: 对审核中的申请下决定。`decision = REJECTED` 时 `remark` 必填；`decision = MORE_INFO_REQUIRED` 时 `missingFields` 必填、`moreInfoNote` 选填；须核验新结算账户的申请通过时 `settlementAccountVerification` 必填；其余情形不传这几项。
+      description: 对审核中的申请下决定。`decision = REJECTED` 时 `remark` 必填；`decision = MORE_INFO_REQUIRED` 时 `moreInfoNote` 必填、`missingFields` 选填；须核验新结算账户的申请通过时 `settlementAccountVerification` 必填；其余情形不传这几项。
       required:
         - decision
       properties:
@@ -1508,16 +1563,14 @@ components:
           description: 拒绝说明，随拒绝结果给到商户或归属 BD。
         missingFields:
           type: array
-          minItems: 1
-          description: 待补项，写作 `<step>.<field>`（文档为 `documents.<docKey>`）。
+          description: 待补项，取值见 `OnboardingMissingField`（管理后台的勾选项取自它）；选填，可缺省或空。
           items:
-            type: string
-            minLength: 1
+            $ref: '#/components/schemas/OnboardingMissingField'
         moreInfoNote:
           type: string
           minLength: 1
           maxLength: 512
-          description: 补料说明，选填；只在申请详情与归属 BD 的补料邮件里出现，商户侧不带。
+          description: 补料说明，要求补料时必填；在申请详情、归属 BD 的补料邮件与商户后台补料页出现。
         settlementAccountVerification:
           $ref: '#/components/schemas/SettlementAccountVerification'
           description: 结算账户核验；申请详情 `settlementVerificationRequired = true` 时通过必带。
@@ -1631,8 +1684,9 @@ components:
           type: string
           enum:
             - not_activated
+            - suspended
             - frozen
-          description: 不能作主商户的原因：`not_activated` 尚未激活 / `frozen` 已冻结。能作主商户时或 `restricted = true` 时不返回本键。
+          description: 不能作主商户的原因：`not_activated` 尚未激活 / `suspended` 在关户档 / `frozen` 已冻结。能作主商户时或 `restricted = true` 时不返回本键。
         attributionReviewRequired:
           type: boolean
           description: 以当前用户本人为归属 BD 时，发起确认前是否须填归属申请原因：子商户的归属与主商户此刻的归属不同（所属机构不同，或主商户有归属 BD 而不是同一人）、且当前用户不持 `orgbd:merchant-assignment:manage`。
@@ -1763,11 +1817,61 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: 归属申请原因；只给后台用户看，记下后申请详情回显、之后不改。不带或请求体为空 = 不填原因。
+          description: 归属申请原因；只给后台用户看，记下后申请详情回显（`attributionReview.requestReason`）；上次归属审核未通过后再发起时须重填、覆盖原因。不带或请求体为空 = 不填原因。
+    AttributionReviewResult:
+      type: string
+      enum:
+        - APPROVED
+        - REJECTED
+      description: 子商户归属审核结论：`APPROVED` 通过 / `REJECTED` 拒绝。
+    AttributionReview:
+      type: object
+      additionalProperties: false
+      description: 子商户归属把关的原因与审核结论。`status = PENDING` 时不带审核人、时刻与拒绝原因。
+      required:
+        - status
+        - requestReason
+      properties:
+        status:
+          type: string
+          enum:
+            - PENDING
+            - APPROVED
+            - REJECTED
+          description: '`PENDING` 待审（记下了原因、还没有结论）/ `APPROVED` 通过 / `REJECTED` 未通过。未通过后申请人再发起确认、重填原因，回到 `PENDING`。'
+        requestReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 申请人发起确认时填的归属申请原因（`createApplicationSignatureRequest`）；被拒后重填时为新原因。
+        reviewedBy:
+          $ref: '#/components/schemas/UserRef'
+          description: 审核人；仅 `APPROVED` / `REJECTED` 返回。
+        reviewedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 审核时刻；仅 `APPROVED` / `REJECTED` 返回。
+        rejectReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 拒绝原因；仅 `REJECTED` 返回。
+    AttributionReviewDecision:
+      type: object
+      additionalProperties: false
+      required:
+        - result
+      properties:
+        result:
+          $ref: '#/components/schemas/AttributionReviewResult'
+        rejectReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 拒绝原因；`REJECTED` 必带，`APPROVED` 不带。只给后台用户看。
     AttributionReviewRequested:
       type: object
       additionalProperties: false
-      description: 发起确认时记下了归属申请原因：未生成合同、未发链接，申请待归属把关，由持 `orgbd:merchant-assignment:manage` 的用户本人发起确认或发继续填写链接。
+      description: 发起确认时记下了归属申请原因：未生成合同、未发链接，申请待归属把关，由持 `orgbd:merchant-assignment:manage` 的用户通过或拒绝（`decideApplicationAttributionReview`）。
       required:
         - attributionReviewPending
       properties:
@@ -2231,9 +2335,58 @@ components:
         displayName:
           type: string
           minLength: 1
+    OnboardingMissingField:
+      type: string
+      description: |
+        入驻申请的待补项（要求补料时审核标记、商户补料页按它标红），是待补项清单的唯一出处：管理后台的勾选项与商户后台补料页都取本枚举，各端不另抄一份。
+
+        - 写作 `<step>.<field>`，取入驻五步 step schema（`ContactStep`、`BusinessStep`、`ServicesStep`、`SettlementStep`）的顶层字段；嵌套对象整组算一项（如 `settlement.bankAccount`）。文档写作 `documents.<docKey>`，docKey 取 `DocumentsStep` 的文档位。
+        - 对所有申请都只读的字段（登录邮箱）与退款密码不在其内；只对部分申请只读的字段照列，能不能改按各申请的只读规则。
+        - 与校验错误 `details` 的字段路径无关：那是定位用的，可细到嵌套字段。
+      enum:
+        - contact.firstName
+        - contact.lastName
+        - contact.businessTitle
+        - contact.phone
+        - contact.referredBy
+        - contact.monerisMid
+        - contact.monerisManagerName
+        - business.currency
+        - business.country
+        - business.legalBusinessName
+        - business.tradeName
+        - business.typeOfOwnership
+        - business.registrationNumber
+        - business.businessAddress
+        - business.city
+        - business.province
+        - business.postalCode
+        - business.timeZone
+        - business.language
+        - business.businessPhone
+        - business.industryCategory
+        - business.mcc
+        - business.typeOfOnlineService
+        - business.websiteUrl
+        - business.note
+        - services.selectedPaymentMethods
+        - settlement.bankName
+        - settlement.bankAccount
+        - settlement.settlementCycle
+        - settlement.storeId
+        - documents.docStoreInside
+        - documents.docStoreOutside
+        - documents.docIncorporation
+        - documents.docOwnerId
+        - documents.docVoidCheque
+        - documents.docOther1
+        - documents.docOther2
+        - documents.docOther3
+        - documents.docOther4
+        - documents.docOther5
     ContactStep:
       type: object
-      description: Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料；哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填。
+      description: Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料；哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
       properties:
         email:
@@ -2524,7 +2677,7 @@ components:
 
         - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
-        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限，规则见 10-07 `FEE-INV-24`）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
+        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传即轧差。
       additionalProperties: false
       properties:

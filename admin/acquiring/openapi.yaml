@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.16.0
+  version: 2.16.1
   contact:
     name: 管理后台 BFF
   description: |
@@ -1300,7 +1300,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308413` 商户未激活或已冻结，不出码。
+        - `308413` 商户不能收款（未激活、已标高风险、已冻结或在关户档），不出码。
       responses:
         '200':
           description: OK
@@ -1879,7 +1879,7 @@ paths:
         - `308424` 条数超过单次批量上限，分批重提。
         - `308420` 有序列号已在台账（去空白、不分大小写同号即算），`details` 逐项指到撞号的序列号。
         - `308422` 产品已停用，或无库存的产品没带商户。
-        - 所带商户或产品不存在（商户已关户的按不存在）→ `404`。所带商户不按本人数据范围判（台账是平台级页面）。
+        - 所带商户或产品不存在（商户已删除的按不存在）→ `404`。所带商户不按本人数据范围判（台账是平台级页面）。
 
         幂等基准：`Idempotency-Key`。
       parameters:
@@ -2041,7 +2041,7 @@ paths:
       description: |
         出库给一个商户即绑定该商户：台账为已绑定，登录锁随之开启；填了金额的收款状态为待付。金额按该商户结算币种的最小单位给。
 
-        **什么时候拒绝**：`308421` 不在库存中，或机况为故障、报废（`context.reasonCode`）。`308425` 填了购买金额，而该商户还没有结算币种（未激活）；去掉金额可照常出库。商户不存在或已关户 → `404`（不按本人数据范围判）。幂等基准：`Idempotency-Key`。
+        **什么时候拒绝**：`308421` 不在库存中，或机况为故障、报废（`context.reasonCode`）。`308425` 填了购买金额，而该商户还没有结算币种（未激活）；去掉金额可照常出库。商户不存在或已删除 → `404`（不按本人数据范围判）。幂等基准：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2523,7 +2523,7 @@ components:
       name: merchantId
       in: path
       required: true
-      description: 商户标识。商户在本人数据范围外 → `404`；已关户的商户读操作照常，写操作 → `404`。
+      description: 商户标识。商户在本人数据范围外或已删除 → `404`。
       schema:
         $ref: '#/components/schemas/MerchantId'
     ContractIdPath:

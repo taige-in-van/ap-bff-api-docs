@@ -1,17 +1,17 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.15.3
+  version: 2.16.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，冻结 / 解冻、关户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱、改 Owner 联系人，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接，平台参考数据候选。
+    管理后台 React SPA 消费的商户运营契约：商户列表、导出与详情，设合规结论，治理档位（四档改选）、删除商户、绑定与解绑子商户，代登商户后台，商户成员（新增、停用启用、改角色、删除、代绑与解绑微信、重置 MFA、发重置密码链接）与代改 Owner 登录邮箱、改 Owner 联系人，运营资料、资料文件、结算账户与结算周期直改，日切时刻与 KA 等级，商户级设置代配，发退款 PIN 设置链接，平台参考数据候选。
     浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **幂等 / CSRF 口径**：
 
-    - 关户、新增成员、新增资料挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 置值写（改状态、设合规结论、改角色、改资料、改 Owner 联系人、改结算、改日切与 KA 等级、改登录邮箱）与删除不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
+    - 删除商户、新增成员、新增资料挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
+    - 置值写（改状态、设合规结论、绑定子商户、改角色、改资料、改 Owner 联系人、改结算、改日切与 KA 等级、改登录邮箱）与 `DELETE` 类操作（含解绑子商户）不挂；带版本的商户级设置以版本防并发覆盖、不挂；代登、发重置密码链接、发退款 PIN 设置链接、代绑微信的发起、取用文件按流程语义不挂；上传每次产生新文件，不挂。
     - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **数据可见范围**：同管理后台约定「数据可见范围」：列表与导出只含范围内的商户（含本人生效中的临时授权），按标识访问范围外的商户及其成员、文件、设置一律 `404`。KA 商户及其子商户只对有「查看 KA 商户」权限的人、此刻是它归属 BD 的本人、或持它生效中临时授权的人可见，其他人看它与范围外的商户相同。成员接口里的 `userId` 不是该商户的在册成员 → `404`。
@@ -25,7 +25,7 @@ security:
 tags:
   - name: merchants
     x-displayName: 商户
-    description: 商户列表、导出与详情，设合规结论，冻结 / 解冻、关户、代登，运营资料、结算、日切时刻与 KA 等级，发退款 PIN 设置链接。
+    description: 商户列表、导出与详情，设合规结论，治理档位、删除商户、绑定与解绑子商户、代登，运营资料、结算、日切时刻与 KA 等级，发退款 PIN 设置链接。
   - name: members
     x-displayName: 商户成员
     description: 商户成员列表与新增、账号处理、代绑微信、代改 Owner 登录邮箱、改 Owner 联系人。
@@ -47,7 +47,7 @@ paths:
       x-required-privilege: mops:merchant:view
       summary: 商户列表（筛选、搜索、排序、分页）
       description: |
-        本人数据范围内、未关户的商户；带 `merchantCode` 按商户码精确查时已关户的也照出（从订单、操作记录、子商户表等处按商户码进商户详情用）。每行带治理档位名所需的 `governanceTier`，待激活的商户另带最新一张入驻申请的状态 `onboardingStatus`，以及近期统计 `recentTrade`：截至昨天的最近 N 天（N 由平台设定，默认 30；「昨天」按各商户的营业日）的成功收款金额、成功收款笔数与退款金额，按该商户结算币种，今天的交易不计入，没有交易为 0；待激活的商户不带 `recentTrade`。
+        本人数据范围内、未删除的商户；已删除的商户带 `merchantCode` 按商户码精确查也不出。每行带治理档位名所需的 `governanceTier`，待激活的商户另带最新一张入驻申请的状态 `onboardingStatus`，以及近期统计 `recentTrade`：截至昨天的最近 N 天（N 由平台设定，默认 30；「昨天」按各商户的营业日）的成功收款金额、成功收款笔数与退款金额，按该商户结算币种，今天的交易不计入，没有交易为 0；待激活的商户不带 `recentTrade`。
 
         - 页面默认按状态档排：传 `sortField=status`。
         - 注册日期（`createdFrom` / `createdTo`）两端一起传或都不传；只传一端、`createdTo` 早于 `createdFrom` → `400`。不设最长跨度：它筛的是商户本身，不按时间扫交易。
@@ -87,7 +87,7 @@ paths:
         - name: onboardingStatus
           in: query
           required: false
-          description: 按待激活商户最新一张入驻申请的状态，可多选；已激活与已冻结的商户传本参数时不出现。
+          description: 按待激活商户最新一张入驻申请的状态，可多选；已激活的商户（含关户、冻结）传本参数时不出现。
           style: form
           explode: true
           schema:
@@ -98,7 +98,7 @@ paths:
         - name: merchantCode
           in: query
           required: false
-          description: 按商户码精确匹配，商户码与别名商户码都能命中。带本参数时已关户的商户也返回；数据范围与 KA 可见规则照常，范围外或看不到的 KA 商户返回空列表。
+          description: 按商户码精确匹配，商户码与别名商户码都能命中。数据范围与 KA 可见规则照常，范围外、看不到的 KA 商户与已删除的商户返回空列表。
           schema:
             $ref: '#/components/schemas/MerchantCode'
         - name: partnerId
@@ -238,7 +238,7 @@ paths:
       description: |
         商户的档案、Owner 联系人、合规结论（`complianceGate`，只读；设置用 `updateMerchantComplianceGate`）、结算信息、资料文件、主子关系、机构与 BD（此刻生效的归属；尚未生效的改派在 `pendingSalesAssignments`）、开户来源与激活时间、不活跃月数。
 
-        - 已关户的商户照常返回，带关户时刻（`closedAt`）；父商户与子商户含已关户的，按各自的 `closedAt` 区分。
+        - 已删除的商户 → `404`；子商户只列未删除的。
         - 资料文件只给类型、文件名与到期日，要看文件调 `createMerchantFileAccessUrl`；结算账号只给末 4 位掩码。
         - 成员与商户级设置各有接口；操作记录页签用运维与审计面的 `listMerchantAuditEvents`。
       responses:
@@ -338,21 +338,24 @@ paths:
         - merchants
       operationId: updateMerchantStatus
       x-required-privilege: mops:merchant-status:manage
-      summary: 冻结或解冻商户
+      summary: 改选治理档位（正常、高风险、冻结、关户）
       description: |
-        **全量覆盖**：请求体就是目标状态，缺省不代表保持原样。
+        **全量覆盖**：请求体就是目标档，缺省不代表保持原样。已激活的四档之间都可改：`ACTIVE` 且 `highRisk = false` 正常 / `ACTIVE` 且 `highRisk = true` 高风险 / `FROZEN` 冻结 / `SUSPENDED` 关户。本接口一次写商户状态与高风险标记；各档效果由这两项决定，不逐个改通道开关，也不动结算暂停（跳过清算与档位互不带动）。
 
-        - `FROZEN`：冻结，只对已激活的商户。冻结后的效果由商户状态决定，不逐个改通道开关。
-        - `ACTIVE`：解冻，只对已冻结的商户；通道开关不因解冻改变。合规结论为拦截时不能解冻，未核与放行不拦。
+        - 改到 `ACTIVE`（由冻结或关户改选正常、高风险）：合规结论为拦截时不能改，未核与放行不拦；商户已是 `ACTIVE`、只在正常与高风险之间互切时不看合规结论。
+        - 改到 `SUSPENDED`：名下仍有未删除的子商户时不能改，先逐个解绑（`deleteMerchantParentLink`）。
+        - 由高风险或冻结改选正常或关户（出款随之恢复）前，页面先核合规侧（`CLR-FR-28` 的同一判法），仍有阻断或读不到时不调本接口。
 
-        冻结确认框里勾选了「同时加入禁入名单」时，本接口成功后页面再调风控的 `createMerchantBlocklistEntryFromMerchant`（`reasonCategory = FROZEN`）；那一步失败只提示，商户状态不回滚。
+        冻结或高风险确认框里勾选了「同时加入禁入名单」时，本接口成功后页面再调风控的 `createMerchantBlocklistEntryFromMerchant`（`reasonCategory` 为 `FROZEN` 或 `HIGH_RISK`）；那一步失败只提示，商户状态不回滚。
 
-        天然幂等的置值写，不挂幂等键：商户已是目标状态时同样返回 `204`、不改动、不记审计，重试不会被拒。
+        天然幂等的置值写，不挂幂等键：商户已在目标档时同样返回 `204`、不改动、不记审计，重试不会被拒。
 
         **什么时候拒绝**：
 
-        - `308301` 商户当前状态既不是目标状态、也不能迁到目标状态（冻结未激活的商户、解冻未激活的商户），重读详情。
-        - `308209` 解冻已冻结的商户时其合规结论为拦截（`context.complianceGateStatus = BLOCKED`），商户仍冻结；先把合规结论改为放行或未核再解冻。商户已是 `ACTIVE` 时照常回 `204`、未激活时回 `308301`，都不看合规结论。
+        - `308301` 商户未激活，重读详情。
+        - `308209` 由冻结或关户改到 `ACTIVE` 时合规结论为拦截（`context.complianceGateStatus = BLOCKED`），状态不变；先把合规结论改为放行或未核。商户已是 `ACTIVE` 时照常改标记、回 `204`，未激活时回 `308301`，都不看合规结论。
+        - `308302` 改到 `SUSPENDED` 时名下仍有未删除的子商户，状态不变。
+        - `highRisk = true` 而 `status` 不是 `ACTIVE` → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -370,10 +373,16 @@ paths:
                     - $ref: '#/components/schemas/MerchantStatus'
                   enum:
                     - ACTIVE
+                    - SUSPENDED
                     - FROZEN
-                  description: 目标状态：`FROZEN` 冻结 / `ACTIVE` 解冻。
+                  description: 目标状态：`FROZEN` 冻结 / `SUSPENDED` 关户档 / `ACTIVE` 正常或高风险（两者的区别在 `highRisk`）。
+                highRisk:
+                  type: boolean
+                  default: false
+                  description: 是否标为高风险；只能与 `status = ACTIVE` 一起为 `true`。不传按 `false`（全量覆盖：`ACTIVE` 不传即改选正常）。
             example:
-              status: FROZEN
+              status: ACTIVE
+              highRisk: true
       responses:
         '204':
           description: 已置为目标状态
@@ -382,6 +391,7 @@ paths:
       x-error-codes:
         - 308209
         - 308301
+        - 308302
   /merchants/{merchantId}/compliance-gate:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -392,9 +402,9 @@ paths:
       x-required-privilege: mrev:compliance-gate:manage
       summary: 设商户合规结论
       description: |
-        把在 Hub 完成核验与决定后的结论记到商户上：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截，三个值之间可随时改。任何状态的商户（待激活、已激活、已冻结）都可设。
+        把在 Hub 完成核验与决定后的结论记到商户上：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截，三个值之间可随时改。任何状态的商户（待激活、已激活、关户、已冻结）都可设。
 
-        - 入驻申请通过须为放行（`decideApplication` 的 `308209`）；解冻遇拦截被拒（`updateMerchantStatus` 的 `308209`）。
+        - 入驻申请通过须为放行（`decideApplication` 的 `308209`）；解冻与出关户档遇拦截被拒（`updateMerchantStatus` 的 `308209`）。
         - 改结论不改商户状态与已作的决定：已激活的商户改为拦截不冻结、不暂停结算。
 
         **全量覆盖**，天然幂等的置值写，不挂幂等键：已是目标值时同样返回 `204`、不改动、不记审计。改了的记入操作审计，带前后值。
@@ -428,25 +438,94 @@ paths:
         - merchants
       operationId: closeMerchant
       x-required-privilege: mops:merchant-closure:create
-      summary: 关户
+      summary: 删除商户
       description: |
-        任何状态的商户都可关户，即时生效：商户标为已关户，商户列表默认不再出现（按商户码精确查时照出），记录不删除；未激活商户的在途申请随之撤回。名下仍有未关户的子商户时不能关户。
+        除下面拒绝的情形外，任何状态的商户都可删除，不可撤，即时生效：商户标为已删除，记录不物理删；未激活商户的在途申请随之撤回。删除后本面不再出现该商户：列表（含按商户码精确查）不出，按标识读写一律 `404`；别处列表里它的历史行照常带商户名与商户码。删除前已发生的钱照常退、照常结算到清零；删除后运营对它只留待人工确认退款的确认、清算报告补发、已登记服务费收款的退回、返利参加的终止与对账资损追回。名下仍有未删除的子商户时不能删除，先逐个解绑（`deleteMerchantParentLink`）；出款被挡（跳过清算开着、已冻结或已标高风险）或授信额度不为零时也不能删除，先让出款恢复（在支付配置页签关闭跳过清算；档位改回正常或关户）、把授信额度清零。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308302` 名下仍有未关户的子商户。
+        - `308302` 名下仍有未删除的子商户。
+        - `308316` 出款被挡（跳过清算开着、已冻结或已标高风险）或授信额度不为零。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
         '204':
-          description: 已关户
+          description: 已删除
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308302
+        - 308316
+  /merchants/{merchantId}/parent-link:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    put:
+      tags:
+        - merchants
+      operationId: updateMerchantParentLink
+      x-required-privilege: mops:merchant-parent-link:edit
+      summary: 绑定子商户
+      description: |
+        路径里的商户是要绑成子商户的目标，请求体的 `parentMerchantId` 是主商户（在主商户详情的子商户列表上方点绑定、输入目标的商户码，先经 `listMerchants` 按商户码精确查得 `merchantId`）。即时生效，关系类型恒为 `NEW_LEGAL_ENTITY`、运营不选。
+
+        只写主子关系：不建账号、不发信，不动目标登记的 Owner、成员、费率、结算账户与结算、通道签约与商户状态；不需目标同意，不看两家 Owner 是否同一人；目标入驻中也可绑。主商户的员工随即可进入它，主商户对它的退款、子商户间互退与父商户并收推送随即适用；两家登记的 Owner 在整组上都算 Owner。
+
+        目标或主商户不在本人数据可见范围内、或已删除 → `404`。
+
+        天然幂等，不挂幂等键：目标已挂在该主商户下时同样返回 `204`、不改动、不记审计。改了的记入操作审计，带绑定后的父商户。
+
+        **什么时候拒绝**：
+        - `308317` 目标已是别的主商户的子商户，先解绑（`deleteMerchantParentLink`）再绑。
+        - `308318` 商户树只两层：目标就是所选主商户、所选主商户本身是子商户，或目标名下有未删除的子商户。
+        - `308319` 所选主商户尚未激活或在关户档，不能作主商户；已冻结、高风险的可以。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+                - parentMerchantId
+              properties:
+                parentMerchantId:
+                  $ref: '#/components/schemas/MerchantId'
+            example:
+              parentMerchantId: mch_8812
+      responses:
+        '204':
+          description: 已绑定，或本就挂在该主商户下
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308317
+        - 308318
+        - 308319
+    delete:
+      tags:
+        - merchants
+      operationId: deleteMerchantParentLink
+      x-required-privilege: mops:merchant-parent-link:edit
+      summary: 解绑子商户
+      description: |
+        路径里的商户是要解绑的子商户（在主商户详情的子商户列表里对某一行发起）。解绑后它就是主商户，仍归它自己登记的 Owner；两家登记的 Owner 不同的，随即互相不再是对方商户的 Owner。即时生效。
+
+        只断主子关系：不建账号、不发信，不动它的成员、费率、结算账户与结算、通道签约与商户状态，解绑前未结的钱照旧结到它自己。主商户的员工随即不能再进入它，主商户对它的退款、子商户间互退与父商户并收推送随即不再适用。
+
+        天然幂等，不挂幂等键：商户已是主商户（没有父商户）时同样返回 `204`、不改动、不记审计。改了的记入操作审计，带解绑前的父商户。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已解绑，或本就是主商户
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /merchants/{merchantId}/impersonations:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -459,11 +538,11 @@ paths:
       description: |
         以该商户 Owner 的身份代登商户后台：返回一个一次性、短时效的进入地址 `landingUrl`，前端新开窗口打开即进入商户后台，当前商户为该商户。地址只能用一次，过期或用过须重新发起。代登会话的规则同管理后台约定「代登会话」。
 
-        只有已激活的商户可代登；已冻结的商户不能代登，其资料在商户详情查看。打开进入地址的浏览器若已登录商户后台，须先登出再回来重新发起。每次发起都签一个新地址，不挂幂等键。
+        `ACTIVE`（含高风险）的商户可代登；已冻结与关户档（`SUSPENDED`）的商户不能代登，其资料在商户详情查看。打开进入地址的浏览器若已登录商户后台，须先登出再回来重新发起。每次发起都签一个新地址，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `308303` 商户不是已激活（未激活或已冻结），或该商户 Owner 已停用、在商户后台无访问资格。
+        - `308303` 商户未激活、已冻结或关户，或该商户 Owner 已停用、在商户后台无访问资格。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -534,17 +613,15 @@ paths:
       x-required-privilege: mops:settlement-account:edit
       summary: 直改结算账户或结算周期
       description: |
-        运营直接改已激活商户的结算账户和 / 或结算周期，即时生效，不生成结算变更申请。改动前后值记入操作审计（账号只记末 4 位）。
+        运营直接改已激活商户的结算账户和 / 或结算周期，即时生效，不生成结算变更申请，不过动态码。改动前后值记入操作审计（账号只记末 4 位）。换了银行账户的，改后给商户发银行信息已变更邮件；只换 Store ID 或只改周期不发。
 
         - `account`：整组提交新的结算账户，账号重新输入、不能只改其中一个字段。换了银行账户（银行名、户名、账户制式、账号或制式专有字段与当前账户不同）的须先上传 Void Cheque（`uploadMerchantSettlementVoidChequeFile`）并带 `voidChequeFileId`，同时带 `accountVerification` 核验新账户；只换 Store ID 的两者都可不带，沿用当前账户的作废支票。核验内容：核验依据（作废支票或直存表，文件即这份 Void Cheque）、确认新账户户名在商户法定名下、用系统里原有的哪种联系方式（电话或邮箱）向商户确认过并确认已确认；核验依据与确认方式随改动记入操作审计。
         - `settlementCycle`：取 `/config/settlement` 的候选档位 code。
-        - `totpCode`：操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才执行改动。
 
         `account` 与 `settlementCycle` 至少给一项。置值写，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `306004` 动态码错：结算信息不变，原处重输；会话仍有效，不影响登录。
         - `308314` 商户未激活：待激活商户的结算信息在代客建档里改。
         - `308307` 商户有审核中的结算变更申请（先在审核中心处理它），或刚通过的申请新周期尚未同步（在审核中心重发该通过补做同步）。
         - `308206` 作废支票文件不可用（不是本商户上传的，或用途不符），重新上传后再引用。
@@ -559,14 +636,12 @@ paths:
               $ref: '#/components/schemas/MerchantSettlementUpdate'
             example:
               settlementCycle: t1
-              totpCode: '123456'
       responses:
         '204':
           description: 已生效
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 306004
         - 308206
         - 308307
         - 308314
@@ -660,7 +735,7 @@ paths:
       x-required-privilege: mops:refund-pin:create
       summary: 给商户 Owner 发退款 PIN 设置链接
       description: |
-        系统向该商户 Owner 的登录邮箱发一个退款 PIN 设置链接，商户点开后自行设 6 位数字 PIN。运营不经手 PIN、看不到 PIN，也不要求动态码。只对已激活的商户（含已冻结）。
+        系统向该商户 Owner 的登录邮箱发一个退款 PIN 设置链接，商户点开后自行设 6 位数字 PIN。运营不经手 PIN、看不到 PIN，也不要求动态码。只对已激活的商户（含关户、已冻结）。
 
         - 链接一次性，默认 30 分钟有效（由平台设定）；再发即作废之前发出的链接。
         - 旧 PIN 在商户设好新 PIN 之前照常可用。
@@ -740,17 +815,18 @@ paths:
         - members
       operationId: createMerchantMember
       x-required-privilege: mops:member:manage
-      summary: 新增成员（发邀请）
+      summary: 新增成员（设初始密码）
       description: |
-        以邮箱为登录名新增成员：向该邮箱发邀请邮件，成员自设密码后激活，此前为 `INVITED`。运营不经手密码；用户名格式的成员只能由 Owner 在商户后台新建。角色取 `listMerchantMemberRoleOptions`。
+        以邮箱或用户名为登录名新增成员，运营当场设初始密码：建成即为 `ACTIVE`、可用该密码登录，不发邀请或其他邮件；邮箱登录名记为已验证。登录名属已删除的账号时沿用原账号，原被停用的仍为 `DISABLED`（密码为本次所设，启用前不能登录）。角色取 `listMerchantMemberRoleOptions`。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `308314` 商户未激活：审核通过后再加成员。
-        - `968001` 登录邮箱已被占用。
+        - `968001` 登录名已被占用。
         - `304301` 角色不可分配（含 Owner 角色）。
+        - 登录名或密码不合规 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -761,20 +837,21 @@ paths:
             schema:
               $ref: '#/components/schemas/MerchantMemberCreate'
             example:
-              email: pat@example.com
+              loginId: pat@example.com
               displayName: Pat
               roleIds:
                 - role_staff
+              password: Init#Pass2026
       responses:
         '201':
-          description: 已新增，已发邀请邮件；复活的已停用账号返回已停用：收件人照常可凭邀请设密，但启用前不能登录
+          description: 已新增；复活的已停用账号返回已停用，启用前不能登录
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/MerchantMemberCreated'
               example:
                 userId: usr_m09
-                status: INVITED
+                status: ACTIVE
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -851,6 +928,8 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 停用或启用成员账号
       description: |
+        管理后台页面不出此入口（成员行操作照 Hub），接口保留。
+
         **全量覆盖**：请求体就是目标状态，缺省不代表保持原样。停用与启用作用于该成员的平台账号，全平台生效：
 
         - `DISABLED`：在所有商户与管理后台都不能登录，既有会话全部即时失效。
@@ -902,6 +981,8 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 改成员角色
       description: |
+        管理后台页面不出此入口（成员行操作照 Hub），接口保留。
+
         **全量覆盖**：把该成员在本商户的角色整组换成所给的这组，缺省不代表保持原样。角色取 `listMerchantMemberRoleOptions`，不能授 Owner，也不能改 Owner 的角色。对其已有会话最多晚一个会话在线复核间隔生效。天然幂等，不挂幂等键。
 
         **什么时候拒绝**：
@@ -950,7 +1031,7 @@ paths:
       description: |
         为该成员生成商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；页面把二维码给成员，成员用本人微信扫码并在微信里确认后建立绑定，后台用户不经手成员的微信授权。发起后用 `pollMerchantMemberWechatBinding` 轮询结果。二维码有效期由平台设定（默认 5 分钟）。
 
-        只对已激活（含冻结）商户的成员。每次发起生成新二维码，不挂幂等键；发起本身不记审计，绑定生效时记一条，操作人为发起的后台用户、带该商户。
+        只对已激活（含关户、冻结）商户的成员。每次发起生成新二维码，不挂幂等键；发起本身不记审计，绑定生效时记一条，操作人为发起的后台用户、带该商户。
 
         **什么时候拒绝**：
 
@@ -1042,6 +1123,8 @@ paths:
       x-required-privilege: mops:member-credential:manage
       summary: 重置成员的 MFA
       description: |
+        管理后台页面不出此入口（成员行操作照 Hub），接口保留。
+
         清除该成员的验证器绑定（MFA 回到未启用），其全平台会话随之失效；之后登录不再要求验证器码，成员可在商户后台自行重新绑定。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
 
         **什么时候拒绝**：
@@ -1068,16 +1151,17 @@ paths:
       x-required-privilege: mops:member-credential:manage
       summary: 给成员发重置密码链接
       description: |
-        系统向该成员的登录邮箱发一个一次性设密链接，成员凭链接自设密码。运营不经手密码。只对以邮箱登录的成员可用，按成员状态分两种：
+        系统发一个一次性设密链接，收信人凭链接设密码。运营不经手密码。成员此刻有登录邮箱的发到其登录邮箱（含新增过登录邮箱的用户名成员）；没有登录邮箱的发到本商户登记的 Owner 的登录邮箱，由 Owner 凭链接替该成员设新密码（不看有没有用户名）。按成员状态分两种：
 
         - 已激活：发重置密码链接；设好新密码之前旧密码照常可用，账号状态不变。
-        - 代为建档的 Owner 尚未设密（成员列表上为邀请中，如开户设密链接已过期）、且商户已激活：补发开户设密链接，之前的链接失效；设好后账号转为已激活。
+        - 代为建档的 Owner 尚未设密（账号状态为邀请中，如开户设密链接已过期）、且商户已激活：补发开户设密链接，之前的链接失效；设好后账号转为已激活。
 
         返回冷却秒数；冷却内不能再发。按流程语义不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `308306` 成员状态不允许：邀请中的员工由 Owner 在商户后台重发邀请，已停用的先启用；商户未激活时不给尚未设密的 Owner 发（审核通过时系统自动发开户邮件）；用户名格式的成员没有登录邮箱，由 Owner 在商户后台为其设密。
+        - `308306` 成员状态不允许：邀请中的员工由 Owner 在商户后台重发邀请，已停用的先启用；商户未激活时不给尚未设密的 Owner 发（审核通过时系统自动发开户邮件）。
+        - `308315` 成员没有登录邮箱：本商户 Owner 账号不可用（已停用、已删除或没有登录邮箱），不发信；先处理 Owner 账号。
         - `308313` 该成员同时是后台用户，到后台账号管理处理。
         - `966006` 冷却未过，按 `context.cooldownSeconds` 倒计时。
         - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
@@ -1097,6 +1181,7 @@ paths:
       x-error-codes:
         - 308306
         - 308313
+        - 308315
         - 966006
   /merchants/{merchantId}/owner/login-email:
     parameters:
@@ -1163,7 +1248,7 @@ paths:
         **什么时候拒绝**：
 
         - `308314` 商户未激活：待激活商户的资料在代客建档里代补，或由商户在向导修改。
-        - Owner 名下有不在你可见范围内的商户、商户已关户时按不存在处理（`404`）。
+        - Owner 名下有不在你可见范围内的商户、商户已删除时按不存在处理（`404`）。
         - 字段格式不对 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1599,7 +1684,7 @@ components:
       name: merchantId
       in: path
       required: true
-      description: 商户标识。商户在本人数据范围外 → `404`；已关户的商户读操作照常，写操作 → `404`。
+      description: 商户标识。商户在本人数据范围外或已删除 → `404`。
       schema:
         $ref: '#/components/schemas/MerchantId'
     MemberUserId:
@@ -1629,7 +1714,7 @@ components:
       name: sortField
       in: query
       required: false
-      description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传（默认 `status`）。按 `activatedAt` 排序时未激活的恒在末尾。`status` 按状态档：待激活且最新入驻申请审核中 → 已激活 → 已冻结 → 其余待激活，`sortOrder=descend` 时档序倒过来；同档内恒按 `createdAt` 从新到旧。
+      description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传（默认 `status`）。按 `activatedAt` 排序时未激活的恒在末尾。`status` 按状态档：待激活且最新入驻申请审核中 → `ACTIVE` → `FROZEN` → 其余待激活 → `SUSPENDED`，`sortOrder=descend` 时档序倒过来；同档内恒按 `createdAt` 从新到旧。
       schema:
         type: string
         enum:
@@ -1709,7 +1794,8 @@ components:
         - normal
         - high_risk
         - frozen
-      description: 治理档位（界面档位名，由商户状态与结算暂停派生）：`normal` 正常（已激活、未暂停结算）/ `high_risk` 高风险（已激活、已暂停结算）/ `frozen` 冻结。待激活的商户没有档位。
+        - suspended
+      description: 治理档位（界面档位名，由商户状态与高风险标记派生）：`normal` 正常（`ACTIVE`、未标高风险）/ `high_risk` 高风险（`ACTIVE`、已标高风险）/ `frozen` 冻结（`FROZEN`）/ `suspended` 关户（`SUSPENDED`）。待激活的商户没有档位。
     MerchantStatusGroup:
       type: string
       enum:
@@ -1717,7 +1803,7 @@ components:
         - abnormal
         - pending
         - incomplete
-      description: 状态分组（列表页的状态快捷筛选）：`normal` 正常（治理档位 `normal`）/ `abnormal` 异常（治理档位 `high_risk` 或 `frozen`）/ `pending` 审核中（待激活且最新一张入驻申请 `UNDER_REVIEW`）/ `incomplete` 进件中（其余待激活）。
+      description: 状态分组（列表页的状态快捷筛选）：`normal` 正常（治理档位 `normal`）/ `abnormal` 异常（治理档位 `high_risk`、`frozen` 或 `suspended`）/ `pending` 审核中（待激活且最新一张入驻申请 `UNDER_REVIEW`）/ `incomplete` 进件中（其余待激活）。
     MerchantDocumentType:
       type: string
       enum:
@@ -1883,10 +1969,6 @@ components:
           properties:
             complianceGate:
               $ref: '#/components/schemas/ComplianceGate'
-            closedAt:
-              $ref: '#/components/schemas/Timestamp'
-              readOnly: true
-              description: 关户时刻；未关户不返回本键。已关户的商户详情只读。
             internalNote:
               type: string
               minLength: 1
@@ -1909,7 +1991,7 @@ components:
               description: 父商户；主商户不返回本键。父商户不在查看者数据可见范围内（子商户按它自己的归属可见、父商户不可见）时 `restricted = true`，只给商户码，不给标识与名称。
             children:
               type: array
-              description: 查看者可见的子商户（按本人数据范围，子商户按它自己的归属判；看不到的不列），按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；含已关户的子商户（带 `closedAt`）；没有则为空数组。
+              description: 查看者可见的子商户（按本人数据范围，子商户按它自己的归属判；看不到的不列），按 `merchantId` 升序，至多 1000 个，超过时只返回前 1000 个；不含已删除的子商户；没有则为空数组。每行可解绑（`deleteMerchantParentLink`）；列表上方可绑定（`updateMerchantParentLink`）。
               items:
                 $ref: '#/components/schemas/RelatedMerchant'
             inactiveMonths:
@@ -2091,7 +2173,7 @@ components:
     RelatedMerchant:
       type: object
       additionalProperties: false
-      description: 主子关系里的另一家商户。`restricted = true`（只会出现在 `parent`）时只带商户码、关系与 `restricted`，不带标识、名称、状态与关户时刻。
+      description: 主子关系里的另一家商户。`restricted = true`（只会出现在 `parent`）时只带商户码、关系与 `restricted`，不带标识、名称与状态。
       required:
         - merchantCode
         - relationType
@@ -2115,13 +2197,10 @@ components:
           enum:
             - BRANCH
             - NEW_LEGAL_ENTITY
-          description: 子商户与父商户的关系：`BRANCH` 分店 / `NEW_LEGAL_ENTITY` 新法人主体；建立后不再变动。
+          description: 子商户与父商户的关系，按来路记：`BRANCH` 新建时按主商户资料预填（分店）/ `NEW_LEGAL_ENTITY` 新建时全新填写，代客建档与绑定的子商户也取此值；建立后不改，解绑即不再是子商户。
         status:
           $ref: '#/components/schemas/MerchantStatus'
           description: '`restricted = false` 时必带。'
-        closedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: 关户时刻；未关户或 `restricted = true` 时不返回本键。已关户的商户 `status` 保持关户前的值。
     ImpersonationLanding:
       type: object
       additionalProperties: false
@@ -2330,10 +2409,8 @@ components:
     MerchantSettlementUpdate:
       type: object
       additionalProperties: false
-      required:
-        - totpCode
-      minProperties: 2
-      description: 直改结算：`account` 与 `settlementCycle` 只放要改的、至少一项，另带 `totpCode`；`account` 换了银行账户时必带 `accountVerification`。
+      minProperties: 1
+      description: 直改结算：`account` 与 `settlementCycle` 只放要改的、至少一项；`account` 换了银行账户时必带 `accountVerification`。
       properties:
         account:
           $ref: '#/components/schemas/MerchantSettlementAccountInput'
@@ -2369,10 +2446,6 @@ components:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'
           description: 新的结算周期档位 code，取自 `/config/settlement` 的 `settlementCycleOptions`。
-        totpCode:
-          allOf:
-            - $ref: '#/components/schemas/OtpCode'
-          description: 操作人本人验证器上的当前 6 位动态码。
     MerchantOperatingAttributesUpdate:
       type: object
       additionalProperties: false
@@ -2489,15 +2562,14 @@ components:
       type: object
       additionalProperties: false
       required:
-        - email
+        - loginId
         - displayName
         - roleIds
+        - password
       properties:
-        email:
-          type: string
-          format: email
-          maxLength: 254
-          description: 登录邮箱，邀请邮件发到这里。
+        loginId:
+          $ref: '#/components/schemas/LoginId'
+          description: 登录名：合法邮箱格式的为邮箱登录名，其余为用户名。
         displayName:
           type: string
           minLength: 1
@@ -2508,6 +2580,11 @@ components:
           description: 角色，取 `listMerchantMemberRoleOptions`。
           items:
             $ref: '#/components/schemas/RoleId'
+        password:
+          type: string
+          format: password
+          minLength: 8
+          description: 运营设的初始密码，规则同商户后台建用户名成员（新版 5 规则，下限 8 是其中长度那条，其余由前端校验、服务端兜底拒绝）。
     MerchantMemberCreated:
       type: object
       additionalProperties: false
@@ -2584,8 +2661,9 @@ components:
       enum:
         - PENDING_ACTIVATION
         - ACTIVE
+        - SUSPENDED
         - FROZEN
-      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `FROZEN` 已冻结。关户不改商户状态，已关户另看所在对象的关户时刻（`closedAt`）。
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 已激活 / `SUSPENDED` 关户档 / `FROZEN` 已冻结。已删除的商户在本后台不出现。
     ApplicationStatus:
       type: string
       enum:
@@ -3010,15 +3088,6 @@ components:
         - accountNumber
       allOf:
         - $ref: '#/components/schemas/BankAccountIdentification'
-    OtpCode:
-      type: string
-      pattern: ^[0-9]{6}$
-      description: |
-        **一次性验证码**:恒为 **6 位纯数字**,长度固定、不随部署变化 —— 客户端可据此做输入框长度限制与"填满即可提交"的交互。
-
-        **邮箱验证码与 authenticator 动态码同形状**,故接受二者之一的字段共用本类型;具体某个端点收哪一种,看该端点自己的说明。
-
-        本形状只约束**码本身**;有效期、重发冷却、错误尝试上限是各端点自己的业务参数(取值随部署),由对应端点的响应与错误上下文告知,不在这里表达。
     FileUploadForm:
       type: object
       additionalProperties: false

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.4.0
+  version: 2.4.1
   contact:
     name: 管理后台 BFF
   description: |
@@ -572,16 +572,16 @@ paths:
       x-required-privilege: txadm:refund-review:view
       summary: 退款待审队列（待审 / 已通过 / 已拒绝）
       description: |
-        本人数据范围内商户的、走过审核的退款，即审核中心的「退款」类型，按 `reviewState` 分三档：`PENDING` 审核中（默认）、`APPROVED` 已通过、`REJECTED` 已拒绝。`APPROVED` / `REJECTED` 按审批日期区间筛选（`from` / `to` 两端必填）；`PENDING` 不按审批日期，传了 `from` / `to` 不生效。三档都可另按申请日期区间筛选（`createdFrom` / `createdTo`，选填）。
+        本人数据范围内商户的、走过审核的退款，即审核中心的「退款」类型，按 `reviewState` 分三档：`PENDING` 审核中（默认）、`APPROVED` 已通过、`REJECTED` 已拒绝。`APPROVED` / `REJECTED` 按审批日期区间筛选（`from` / `to` 两端必填）；`PENDING` 不按审批日期，传了 `from` / `to` 不生效。三档都可另按申请日期区间筛选（`createdFrom` / `createdTo`，选填）。管理后台页面只用 `PENDING` 档：`APPROVED` / `REJECTED` 两档与审批日期区间管理后台页面不用，读口保留。
 
-        不带筛选、`reviewState = PENDING` 时的 `total` 就是工作台与审核中心「退款」类型上的待审数。各档都含已关户商户的退款。待审按申请时间从旧到新（等得最久的在前）；已通过与已拒绝按审批时间从新到旧。
+        不带筛选、`reviewState = PENDING` 时的 `total` 就是工作台与审核中心「退款」类型上的待审数。各档都含已删除商户的退款。待审按申请时间从旧到新（等得最久的在前）；已通过与已拒绝按审批时间从新到旧。
 
         已通过的行 `status` 是退款此时的状态（处理中、成功或失败）。
       parameters:
         - name: reviewState
           in: query
           required: false
-          description: '`PENDING` 审核中 / `APPROVED` 已通过 / `REJECTED` 已拒绝；不传 = `PENDING`。'
+          description: '`PENDING` 审核中 / `APPROVED` 已通过 / `REJECTED` 已拒绝；不传 = `PENDING`。管理后台页面只用 `PENDING`。'
           schema:
             type: string
             enum:
@@ -592,7 +592,7 @@ paths:
         - name: from
           in: query
           required: false
-          description: 审批起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`；`PENDING` 时不生效。
+          description: 审批起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`；`PENDING` 时不生效。管理后台页面不用。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
@@ -677,7 +677,7 @@ paths:
       x-required-privilege: txadm:refund-review:manage
       summary: 审核退款（通过或拒绝）
       description: |
-        对审核中的退款下结论，审批人是当前登录的后台用户；通过与拒绝都可带审批意见 `reviewNote`（选填），在退款详情与审核中心展示：
+        对审核中的退款下结论，审批人是当前登录的后台用户；通过与拒绝都可带审批意见 `reviewNote`（选填），在退款详情展示：
 
         - `APPROVED`：通过。跨主子代退的退款先复检发起方的代退授权，授权已撤即拒绝；其余受理时的条件不再重判。通过后退款送往通道，响应的 `status` 是退款此时的状态。
         - `REJECTED`：拒绝。退款转为已拒绝，占用的可退额度放回订单。
