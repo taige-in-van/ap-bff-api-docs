@@ -1,18 +1,13 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户资料 — 前端契约面
-  version: 2.11.0
+  version: 2.12.1
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的商户资料契约：当前商户的 Business Profile（资料、Logo、联系人、结算信息变更）、Service（受理模式与支付方式、终端与电商对接）、Refund PIN。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
-    **幂等 / CSRF 口径**：
-
-    - 提交结算变更、改 Refund PIN 挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；天然幂等的纯 PUT / DELETE（资料、联系人、Logo、Service 的保存）不挂；忘记 PIN 的发码与确认按流程语义不挂，码用过后再提交 → `410`。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 当前商户以会话为准、不看请求体；当前商户不可访问时返回 `409`·`208022`。
+    **幂等口径**：提交结算变更、改 Refund PIN 挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；天然幂等的纯 PUT / DELETE（资料、联系人、Logo、Service 的保存）不挂；忘记 PIN 的发码与确认按流程语义不挂，码用过后再提交 → `410`。
 servers:
   - url: /api/merchant/v1
     description: 商户后台 BFF（浏览器经边缘网关 merchant.* 可达；cookieAuth 会话 + CSRF）
@@ -37,13 +32,7 @@ paths:
       x-required-privilege: account:profile:view
       summary: 读 Business Profile（Business Information / Settlement / Contact / Documents）
       description: |
-        当前商户的资料，Business Profile 页一次取全。字段名与取值和入驻申请的对应步骤一致：
-
-        - `businessInformation` 对应入驻 Business 步，行业、MCC、省州给码，展示名取 `/config/industries`、`/config/countries`；企业类型是枚举码，展示名由前端 i18n。
-        - `settlement` 对应入驻 Settlement 步，账号只给末 4 位掩码；不含 Legal Business Name（同 `businessInformation.legalBusinessName`）。
-        - `contactInformation` 对应入驻 Contact 步，编辑走 `updateOwnerContact`。
-        - `documents` 与入驻 documents 步同形状，`previewUrl` 短时效、不要持久化；`requiredDocuments` 列出本商户必传的文档位。
-        - `signedContract` 是工作人员代为建档时签署的合同，没有时不返回。
+        当前商户的资料。各块的字段语义见 `AccountProfile`。
       responses:
         '200':
           description: OK
@@ -152,7 +141,7 @@ paths:
         改商户联系人，也就是该商户 Owner 的名、姓、职务、电话，只提交要改的，保存直接生效，Owner 名下所有商户同步显示新值。
         只有 Owner 能调，其他人 → 403。
         联系人当前没有名（读联系人时不返回 `firstName`）而本次没带 `firstName` → `409`·`208066`，只改职务或电话也一样。
-        邮箱是 Owner 登录邮箱，只读，由 Owner 本人走个人账号契约的改登录邮箱流程修改，本请求不接受。
+        邮箱是 Owner 登录邮箱，本请求不接受。
 
         幂等：纯 PUT、天然幂等，不挂 Idempotency-Key。
       parameters:
@@ -323,7 +312,7 @@ paths:
       summary: 结算变更第 1 步：发验证码到 Owner 邮箱
       description: |
         发 6 位码到 Owner 的登录邮箱（不论谁发起），返回 `challengeId`。
-        本步只发码、不带变更内容；码和变更内容在第 2 步一起提交。非 Owner 的操作员发起时，要拿到 Owner 收到的码才能提交，等于每次结算变更都经 Owner 过目。
+        本步不带变更内容。
 
         重新发码会让旧码作废，冷却中 → `429`·208013。Owner 账号不可用（已停用、已删除或没有已验证邮箱）→ `409`·208056。结算由通道方执行（`settlement.settledByChannel` 为 true）→ `409`·208038，不发码。按挑战流程语义不挂幂等键。
       parameters:
@@ -355,9 +344,8 @@ paths:
       x-required-privilege: account:settlement:edit
       summary: 结算变更第 2 步：带码提交变更（进入审核，旧值继续生效）
       description: |
-        一次完成验码和提交：码对了就创建变更请求并进入审核，结算信息仍按旧值生效，审核通过才换成新值；同时给商户通知接收方发「结算信息审核中」邮件。审核中时读面 `settlement.pendingReview` 为 true。
+        一次完成验码和提交：码对了就创建变更请求并进入审核，结算信息仍按旧值生效，审核通过才换成新值。
 
-        - `changes` 含银行组（`bankName` + `bankAccount`）时，`voidChequeFileId` 必填（缺 → 400）；只改 `storeId` / `settlementCycle` 时不带。
         - `voidChequeFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·208040（`details` 指到 `voidChequeFileId`）。
         - 码错、还能重输 → `400`·204010（剩余次数见 `context.attemptsRemaining`）；错到上限 → `423`·206007；码过期、已用，或不是在发起它的同一次登录里提交 → `410`·206006，须重新发码。
         - 已有审核中的变更 → `409`·208002；结算周期不在候选内 → `400`·204017。
@@ -365,7 +353,7 @@ paths:
 
         审核结果异步更新（不在本 BFF）。
 
-        幂等：必带 `Idempotency-Key`。比对不看验证码——验证码输错后重输、网络重试都用原键；同键同内容在验证码核验成功后的回放窗内重发返回首次结果，不重复建变更、也不因码已用掉而失败；超出回放窗后按码已用 → `410`·206006，须重新发码再提交。改了变更内容 → 换新键，沿用旧键改内容 → `409`·908003。
+        幂等：必带 `Idempotency-Key`。比对不看验证码——验证码输错后重输、网络重试都用原键；同键同内容在验证码核验成功后的回放窗内重发返回首次结果，不重复建变更、也不因码已用掉而失败；超出回放窗后按码已用 → `410`·206006，须重新发码再提交。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -507,7 +495,7 @@ paths:
         | 开通中（`ACTIVATING`） | 不受本次提交影响 | 不受本次提交影响 |
 
         - **模式未开通**：整个请求建成一张开通申请，`paymentMethods` 至少一个，并带材料——`in_store` 带 `storeInsideFileId` + `storeOutsideFileId`（提交时即写入商户资料的门店内照、外照，替换已有的，不等审核通过）；`online` 带 `typeOfOnlineService`，为 `WEBSITE` 时带 `websiteUrl`。
-        - **模式已开通**：`paymentMethods` 可以为空，即全部关掉，模式仍是 `ACTIVE`。不带门店照（带了 → 400）。线上模式的 `typeOfOnlineService` / `websiteUrl` 不带就是不改；带了即时生效，同时进复审，复审期间照常收款；复审中再改，沿用同一次复审。
+        - **模式已开通**：`paymentMethods` 可以为空，即全部关掉，模式仍是 `ACTIVE`。不带门店照（带了 → 400）。线上模式的 `typeOfOnlineService` / `websiteUrl` 不带就是不改；带了即时生效，同时进复审；复审中再改，沿用同一次复审。
         - 所选方式须属于该模式、在当前商户币种的候选内（`listPaymentMethodOptions`），否则 400。
         - `storeInsideFileId` / `storeOutsideFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·208040（`details` 逐项指到出问题的那个字段）。
         - 模式正在开通审核中或开通中，或该模式已有开通申请在审又勾了新的未开通方式 → `409`·`208003`。
@@ -611,11 +599,9 @@ paths:
         即时生效、无审核。两家互斥：连上一家，另一家转为保留（凭据与 3DS 保留，读面仍列出、`status` 为 `NOT_CONNECTED`）。
 
         - 目标就是当前在用的那家时，可以不带凭据子对象，沿用已存凭据、只改 3DS；首次连接、切换、停用后重连须带目标那家的凭据子对象，缺了 → 400。带了与 `provider` 不对应的子对象 → 400。
-        - `threedsEnabled` 每次必传。
         - 这家不在读面的 `terminals` 里（当前商户币种下不可用）→ 400。凭据校验失败 → 400。
-        - 凭据只回掩码摘要，明文不回显。
 
-        `provider` 与 `threedsEnabled` 每次必传；凭据子对象不带就沿用已存的。同样的请求体重发结果不变，不挂 Idempotency-Key。
+        同样的请求体重发结果不变，不挂 Idempotency-Key。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -676,14 +662,13 @@ paths:
         提交网址与该集成要开的支付方式。全量覆盖：两项每次都要带，`paymentMethods` 是要开着的完整集合，读面候选里有、这里没列的会被关掉；卡不在候选内，用不用卡跟着卡收单机构连接走，不受本次提交影响。服务端按集成现状处理：
 
         - `NOT_CONNECTED`：建接入申请，进入审核（`UNDER_REVIEW`）。
-        - `ACTIVE`：支付方式开关即时生效；网址变了即时生效，同时进复审，复审期间照常收款；复审中再改，沿用同一次复审。
+        - `ACTIVE`：支付方式开关即时生效；网址变了即时生效，同时进复审；复审中再改，沿用同一次复审。
         - `UNDER_REVIEW` → `409`·`208003`。
 
         其他规则：
 
         - `paymentMethods` 须取自读面该集成的 `paymentMethods`，否则 400。
         - 商户还没有已开通的线上支付方式时不能接入 → `409`·`208003`。
-        - 不提供断开，走客服。
 
         同样的请求体重发结果不变，不挂 Idempotency-Key。
       parameters:
@@ -746,16 +731,15 @@ paths:
       x-required-privilege: account:refund-pin:manage
       summary: 设置或修改退款 PIN
       description: |
-        已设置时校验当前 PIN 后改为新 PIN（不可与当前相同），旧 PIN 立即失效，进行中的忘记 PIN 作废。尚未设置时（`getRefundPin` 的 `pinSet` 为 false）不带 `currentPin`，新 PIN 直接生效。两种情形都给 Owner 登录邮箱发 PIN 已修改通知。
+        已设置时校验当前 PIN 后改为新 PIN（不可与当前相同），旧 PIN 立即失效，进行中的忘记 PIN 作废。尚未设置时（`getRefundPin` 的 `pinSet` 为 false）不带 `currentPin`，新 PIN 直接生效。
 
-        幂等基准：`Idempotency-Key`。同键同请求体重发返回 `204`；同键改请求体返回 `409`·`908003`。
+        幂等基准：`Idempotency-Key`。同键同请求体重发返回 `204`。
 
         错误码：
 
-        - `206003` 当前 PIN 不对；留在表单重输。
-        - `206004` 当前 PIN 连续错到上限，临时锁定，锁定期内不校验；提示稍后再试。
-        - `208003` 已设置却按首次设置提交（没带 `currentPin`）；重拉 `getRefundPin`、按修改表单展示。
-        - `908003` 同一幂等键被用于不同的请求体。
+        - `206003` 当前 PIN 不对。
+        - `206004` 当前 PIN 连续错到上限，临时锁定，锁定期内不校验。
+        - `208003` 已设置却按首次设置提交（没带 `currentPin`）。
         - 新 PIN 与当前相同或格式不对 → `400`（通用校验失败，`details` 指 `newPin`）。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -829,9 +813,9 @@ paths:
       x-required-privilege: account:refund-pin:manage
       summary: 忘记退款 PIN 第 2 步（码 + 新 PIN 一次提交）
       description: |
-        校验 Owner 邮箱收到的码，码对才消费并写入新 PIN。旧 PIN 立即失效、锁定解除，给 Owner 登录邮箱发 PIN 已修改通知。码错不消费。
+        校验 Owner 邮箱收到的码，码对才消费并写入新 PIN。旧 PIN 立即失效、锁定解除。码错不消费。
 
-        不挂幂等键（挑战类）。这次重置已完成后再提交返回 `206006`。
+        不挂幂等键（挑战类）。
 
         错误码：
 
@@ -884,7 +868,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -910,7 +894,7 @@ components:
       minLength: 1
       maxLength: 64
       description: |
-        商户时区，取 **IANA tz database 标识**（如 `America/Toronto`）；**不用 PT/ET 等缩写**（缩写无法表达夏令时 DST）。
+        商户时区，取 **IANA tz database 标识**（如 `America/Toronto`）；**不用 PT/ET 等缩写**。
 
         候选按所选省 / 州取 `/config/countries` 下发的 `timeZones`（IANA 标识），服务端按同一候选校验。
 
@@ -1060,7 +1044,7 @@ components:
       description: |
         改 Business Information 的可编辑字段，只提交要改的；锁定字段不在这里。空提交 400。
 
-        校验：`province` 须属 `/config/countries` 里商户所在国的省州（没有省 / 州的国家不设值：新填不传、已存旧值传 `null` 清掉）；`postalCode` 按商户所在国的格式（没有邮编制度的国家不设值，同上；前端取参考数据先校，服务端重校；加拿大邮编先去掉空格与连字符、转大写再校验，按规整后的值保存，前端预校时同样先规整）、`timeZone` 须在所选省州的时区候选内（没有省 / 州的国家按国家）（候选由 `/config/countries` 下发，服务端按同一候选重校）；`businessPhone` 的区号须在白名单内。
+        校验：`province` 须属 `/config/countries` 里商户所在国的省州（没有省 / 州的国家不设值：新填不传、已存旧值传 `null` 清掉）；`postalCode` 按商户所在国的格式（没有邮编制度的国家不设值，同上；前端取参考数据先校，服务端重校；加拿大邮编先去掉空格与连字符、转大写再校验，按规整后的值保存，前端预校时同样先规整）、`timeZone` 须在所选省州的时区候选内（没有省 / 州的国家按国家）；`businessPhone` 的区号须在白名单内。
       properties:
         businessAddress:
           type: string
@@ -1069,7 +1053,7 @@ components:
         city:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 100
         province:
           type:
             - string
@@ -1110,7 +1094,7 @@ components:
           type:
             - string
             - 'null'
-          maxLength: 64
+          maxLength: 100
           description: 职务文本；选 Other 时提交自定义文本、不提交字面 "Other"。`null` = 清空。
         phone:
           oneOf:
@@ -1155,7 +1139,7 @@ components:
         本次结算变更内容，只放要改的，至少一项。
 
         - **银行组（`bankName` + `bankAccount`）整组同进同出**——组内任一字段要改就两键都给、账号重新输入（服务端不回明文、不能只改一个字段），只给其中一键 → 400；银行账户不变的变更不带这两键；
-        - 含银行组时须先上传 Void Cheque，提交时带 `voidChequeFileId`；
+        - 含银行组时须先上传 Void Cheque，提交时带 `voidChequeFileId`（缺 → 400）；
         - 只改 `storeId` / `settlementCycle` 时不带 `voidChequeFileId`。
       properties:
         storeId:
@@ -1462,6 +1446,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1469,6 +1455,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -1617,6 +1617,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     WebUrl:
       type: string
       pattern: ^https?://\S+$
@@ -1822,17 +1848,17 @@ components:
 
         | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
         |---|---|---|---|
-        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
-        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
-        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
-        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `store_photo` | PNG / JPEG | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
 
-        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+        **短时效地址每次取用现签，不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址稳定，可直接放进页面。
       enum:
         - onboarding_document
         - void_cheque

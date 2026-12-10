@@ -1,14 +1,11 @@
 openapi: 3.1.0
 info:
   title: 商户后台 通知设置 — 前端契约面
-  version: 2.0.3
+  version: 2.0.4
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的通知设置契约：发给商户的通知走哪些通道（邮件、微信两个开关）、发到哪些邮箱与微信。站内信在系统契约。
-
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 当前商户以会话为准、不看请求体；当前商户不可访问时返回 `409`·`208022`。
 servers:
   - url: /api/merchant/v1
     description: 商户后台 BFF（浏览器经边缘网关 merchant.* 可达；cookieAuth 会话 + CSRF）
@@ -247,7 +244,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -370,6 +367,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -377,6 +376,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -525,6 +538,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     Timestamp:
       type: string
       format: date-time

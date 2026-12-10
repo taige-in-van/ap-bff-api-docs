@@ -1,17 +1,10 @@
 openapi: 3.1.0
 info:
   title: 管理后台 登录与个人设置 — 前端契约面
-  version: 2.11.1
+  version: 2.11.2
   contact:
     name: 管理后台 BFF
-  description: |
-    管理后台 React SPA 消费的登录与个人设置契约：登录与会话（密码 + 动态码、首次登录内绑定验证器、受信浏览器、企业微信扫码、当前会话、登出、换发受众为 Hub 的短时令牌）、忘记密码、邮件链接落地页（受邀设密、确认新登录邮箱），以及本人资料、更换登录邮箱、改密、重绑验证器、企业微信绑定与本人登录 IP 白名单。
-    浏览器持 httpOnly 会话 cookie（登录后 set-cookie），字段类型与校验规则以本 spec 各字段为准。
-
-    **幂等 / CSRF 口径**：
-
-    - 认证类（登录、动态码、扫码、登出、换发 Hub 令牌）与多步挑战类（找回密码、邮件链接、重绑验证器、更换登录邮箱）按流程语义不挂 `Idempotency-Key`；改密挂；天然幂等的改资料、改白名单、解绑不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`；公开端点（`security: []`）无会话、不带。
+  description: 管理后台 SPA 的登录与个人设置契约：登录与会话、忘记密码、邮件链接落地页、本人资料与账户安全。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -23,7 +16,7 @@ tags:
     description: 登录与会话：密码登录、动态码步（含首次绑定验证器）、企业微信扫码登录、当前会话、登出。
   - name: password-resets
     x-displayName: 忘记密码
-    description: 忘记密码自助重置：只凭本人验证器动态码，两步（核码换一次性设密凭据、凭凭据设新密码），不发邮件；重置不改验证器绑定。
+    description: 忘记密码自助重置：两步（核码换一次性设密凭据、凭凭据设新密码）。
   - name: invitation
     x-displayName: 受邀设密
     description: 受邀的后台用户在邀请链接落地页设置登录密码；不建会话。
@@ -35,10 +28,10 @@ tags:
     description: 本人资料（姓名、头像、界面语言）与本人登录 IP 白名单。
   - name: email
     x-displayName: 更换登录邮箱
-    description: 本人更换自己的登录邮箱：先核本人身份（验证器动态码；验证器未绑定时为当前邮箱的验证码），再验证新邮箱。
+    description: 本人更换自己的登录邮箱。
   - name: security
     x-displayName: 账户安全
-    description: 改密与重绑验证器。管理后台账号必须启用验证器，没有关闭入口。
+    description: 改密与重绑验证器。
   - name: wecom
     x-displayName: 企业微信绑定
     description: 本人企业微信的绑定与解绑；绑定后可扫码登录。
@@ -50,23 +43,14 @@ paths:
       operationId: login
       summary: 密码登录（登录名 + 密码；转动态码步，受信浏览器直接建会话）
       description: |
-        登录名 + 密码，登录名即登录邮箱、不收用户名（不是邮箱格式 → `400`）。管理后台账号每次登录都要过动态码步，结果按 `status` 分：
-
-        - `ESTABLISHED`：本浏览器在受信有效期内，免动态码，已 set-cookie 建会话。
-        - `MFA_REQUIRED`：去动态码步，把 `mfaChallenge` 与验证器上的 6 位码提交到 `completeMfaChallenge`。
-        - `MFA_ENROLLMENT_REQUIRED`：账号还没绑定验证器（新账号或验证器被重置），先用 `mfaEnrollment` 在验证器里添加，再把 `mfaChallenge` 与验证器上的码提交到 `completeMfaChallenge`；绑定完成前不建会话，也不能使用其他功能。
-
-        受信浏览器凭据由服务端存在 HttpOnly cookie 里，前端不读不写；凭据已失效（过期、被撤销）时本接口照常返回 `MFA_REQUIRED`，前端不必区分。
+        结果按 `status` 分，见 `LoginResult`。
 
         **什么时候拒绝**：
 
-        - `306001` 登录失败：登录名不存在、密码错、账号停用、没有管理后台访问资格，一律此码、不区分。
-        - `306010` 密码对了但来源 IP 不在本人登录 IP 白名单：明确提示当前网络不允许登录，回第一步；不进动态码步。
-        - `966001` 账号因连续登录失败被锁，等冷却。
-
-        界面语言：建会话时这个账号还没有 `locale`，就把本次请求 `Accept-Language` 对应的语言记为它的 `locale`；已有的不动。企业微信扫码登录同此规则。
-
-        不挂幂等键（认证类）。各情形的页面处理见 flows。
+        - 登录名不是邮箱格式 → `400`。
+        - `306001` 登录失败，各种原因一律此码、不区分。
+        - `306010` 来源 IP 不在本人登录 IP 白名单；不进动态码步。
+        - `966001` 账号因连续登录失败被锁。
       security: []
       parameters:
         - $ref: '#/components/parameters/PreLoginAcceptLanguage'
@@ -119,15 +103,13 @@ paths:
       description: |
         提交 `login` 或 `completeWecomLogin` 给出的 `mfaChallenge` 与验证器上的 6 位码，通过即建会话，`status` 恒为 `ESTABLISHED`。挑战是首次绑定时，码对即完成绑定。
 
-        勾选 `trustBrowser` 时本浏览器同时成为受信浏览器：有效期内在本浏览器登录免动态码，其余校验照常。本人改密、被重置密码、被重置验证器时，该账号的受信浏览器全部失效。
+        勾选 `trustBrowser` 时本浏览器同时成为受信浏览器。
 
         **什么时候拒绝**：
 
-        - `306001` 动态码错，留在动态码步重输（同一 `mfaChallenge` 仍可用）。
-        - `306002` 挑战已过期、已用或已作废，回登录页第一步重新登录。
+        - `306001` 动态码错，同一 `mfaChallenge` 仍可用。
+        - `306002` 挑战已过期、已用或已作废。
         - `966001` 账号因连续登录失败被锁。
-
-        不挂幂等键（认证类）。
       security: []
       requestBody:
         required: true
@@ -161,15 +143,7 @@ paths:
       operationId: initiateWecomLogin
       summary: 企业微信扫码登录 — 发起（返回官方扫码组件的参数）
       description: |
-        发起企业微信扫码登录，返回渲染企业微信官方扫码登录组件要的参数。前端用 `@wecom/jssdk` 的 `ww.createWWLoginPanel`（`login_type = CorpApp`）以 `appId` / `agentId` / `redirectUri` / `state` 内嵌二维码；二维码的刷新与过期重取由官方组件自己处理，登录页不另做「重新扫码」。
-
-        用户在企业微信 App 里扫码并确认后，浏览器被带到 `redirectUri`（登录回跳落地页），地址上带 `code` 与 `state`，落地页把二者提交到 `completeWecomLogin`。
-
-        这次扫码登录记在本浏览器的会话里：本浏览器还没有会话 cookie 时，服务端先建一个未登录会话并 set-cookie，前端不读不写。`state` 只对本浏览器有效、只能用一次；到 `expiresAt` 还没扫完的，重新调本接口换参数并重建组件。
-
-        界面语言：扫码登录建会话时这个账号还没有 `locale` 的，按本次请求 `Accept-Language` 对应的语言记下；已有的不动。
-
-        不挂幂等键（认证类），重试即换新参数。
+        返回渲染企业微信官方扫码登录组件要的参数，回跳后提交到 `completeWecomLogin`；用法见管理后台约定「企业微信扫码」。重试即换新参数。
       security: []
       parameters:
         - $ref: '#/components/parameters/PreLoginAcceptLanguage'
@@ -196,18 +170,13 @@ paths:
       operationId: completeWecomLogin
       summary: 企业微信扫码登录 — 回跳后提交（转动态码步，受信浏览器直接建会话）
       description: |
-        登录回跳落地页把地址上的 `code` 与 `state` 原样提交。服务端核过本浏览器发起的这次扫码，找到企业微信绑定的后台账号，再核访问资格与本人登录 IP 白名单，结果按 `status` 分，形状与处理同 `login`：
-
-        - `MFA_REQUIRED` / `MFA_ENROLLMENT_REQUIRED`：去动态码步，提交到 `completeMfaChallenge`。
-        - `ESTABLISHED`：本浏览器在受信有效期内，免动态码，已 set-cookie 建会话。
+        登录回跳落地页把地址上的 `code` 与 `state` 原样提交。结果按 `status` 分，同 `login`。
 
         **什么时候拒绝**：
 
-        - `306011` 无法使用该企业微信账号登录：未绑定后台账号、账号停用或被锁定、没有管理后台身份，一律此码、不区分。回登录页，可重新扫码或改用密码登录。
-        - `306010` 来源 IP 不在本人登录 IP 白名单：明确提示当前网络不允许登录，回登录页；不进动态码步。
-        - `306002` 这次扫码已用过、已过期，或不是本浏览器发起的：回登录页重新扫码。
-
-        不挂幂等键（认证类）：`state` 只能用一次，重复提交回 `306002`。
+        - `306011` 未绑定后台账号、账号停用或被锁定、没有管理后台身份，一律此码、不区分。
+        - `306010` 来源 IP 不在本人登录 IP 白名单；不进动态码步。
+        - `306002` 这次扫码已用过（`state` 只能用一次）、已过期，或不是本浏览器发起的。
       security: []
       requestBody:
         required: true
@@ -249,11 +218,7 @@ paths:
       x-required-privilege: session
       summary: 当前会话（身份摘要 + 可见权限点）
       description: |
-        受保护页面的会话校验入口，返回身份摘要与可见权限点集合；会话无效返回 `401`。
-
-        也是闲置计时的操作信号：页面上有键盘、鼠标、触摸操作而一段时间没发过请求时，调一次本接口（不带 `X-Background-Request`）记为一次操作；保活间隔按响应里的 `idleTimeoutSeconds` 定。会话闲置失效的口径见管理后台约定「闲置失效」。
-
-        权限点集合按角色求值：角色、角色点集或资源目录被改后，最多晚一个在线复核间隔反映。导航、入口、按钮与只读态一律按 `privileges` 判，不要按角色名判。
+        返回身份摘要与可见权限点集合；会话无效返回 `401`。不带 `X-Background-Request` 调用记为一次用户操作（保活，见管理后台约定「闲置失效」）。
       responses:
         '200':
           description: OK
@@ -280,7 +245,7 @@ paths:
       operationId: logout
       x-required-privilege: session
       summary: 登出（结束当前会话）
-      description: 只结束当前会话（cookie 已清除）；同一账号的其他会话与本浏览器的受信状态不受影响。
+      description: 只结束当前会话。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -297,19 +262,13 @@ paths:
       x-required-privilege: session
       summary: 换发受众为 Hub 的短时令牌（页面带给 Hub 服务端）
       description: |
-        页面要用 Hub 的功能时调用：为当前会话的后台用户换发一张令牌，页面把它带给 Hub 服务端，Hub 用配置下发的公钥离线验签、按令牌里的用户标识认人、按令牌里的 Hub 自有功能点判权。
-
-        - 令牌带后台用户的用户标识、登录邮箱，以及换发时该用户持有的 Hub 自有功能点（`hub:` 开头的权限点，可为空）；不带角色与其他权限点。页面不解析令牌，Hub 自有页的入口照常按 `getCurrentSession` 的 `privileges` 判。
-        - 角色或其点集改动后，Hub 侧从下一张令牌起生效。
-        - 有效期由平台设定（默认 15 分钟），不续期；到 `expiresAt` 前页面可再调一次换新的，这种自动续换带 `X-Background-Request: true`（不算用户操作，见管理后台约定「闲置失效」）。
-        - 本接口只认会话 cookie：拿这张令牌调管理后台的任何接口（含本接口）都按未登录拒绝。
-        - 换发后账号被停用、会话被强制下线或登出，已换出的令牌到期前 Hub 仍可能接受；此后再换发即拒。
+        为当前会话的后台用户换发一张受众为 Hub 的令牌，页面带给 Hub 服务端。
 
         **什么时候拒绝**：
 
-        - 会话已失效、账号已停用或员工已删除 → `401`（同其他受保护接口）。
+        - 会话已失效、账号已停用或员工已删除，或以 Hub 令牌代替会话 cookie 调用 → `401`。
 
-        换发不进操作审计。认证类签发，不挂幂等键，重试即重新换发。
+        不挂幂等键，重试即重新换发。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -332,18 +291,12 @@ paths:
       operationId: requestPasswordReset
       summary: 找回密码第 1 步 — 登录名 + 验证器动态码，换一次性设密凭据
       description: |
-        只凭本人验证器上的动态码找回，不发任何邮件。登录名与当前动态码一并提交，通过后返回一张一次性设密凭据，再调 `confirmPasswordReset` 设新密码。
-
-        只对未停用、有管理后台角色、已绑定验证器的账号成立：登录名不存在、账号已停用、没有角色或未绑定验证器的，与动态码错回同一个 `306012`，不暴露账号是否存在。未绑定验证器的请有权限的后台用户重置密码。
-
-        错误次数按登录名计（去首尾空白、不分大小写），不论该登录名的账号是否存在，每次失败都计入；同一登录名在锁定窗口内错满上限次后，窗口结束前一律回 `306003`。上限与窗口由平台设定。已登录的本人改密（`changeMyPassword`）、已绑定验证器的本人重绑（`enrollMfa`）与本人更换登录邮箱的身份校验步（`verifyMyLoginEmailChangeIdentity`）输错的码也计入该登录邮箱的同一计数；任一处错满后，这四处对该登录名在锁定窗口内都回 `306003`。
-
-        认证类，不挂幂等键；重新调用得到新凭据，上一张作废。错误不计入登录失败锁定。
+        通过后返回一张一次性设密凭据，交给 `confirmPasswordReset`。重新调用得到新凭据，上一张作废。
 
         **什么时候拒绝**：
 
-        - `306012` 动态码不正确（或上面几种账号情形），不带剩余次数，可重输。
-        - `306003` 该登录名错满上限，须稍后再试；不带上下文，同样不区分账号是否存在。
+        - `306012` 动态码不正确，或账号不能自助找回（不区分），不带剩余次数。
+        - `306003` 该登录名错满上限（与 `changeMyPassword`、`enrollMfa`、`verifyMyLoginEmailChangeIdentity` 共用一个计数），锁定窗口内回本码；不带上下文。
         - `429`·`906004` 端点 / IP 级限流。
       security: []
       requestBody:
@@ -391,13 +344,11 @@ paths:
       operationId: confirmPasswordReset
       summary: 找回密码第 2 步 — 凭设密凭据设新密码
       description: |
-        凭第 1 步拿到的一次性设密凭据设新密码：该账号全平台会话失效、受信浏览器全部失效，本人登录邮箱收到密码已修改通知。只改密码、不改验证器绑定，下次登录仍要过动态码步。
-
-        不挂幂等键（一次性凭据）。凭据设密成功即消费；新密码不合规则被拒时凭据不消费，可改了再交。
+        凭第 1 步拿到的一次性设密凭据设新密码。凭据设密成功即消费；新密码不合规则被拒时凭据不消费。
 
         **什么时候拒绝**：
 
-        - `306002` 凭据无效、已过期或已用过，或凭据签发后该账号的登录邮箱已变更，须从第 1 步重来。
+        - `306002` 凭据无效、已过期或已用过，或凭据签发后该账号的登录邮箱已变更。
         - 新密码不满足密码规则 → `400`。
       security: []
       requestBody:
@@ -435,16 +386,12 @@ paths:
       operationId: acceptInvitation
       summary: 受邀设密（邀请链接落地页提交；不建会话）
       description: |
-        校验邀请链接里的一次性令牌，写入登录密码并激活账号，登录邮箱同时标为已验证。不建会话：设密成功后回登录页，用新密码登录，首次登录内绑定验证器。
-
-        邀请链接形如 `/invite/set-password#token=…&email=…`：页面从地址的 fragment 取令牌和被邀请的邮箱，邮箱只供页面展示，提交以令牌为准。令牌只在设密成功时消费，之前失败的可用同一令牌重试。
-
-        本次请求 `Accept-Language` 对应的语言记为该账号的 `locale`（已设过语言的不改）。
+        校验邀请链接里的一次性令牌，写入登录密码并激活账号，不建会话。令牌只在设密成功时消费，之前失败的可用同一令牌重试。
 
         **什么时候拒绝**：
 
-        - `306005` 令牌无效或已过期（含被重发作废），请管理员重发邀请。
-        - `306006` 令牌已用过、账号已激活，去登录页登录；本次提交的新密码未生效。
+        - `306005` 令牌无效或已过期（含被重发作废）。
+        - `306006` 令牌已用过、账号已激活；本次提交的新密码未生效。
         - 新密码不满足密码规则 → `400`。
       security: []
       parameters:
@@ -484,14 +431,12 @@ paths:
       operationId: confirmLoginEmailChange
       summary: 确认新登录邮箱（邮件链接落地页提交；不建会话）
       description: |
-        管理员改了已激活账号的登录邮箱后，新邮箱收到确认链接；当事人在落地页主动提交后才切换为新邮箱，确认前旧邮箱仍可登录、新邮箱不可登录。令牌一次性，打开页面不消费；已确认过的链接在保留期内再提交，返回同一 `204`，过了保留期按链接无效返回 `306002`。切换不影响已有会话。
-
-        链接形如 `/confirm-login-email#token=…`：页面从地址的 fragment 取令牌，提交时放请求体。
+        提交后登录邮箱才切换为新邮箱。令牌一次性；已确认过的链接在保留期内再提交，返回同一 `204`，过了保留期按链接无效返回 `306002`。
 
         **什么时候拒绝**：
 
         - `306002` 链接无效、已过期或已被新的一次改动顶掉。
-        - `968001` 确认前新邮箱已被别的账号使用，这次改动作废，请管理员换一个邮箱重改。
+        - `968001` 确认前新邮箱已被别的账号使用，这次改动作废。
       security: []
       requestBody:
         required: true
@@ -525,9 +470,7 @@ paths:
       x-required-privilege: session
       summary: 读本人资料与安全设置
       description: |
-        个人设置页的全部读数：资料、所持角色、验证器与企业微信绑定状态、本人登录 IP 白名单，以及本次请求的来源 IP（保存白名单时须包含它）。
-
-        响应里没有密码与验证器密钥，任何接口都不返回这两项。
+        本人资料、所持角色、验证器与企业微信绑定状态、本人登录 IP 白名单，以及本次请求的来源 IP。
       responses:
         '200':
           description: OK
@@ -558,7 +501,7 @@ paths:
       x-required-privilege: session
       summary: 改本人资料（姓名、头像、界面语言）
       description: |
-        只提交要改的，直接生效。只认资料字段：请求体里的其他字段（角色、数据范围、时区、账号状态、登录邮箱等）一律忽略，不生效、不报错。登录邮箱只读显示，本人更换走 `requestMyLoginEmailChange`。
+        只认资料字段：请求体里的其他字段一律忽略，不生效、不报错。
 
         幂等基准：天然幂等，不挂 `Idempotency-Key`。
       parameters:
@@ -589,13 +532,13 @@ paths:
         发起本人更换登录邮箱，返回 `challengeId` 串起后续步骤。身份校验方式按 `identityVerification`：
 
         - `MFA_TOTP`：已绑定验证器，下一步填验证器上的动态码，本步不发邮件。
-        - `OLD_EMAIL_OTP`：验证器未绑定（重绑验证器第 1 步后没做完），本步即向当前登录邮箱发 6 位验证码，投递信息见 `otpDelivery`。
+        - `OLD_EMAIL_OTP`：验证器未绑定，本步即向当前登录邮箱发 6 位验证码，投递信息见 `otpDelivery`。
 
-        同一个人的登录邮箱同时只有一笔改动在途，含管理员在后台账号里为本人发起的那一笔：新发起顶掉上一笔，上一笔再提交返回 `306002`。改登录邮箱不影响本人现有会话。
+        新发起顶掉同一人在途的上一笔（含管理员为本人发起的那一笔），上一笔再提交返回 `306002`。
 
         **什么时候拒绝**：
 
-        - `966006` 冷却未到，等 `context.cooldownSeconds` 秒后再发起；在途那一笔不被顶掉。
+        - `966006` 冷却未到，剩余秒数见 `context.cooldownSeconds`；在途那一笔不被顶掉。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -637,7 +580,7 @@ paths:
         **什么时候拒绝**：
 
         - `304001` 码错、还有次数；剩余次数见 `context.attemptsRemaining`。
-        - `306003` 这笔改动错到上限，作废，须重新发起；或本人登录邮箱的错误次数已满，与忘记密码第 1 步合计（计数口径见 `requestPasswordReset`），锁定窗口结束前须稍后再试。
+        - `306003` 这笔改动错到上限，作废；或本人登录邮箱的错误次数已满（与 `requestPasswordReset` 同一计数）。
         - `306002` 这笔改动已过期、已完成或已被顶掉。
       parameters:
         - $ref: '#/components/parameters/EmailChangeChallengeId'
@@ -667,7 +610,7 @@ paths:
       x-required-privilege: session
       summary: 更换登录邮箱 — 第 2 步提交新邮箱（向新邮箱发验证码）
       description: |-
-        提交新邮箱，校验格式、与当前不同、未被别人使用，通过后向新邮箱发 6 位验证码。新邮箱在确认前不占用，旧邮箱照常登录。每笔改动只受理一次新邮箱，提交成功后要换邮箱须重新发起。
+        提交新邮箱，通过后向新邮箱发 6 位验证码。每笔改动只受理一次新邮箱，提交成功后要换邮箱须重新发起。
 
         **什么时候拒绝**：
 
@@ -751,13 +694,13 @@ paths:
       x-required-privilege: session
       summary: 更换登录邮箱 — 第 3 步确认（新邮箱的验证码）
       description: |-
-        凭新邮箱收到的验证码完成更换：登录邮箱改为新邮箱，旧邮箱收到变更通知，本人现有会话不受影响。已完成后再提交，保留期内返回同一 `204`。
+        凭新邮箱收到的验证码完成更换，登录邮箱改为新邮箱。已完成后再提交，保留期内返回同一 `204`。
 
         **什么时候拒绝**：
 
         - `304001` 验证码错、还有次数；剩余次数见 `context.attemptsRemaining`。
-        - `306003` 错到上限，这笔改动作废，须重新发起。
-        - `968001` 确认前新邮箱已被别的账号抢先使用，这笔改动作废，须重新发起。
+        - `306003` 错到上限，这笔改动作废。
+        - `968001` 确认前新邮箱已被别的账号抢先使用，这笔改动作废。
         - `306002` 这笔改动已过期、已被顶掉。
       parameters:
         - $ref: '#/components/parameters/EmailChangeChallengeId'
@@ -789,14 +732,12 @@ paths:
       x-required-privilege: session
       summary: 保存本人登录 IP 白名单（整组置换）
       description: |
-        **全量覆盖**：请求体就是白名单本身，缺省不代表保持原样；传空数组 = 不限来源 IP。从下一次登录起生效，密码与企业微信两种登录都判，当前会话不受影响。
+        **全量覆盖**：请求体就是白名单本身，缺省不代表保持原样；传空数组 = 不限来源 IP。非空时必须包含本次请求的来源 IP（`getMyProfile` 的 `currentIp`）。
 
-        非空时必须包含本次请求的来源 IP（`getMyProfile` 的 `currentIp`，按归一后的形式比对：IPv4 映射的 IPv6 地址按其 IPv4 地址），否则保存后会把自己挡在登录之外。
+        **什么时候拒绝**（白名单都不变）：
 
-        **什么时候拒绝**：
-
-        - `304003` 白名单非空却不含本次来源 IP；白名单不变。
-        - 某项不是 IPv4 / IPv6 地址或 CIDR、前缀长度越界、总长超限 → `400`，`details` 定位到该项；白名单不变。
+        - `304003` 白名单非空却不含本次来源 IP。
+        - 某项不是 IPv4 / IPv6 地址或 CIDR、前缀长度越界、总长超限 → `400`，`details` 定位到该项。
 
         幂等基准：置值写，天然幂等，不挂 `Idempotency-Key`。
       parameters:
@@ -826,16 +767,14 @@ paths:
       x-required-privilege: session
       summary: 改密（用本人验证器动态码校验，可另带当前密码；其他会话失效、当前保留）
       description: |
-        `totpCode` 必填：本人验证器上的当前动态码。`currentPassword` 可选：记得当前密码的一并提交、一起校验；忘了的可不传，只凭动态码改。新旧密码不能相同。改密后本人其他会话失效、当前会话保留，本人的受信浏览器全部失效，本人登录邮箱收到密码已修改通知。
+        `currentPassword` 提交了就一起校验，不传只凭动态码改。
 
-        动态码错误次数按本人登录邮箱计入忘记密码第 1 步的同一计数（不论是否提交了当前密码；计入哪几处、上限与窗口见 `requestPasswordReset`）：锁定窗口内错满上限后改密回 `306003`。
-
-        幂等基准：`Idempotency-Key`。同键同请求体重发返回 `204`；同键改请求体返回 `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
+        幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `306004` 动态码错，或提交了当前密码而当前密码错（会话仍有效，不计入登录锁定）；动态码错时不看当前密码。
-        - `306003` 动态码错满上限，锁定窗口结束前不能改密，须稍后再试。
+        - `306004` 动态码错，或提交了当前密码而当前密码错。
+        - `306003` 动态码错满上限（与 `requestPasswordReset` 同一计数），锁定窗口内回本码。
         - 新密码不满足密码规则，或与当前密码相同 → `400`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -881,24 +820,19 @@ paths:
       x-required-privilege: session
       summary: 重绑验证器第 1 步（输当前验证器动态码，换发新密钥）
       description: |
-        校验后作废原验证器绑定，生成新密钥，返回二维码内容与手输密钥；再调 `confirmMfa` 提交新验证器上的一次动态码完成重绑。
+        校验后作废原验证器绑定，生成新密钥，返回二维码内容与手输密钥；再调 `confirmMfa` 完成重绑。重新调用会换发新密钥、覆盖上一份未确认的。
 
-        校验什么看本人此刻的绑定状态（服务端提交时在线取），只传此刻要求的那一项：
+        按本人此刻的绑定状态只传一项：
 
-        - 已绑定：只传 `code`，当前验证器上的动态码。手机丢失、拿不到当前验证器的，请有权限的后台用户重置验证器。
-        - 未绑定（上一次重绑第 1 步后没完成）：只传 `currentPassword`。
-        - 传了不该传的那一项（含两项都传）按校验不通过拒绝。
-
-        已绑定时的动态码错误次数按本人登录邮箱计入忘记密码第 1 步的同一计数（计入哪几处、上限与窗口见 `requestPasswordReset`）：锁定窗口内错满上限后本步回 `306003`。
-
-        原绑定在本步即失效，本人的受信浏览器全部失效：完成第 2 步之前，本人的新登录会在登录内被要求绑定验证器；当前会话不受影响。重新调用会换发新密钥、覆盖上一份未确认的。
+        - 已绑定：只传 `code`，当前验证器上的动态码。
+        - 未绑定（`getMyProfile` 的 `mfaEnrolled` 为 `false`）：只传 `currentPassword`。
 
         不挂幂等键（响应含密钥，重试即重新生成）。
 
-        **什么时候拒绝**：
+        **什么时候拒绝**（原绑定都不变）：
 
-        - `306004` 动态码错、当前密码错，或传的项与此刻绑定状态不符（含两项都传）；原绑定不变。
-        - `306003` 已绑定时动态码错满上限，锁定窗口结束前不能重绑，须稍后再试；原绑定不变。
+        - `306004` 动态码错、当前密码错，或传的项与此刻绑定状态不符（含两项都传）。
+        - `306003` 已绑定时动态码错满上限（与 `requestPasswordReset` 同一计数），锁定窗口内回本码。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -944,12 +878,12 @@ paths:
       x-required-privilege: session
       summary: 重绑验证器第 2 步（输新验证器上的动态码，生效）
       description: |
-        提交新验证器上的一次 6 位动态码，码对即完成重绑，下次登录起用新验证器。
+        提交新验证器上的一次 6 位动态码，码对即完成重绑。
 
         **什么时候拒绝**：
 
-        - `306004` 动态码错，原处重输。
-        - `306002` 没有待确认的密钥（未做第 1 步或已确认过），从第 1 步重新开始。
+        - `306004` 动态码错。
+        - `306002` 没有待确认的密钥（未做第 1 步或已确认过）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -976,11 +910,11 @@ paths:
       x-required-privilege: session
       summary: 绑定企业微信 — 发起（返回官方扫码组件的参数）
       description: |
-        为当前登录的本人发起企业微信绑定，返回渲染企业微信官方扫码登录组件的参数，用法同 `initiateWecomLogin`；`redirectUri` 是个人设置里的绑定回跳落地页。用户在企业微信 App 里扫码并确认后回到落地页，落地页把地址上的 `code` 与 `state` 提交到 `completeMyWecomBinding`。绑定对象只能是当前会话的本人，`state` 只对本次会话有效、只能用一次；到 `expiresAt` 还没扫完的，重新调本接口。
+        为当前会话的本人发起企业微信绑定，返回官方扫码组件的参数，用法同 `initiateWecomLogin`；`redirectUri` 是绑定回跳落地页，回跳后提交到 `completeMyWecomBinding`。`state` 只对本次会话有效、只能用一次。
 
         **什么时候拒绝**：
 
-        - `968003` 本人已绑定企业微信，先解绑再绑定。
+        - `968003` 本人已绑定企业微信。
 
         不挂幂等键，重试即换新参数。
       parameters:
@@ -1008,7 +942,7 @@ paths:
       operationId: deleteMyWecomBinding
       x-required-privilege: session
       summary: 解绑企业微信
-      description: 解除本人的企业微信绑定，此后不能扫码登录；已有会话不受影响。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
+      description: 解除本人的企业微信绑定。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -1025,15 +959,13 @@ paths:
       x-required-privilege: session
       summary: 绑定企业微信 — 回跳后提交
       description: |
-        绑定回跳落地页把地址上的 `code` 与 `state` 原样提交，绑定到当前会话的本人，返回 `204`；之后重读 `getMyProfile` 刷新绑定状态。
+        绑定回跳落地页把地址上的 `code` 与 `state` 原样提交，绑定到当前会话的本人。
 
         **什么时候拒绝**：
 
-        - `308008` 扫码的企业微信已绑定其他账号：本人与对方的绑定都不变，换一个企业微信或请对方先解绑。
-        - `968003` 本人此时已绑定企业微信（如另一窗口刚绑过）：先解绑再绑定。
-        - `306002` 这次扫码已用过、已过期，或不是本次会话发起的：重新发起绑定。
-
-        不挂幂等键：`state` 只能用一次，重复提交回 `306002`。
+        - `308008` 扫码的企业微信已绑定其他账号：本人与对方的绑定都不变。
+        - `968003` 本人此时已绑定企业微信。
+        - `306002` 这次扫码已用过（`state` 只能用一次）、已过期，或不是本次会话发起的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1107,7 +1039,7 @@ components:
       required:
         - token
         - expiresAt
-      description: 受众为 Hub 的短时令牌；页面原样带给 Hub 服务端，不要存起来复用到期后的令牌。
+      description: 受众为 Hub 的短时令牌。
       properties:
         token:
           type: string
@@ -1120,7 +1052,7 @@ components:
       type: string
       format: password
       minLength: 8
-      description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；下限 8 = 其中的长度那条，其余四条由服务端校验、不满足即拒绝（`400`）。管理后台页面本地只做 Hub 现有页面已有的那几条校验，其余由服务端拒绝、页面出统一的「不符合密码规则」文案，不逐条提示未满足项。
+      description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；不满足即拒绝（`400`）。
     LoginRequest:
       type: object
       additionalProperties: false
@@ -1154,7 +1086,7 @@ components:
         trustBrowser:
           type: boolean
           default: false
-          description: 勾选「信任本浏览器」：有效期内在本浏览器登录免动态码。有效期由平台设定。页面上这个勾选框默认勾上，用户取消勾选时传 `false`。
+          description: 信任本浏览器：有效期内在本浏览器登录免动态码。
     LoginResult:
       type: object
       additionalProperties: false
@@ -1184,7 +1116,7 @@ components:
         mfaEnrollment:
           $ref: '#/components/schemas/MfaEnrollment'
           readOnly: true
-          description: 仅 `MFA_ENROLLMENT_REQUIRED` 时返回：待绑定的验证器密钥，据 `otpauthUri` 渲染二维码，或让用户手输 `secret`。
+          description: 仅 `MFA_ENROLLMENT_REQUIRED` 时返回：待绑定的验证器密钥。
     WecomLoginPanel:
       type: object
       additionalProperties: false
@@ -1254,7 +1186,7 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
-          description: 凭据过期时刻（有效期由平台设定）；过期须从第 1 步重来。
+          description: 凭据过期时刻。
     AdminSession:
       type: object
       additionalProperties: false
@@ -1283,24 +1215,22 @@ components:
           type: integer
           minimum: 1
           readOnly: true
-          description: 会话闲置时长（秒，平台设定）：这么久没有用户操作，会话即失效。前端按它定保活间隔，保活间隔须短于它。
+          description: 会话闲置时长（秒）：这么久没有用户操作，会话即失效。
         avatarKey:
           allOf:
             - $ref: '#/components/schemas/AvatarKey'
           readOnly: true
-          description: 本人所选头像，页面顶栏显示；没选过不返回本键，显示默认头像。
+          description: 本人所选头像；没选过不返回本键。
         locale:
           allOf:
             - $ref: '#/components/schemas/Language'
           readOnly: true
-          description: 账号的界面语言偏好：登录后页面按它显示，发给这个人本人的邮件（验证码、改密码等）也用它。必返（建会话时没有就已经补上），改走 `updateMyProfile`。
+          description: 账号的界面语言偏好，必返。
         privileges:
           type: array
           readOnly: true
           description: |
             当前登录者的可见权限点集合，已按其全部角色求值、取并集，没权限的点不在里面。
-
-            页面级与操作级共用本集合：有某个点，就既能看见对应的页面或入口，也能调对应的接口。
           items:
             type: string
             description: 权限点 `模块:资源:动作`。取值集合随角色配置而定，不要写死成 enum；未识别的点忽略。
@@ -1325,7 +1255,7 @@ components:
         loginId:
           $ref: '#/components/schemas/LoginId'
           readOnly: true
-          description: 登录名，即登录邮箱。本资料接口不改它；本人经 `requestMyLoginEmailChange` 起的更换流程改，管理员也可在后台账号里改。
+          description: 登录名，即登录邮箱。
         displayName:
           type: string
           minLength: 1
@@ -1359,7 +1289,7 @@ components:
           minLength: 1
           maxLength: 45
           readOnly: true
-          description: 本次请求的来源 IP，供白名单编辑时提示「当前 IP」。IPv4 映射的 IPv6 地址（`::ffff:a.b.c.d`）返回其 IPv4 形式 `a.b.c.d`，与白名单比对用的形式一致。
+          description: 本次请求的来源 IP。IPv4 映射的 IPv6 地址（`::ffff:a.b.c.d`）返回其 IPv4 形式 `a.b.c.d`，与白名单比对用的形式一致。
     MyProfileUpdate:
       type: object
       minProperties: 1
@@ -1377,7 +1307,7 @@ components:
         locale:
           allOf:
             - $ref: '#/components/schemas/Language'
-          description: 账号的界面语言偏好：登录后页面按它显示，发给这个人本人的邮件也用它。改后 `getCurrentSession` 即返回新值。
+          description: 账号的界面语言偏好。改后 `getCurrentSession` 即返回新值。
     LoginIpAllowlistWrite:
       type: object
       additionalProperties: false
@@ -1438,6 +1368,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1445,6 +1377,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -1593,6 +1539,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     MfaEnrollment:
       type: object
       required:

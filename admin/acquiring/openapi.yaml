@@ -1,25 +1,15 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.16.2
+  version: 2.17.1
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的单商户收单配置契约：通道签约与渠道报备、线上平台标识、受理入口与入口级收窄，商户费率与费率问题清单、计费条款与用户手续费适用范围，商户级收单参数、跨主子退款开关、小票、收款页与小费，店铺码 / 账单 / 链接只读与礼卡卡包模板编号，商户设备与日志、停用启用与释放，开发接入与重置 API 凭证；另有平台级的设备库存台账（含登录锁、坏账锁与出入库日志）、设备产品目录与插件使用商户。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
+    管理后台 React SPA 消费的单商户收单配置契约。
 
-    **费率口径**：本面的比例费率一律是小数字符串，`"0.022"` 即 2.2%；固定单笔费是商户结算币种的最小单位整数串（`"30"` = 0.30），不带币种。录入时比例须大于 0、不超过平台上限，折成百分数至多两位小数（即小数至多 4 位）。
+    **费率口径**：本面的比例费率一律是小数字符串，`"0.022"` 即 2.2%；固定单笔费是商户结算币种的最小单位整数串（`"30"` = 0.30），不带币种。录入时比例须大于 0、不超过平台上限，至多 4 位小数。
 
-    **幂等 / CSRF 口径**：
-
-    - 加支付方式、提交报备、录入费率、重置 API 凭证挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 台账入库、出库、重新入库、解绑与新增设备产品同样挂 `Idempotency-Key`。
-    - 置值写（改签约、开关入口、收窄、改条款与参数、小票、收款页、小费、卡包模板编号、设备停用启用、改台账字段与锁、收款状态、编辑设备产品）与释放设备不挂；带版本或带读到时刻的写以它防并发覆盖、不挂；刷新报备状态按流程语义不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-
-    **数据可见范围**：同管理后台约定「数据可见范围」：按标识访问范围外的商户及其签约、费率、设备等一律 `404`；费率问题清单与插件使用商户只含范围内的商户。设备库存台账、出入库日志与设备产品目录是平台级页面，不按数据可见范围过滤。
-
-    **操作审计**：本面的写操作记入操作审计并带上商户与前后值，可在该商户详情的操作记录页签查到；读、刷新报备状态、费率问题清单不记。
+    设备库存台账、出入库日志与设备产品目录是平台级，不按数据可见范围过滤。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -67,13 +57,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 通道签约总览（含报备进度与可加的支付方式）
       description: |
-        按支付方式列出该商户的签约：所签通道、子商户号、MCC、运营启停与商户自助开关、是否要报备才能拿到子商户号（`applicationRequired`）、银联 Express（只银联在线有，门店、线上两个银联在线方式的签约各一个）、已登记的线上平台标识、各类报备的最近一次结果与通道给的拒绝原因。入驻申请提交后由系统建立的签约与报备同样在这里。共用子商户号的签约（如同一通道商户号下的线下微信与线上微信）给同一组的报备。微信 H5 支付权限按子商户号开，只给提交时子商户号 = 组内现号的那条；换号后新号还没申请过的，`applications` 里没有这一类，显示未申请。
+        按支付方式列出该商户的签约。共用子商户号的签约（如同一通道商户号下的线下微信与线上微信）给同一组的报备；微信 H5 支付权限只给提交时子商户号 = 组内现号的那条，换号后新号还没申请过的，`applications` 里没有这一类。
 
-        `autoApplications` 是系统自动发起、还没有形成报备记录、且比该类最近一条报备记录新的那一轮自动报备的状态，每类至多一条；某类在这里有一条时显示它，否则显示 `applications` 里的那条：`IN_PROGRESS` 显示「自动报备中」；`FAILED` 显示「自动报备失败」及原因（`failureMessage`）与时间（`concludedAt`），不会再自动重提，由运营提交报备或录入子商户号。`failureCategory` 为 `outcome_unknown`（已发出、未得到通道应答，子商户可能已在通道侧建出）时，提示先到渠道服务商平台核实，再录入子商户号或重提，并显示 `merchantRemark` 供在平台上核对。某类有一轮自动报备提交后结果未明（`failureCategory` 为 `outcome_unknown`）、此后该类还没有新的报备记录时，这一类返回的是那一轮，此后排队中的自动报备不返回。还在排队、尚未提交时就因不再需要而取消的那一轮（运营补录了子商户号、运营提交的报备已被通道受理、清空了子商户号等）不返回，终止失败的照常以 `FAILED` 返回；`maintain` 这一类在共用子商户号的签约都已有子商户号时不返回。
-
-        `subMerchantIdCandidates` 只微信签约有：该组历次子商户进件成功回写过的子商户号，改子商户号时供选。
-
-        `availableMethods` 列出该商户结算币种下尚未签约、可以加的支付方式，各带可选的通道（每个通道带 `applicationRequired`，为是的才可填子商户号）与标准费率（没有标准费率的不带）；加支付方式用 `createMerchantChannelContract`。
+        `availableMethods` 列出该商户结算币种下尚未签约、可以加的支付方式，各带可选的通道与标准费率（没有标准费率的不带）。
       responses:
         '200':
           description: OK
@@ -171,22 +157,16 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 加支付方式（新建签约）
       description: |
-        为商户新增一个尚未签约的支付方式。通道只能选 `availableMethods` 里给出的；MCC 可选填；子商户号只有需要报备的通道（候选通道的 `applicationRequired` 为是）可选填，子商户号按规则生成或不需要子商户号的通道不接受。
-
-        费率：填了 `feeRate` 就按它写一条新费率，从当天起生效，该支付方式的当前费率在新费率的生效首日截断（与录入费率同规则）；不填时，该支付方式已有当前费率的沿用、不另写，没有的取该支付方式在商户结算币种下的标准费率。该支付方式已排定了未来生效的费率时，写入的新费率（所填的或取标准费率的）截止到该未来费率的生效首日。新增签约不写 AllValue 小红书费率（小红书单按 AllValue 费率加该商户的小红书上浮计费，卡类不加上浮）。
-
-        子商户号就位即启用：不需要子商户号、或子商户号按规则生成的通道，新建即启用；需要报备的通道，填了子商户号视为已就位、新建即启用且不自动报备，没填的新建为未启用，由系统自动发起报备，首次报备成功、子商户号回写时启用。响应的 `enabled` 即建成后的启停。
-
-        同一通道商户号下该商户的其他签约共用子商户号：填了子商户号时，这些签约已有子商户号的须与所填相同；都还没有的，所填的号一并写入，这些签约随之启用（同改签约录入子商户号）。
+        为商户新增一个尚未签约的支付方式，通道只能选 `availableMethods` 里给出的。响应的 `enabled` 即建成后的启停；填了子商户号而同组其他签约都还没有的，一并写入、随之启用。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `308403` 该支付方式已有生效签约。
-        - `308410` 所选通道不能签给该商户（结算币种不符、与已有签约的出款方式不一致，或通道未就绪），重读总览后改选。
+        - `308410` 所选通道不能签给该商户（结算币种不符、与已有签约的出款方式不一致，或通道未就绪）。
         - `308406` 填的比例费率超过平台上限，`context.capPercentage` 是当时的上限（小数）。
-        - `308419` 填的子商户号与同一通道商户号下该商户其他签约已有的子商户号不同；签约不建，要换号到改签约里改子商户号。
+        - `308419` 填的子商户号与同一通道商户号下该商户其他签约已有的子商户号不同；签约不建。
         - 字段格式不对、比例不大于 0 或小数超过 4 位，或给子商户号按规则生成、不需要子商户号的通道填了子商户号 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -228,19 +208,18 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 改签约（启停、子商户号、MCC、银联 Express）
       description: |
-        只提交要改的字段，并带上读到的 `updatedAt`；一次提交全部生效或全部不生效。启停不改费率，停用只影响此后的受理。
+        只提交要改的字段，并带上读到的 `updatedAt`；一次提交全部生效或全部不生效。
 
-        - `enabled`：需要报备的通道在子商户号就位前不能启用；运营录入的子商户号视为就位。
-        - `subMerchantId`：只有需要报备的通道（`applicationRequired` 为是）上的签约可带；同一通道商户号下该商户的其他签约共用子商户号，录入或修改时一并写入。由空录入为有值即就位，这些签约随之启用（本次同时带了 `enabled: false` 的除外）；已有子商户号再改值不改启停。录入或改值后这些签约都有子商户号的，系统尚未提交的 `maintain` 类自动报备不再提交。`null` = 清空，这些签约随之停用，系统尚未提交的各类自动报备也不再提交，此后由运营提交报备。
-        - `mcc`：四位 MCC，此后该通道的下单按新值；`null` = 清空。
-        - `expressPayEnabled`：只银联在线签约可带，只改本签约（门店、线上两份各自一个值）；签约未启用时开关值保留但不生效。
+        - `subMerchantId`：同一通道商户号下该商户的其他签约共用子商户号，一并写入。由空录入为有值，这些签约随之启用（本次同时带了 `enabled: false` 的除外）；已有子商户号再改值不改启停；`null` = 清空，这些签约随之停用。
+        - `mcc`：`null` = 清空。
+        - `expressPayEnabled`：只改本签约；签约未启用时开关值保留但不生效。
 
         置值写，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `308401` 签约在你读取后已被他人改过，签约不变；重读总览再改。
-        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用；待报备成功或先录入子商户号。
+        - `308401` 签约在你读取后已被他人改过，签约不变。
+        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用。
         - `308410` 要启用，而该签约的出款方式与该商户其他已启用签约不一致。
         - 非银联在线签约带了 `expressPayEnabled`、不需要报备的通道上的签约带了 `subMerchantId`、字段格式不对 → `400`，`details` 定位字段。
       parameters:
@@ -283,23 +262,19 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 提交或重提一条渠道报备
       description: |
-        对该签约向通道提交报备，内容取商户当前资料。上一次被驳回的同类报备即为重提。通道当场受理即返回，审核结果此后由系统同步，也可用 `syncMerchantChannelApplication` 按需刷新；首次子商户进件成功时系统回写子商户号并启用签约。通道受理后，该签约所在组同类系统尚未提交的自动报备不再提交。
-
-        **微信 H5 支付权限**（`applicationType = h5_authorization`）：不分限额档，申请只带商户经营网址（取商户资料）与付款域名。`paymentDomains` 可填 1 到 5 个，不填按系统默认（网址主机、收银台域名、AllValue 店铺平台域名）；只收 `h5_authorization`，其他报备类型带了 → `400`。系统自动发起的 H5 申请用默认域名；被驳回后在这里重提，仍是同一条报备；已通过后要改网址或付款域名的，改好再提，新建一条。是否获批由通道判，审核状态取通道给的 H5 授权状态。
-
-        **换号进件**（`replaceSubMerchantId = true`，只收微信签约的 `maintain`，其他带了 → `400`）：该签约所在组已有子商户号也按子商户进件提交。审核通过前组内签约照用现号、启停不变；通过后新号替换组内现号、启停不变，此前经进件或资料修改成功回写过的旧号仍在签约总览的 `subMerchantIdCandidates` 里、可用 `updateMerchantChannelContract` 换回。
+        对该签约向通道提交报备，内容取商户当前资料。通道当场受理即返回，审核结果此后由系统同步。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308404` 该签约或共用子商户号的另一条签约上同类报备还在审，不能再提；刷新状态后再定。微信 H5 只看组内现号的那条，旧号的 H5 在审不挡新号。
-        - `308417` 商户资料不合这类报备的要求（支付宝线上二级商户报备缺经营网址；微信缺注册证件号或国家、法定名与经营名皆空，或按经营形态缺营业地址或网址；微信 H5 缺经营网址、网址取不出主机或超出渠道长度上限），不向通道提交。`details` 逐项指到缺的或不合要求的资料项，改好商户资料后重提。微信 H5 另有一种：通道侧现有的子商户资料缺通道必填项或带掩码，`details` 指到通道侧的字段名，先提一次资料修改补齐再提。
-        - `308405` 通道当场拒绝，`context.channelErrorCode` / `context.channelErrorMessage` 是通道给的原因（通道给了才带）；改资料后重提。
-        - `308418` 这次报备结果未明，系统不自动重提。两种情形：已发给通道、通道没给结论（请求超时或没收到通道应答；微信 H5 只在第二步「修改子商户」已发出时，第一步查询失败回 `503`），未记为在审，同一 `Idempotency-Key` 重放回同码；或调支付核心超时，支付核心可能已记为在审，同一 `Idempotency-Key` 重放回这次报备的实际结果。两种都先到渠道服务商平台核实这次报备在通道侧是否已生效、重读报备再决定：子商户进件已建成的录入子商户号，没生效的再重提。
+        - `308404` 该签约或共用子商户号的另一条签约上同类报备还在审（微信 H5 只看组内现号的那条）。
+        - `308417` 商户资料不合这类报备的要求，不向通道提交；`details` 逐项指到缺的或不合要求的资料项（微信 H5 也可能指到通道侧现有子商户资料的字段名）。
+        - `308405` 通道当场拒绝，`context.channelErrorCode` / `context.channelErrorMessage` 是通道给的原因（通道给了才带）。
+        - `308418` 这次报备结果未明，系统不自动重提；同一 `Idempotency-Key` 重放回同码（已发给通道、通道没给结论），或回这次报备的实际结果（调支付核心超时）。
         - 该签约的通道不适用这类报备 → `400`。
 
-        此 op 的 `503` 表示这次报备未提交到通道、什么都没记：可直接重提，不必先到渠道服务商平台核实。
+        此 op 的 `503` 表示这次报备未提交到通道、什么都没记（含微信 H5 第一步查询子商户失败），可直接重提。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -319,7 +294,7 @@ paths:
                   type: array
                   minItems: 1
                   maxItems: 5
-                  description: H5 申请的付款域名，1 到 5 个，不区分大小写；不填按系统默认。只收 `h5_authorization`。
+                  description: H5 申请的付款域名，1 到 5 个，不区分大小写；不填按系统默认（网址主机、收银台域名、AllValue 店铺平台域名）。只收 `h5_authorization`。
                   items:
                     type: string
                     minLength: 3
@@ -328,7 +303,7 @@ paths:
                 replaceSubMerchantId:
                   type: boolean
                   default: false
-                  description: 换号进件：组内已有子商户号也按子商户进件提交，审核通过后新号替换组内现号。只收微信签约的 `maintain`。
+                  description: 换号进件：组内已有子商户号也按子商户进件提交，审核通过前照用现号，通过后新号替换组内现号，启停都不变。只收微信签约的 `maintain`。
             examples:
               maintain:
                 summary: 子商户进件 / 资料修改
@@ -389,9 +364,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 刷新一条报备的状态
       description: |
-        向通道查询这条报备的当前状态并返回。共用子商户号的签约给的是同一组的报备，在其中任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。这条报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约）；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。刷新不进操作审计；按流程语义不挂幂等键，重复刷新无副作用。
+        向通道查询这条报备的当前状态并返回。在共用子商户号的组内任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。这条报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约）；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。按流程语义不挂幂等键，重复刷新无副作用。
 
-        `maintain` 报备另按组内现号（不按这条报备的号）实时查一次子商户在渠道侧登记的资料，放在 `channelRegistration` 里（原字段逐项列出，照片给渠道原地址），只读、不保存；组内没有子商户号，或渠道查不到、超时，就不带这个键，刷新结果照常返回，不重试。只在运营点开通道详情或点刷新时调，不随商户详情页加载调。手工录号、没有报备记录的签约没有可刷新的记录，看不到登记资料，到渠道服务商平台看。
+        `channelRegistration` 按组内现号（不按这条报备的号）查；组内没有子商户号，或渠道查不到、超时，就不带这个键，刷新结果照常返回。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -437,7 +412,7 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 录入线上平台标识
       description: |
-        为微信或支付宝签约登记商户自有应用，录入即本地登记，不向通道发起关联；通道侧绑定由运营在渠道服务商平台完成。登记后该商户从线上平台标识补录待办里消失。
+        为微信或支付宝签约登记商户自有应用，录入即本地登记，不向通道发起关联。
 
         **全量覆盖**：请求体就是目标本身。同一标识已登记时同样返回 `204`。置值写，不挂幂等键。
 
@@ -527,11 +502,7 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 开通或关闭一个受理入口
       description: |
-        **全量覆盖**：请求体就是目标开关态。关闭后该入口的受理被拒，已成功的支付不受影响。
-
-        - POS 与商户 App 分别开关，没有合并开关。
-        - 插件入口在接入申请通过后由运营在这里开通。AllValue 小红书单跟随 AllValue 的开关受理，没有单独的开关。
-        - 开关 AllValue 不写费率：小红书单的比例费率 = AllValue 费率行的比例加该商户的小红书上浮，卡类不加上浮，上浮在商户级收单参数里设。
+        **全量覆盖**：请求体就是目标开关态。关闭后该入口的受理被拒，已成功的支付不受影响。开关 AllValue 不写费率。
 
         与现状相同同样返回 `204`。天然幂等，不挂幂等键。
       parameters:
@@ -659,14 +630,14 @@ paths:
       x-required-privilege: chcfg:fee:create
       summary: 录入或调整一个支付方式的费率
       description: |
-        写一条新费率：当前费率在新费率的生效首日截断；新费率的生效首日之后已有费率（已排定的未来费率，或补录时其后已结束的费率）时，新费率截止到其后最近一条的生效首日。历史不覆盖、不删除。该支付方式没有当前费率时直接生效。生效首日不得早于当天，只有不分入口的通用费率在该支付方式没有当前费率时可早于当天，插件入口专用费率（带 `entryPoint` 的）不论有无当前费率都不可。录入或调整费率不改变签约的启停。
+        写一条新费率，当前费率与其后已有费率按它的生效首日截断，历史不覆盖、不删除。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `308406` 比例费率超过平台上限，`context.capPercentage` 是当时的上限（小数）。
-        - `308407` 生效首日早于当天（没有当前费率的通用费率除外），或落在已结束或已排定的费率期内。
+        - `308407` 生效首日早于当天（不带 `entryPoint` 的费率在该支付方式没有当前费率时除外），或落在已结束或已排定的费率期内。
         - 比例不大于 0 或小数超过 4 位、固定费格式不对 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -716,7 +687,7 @@ paths:
 
         - `no_effective_rate`：已启用签约的支付方式今天没有生效费率；刚建、未启用的签约不算。
         - `expiring`：当前生效费率将在 `warningDays` 天内到期，`effectiveTo` 是失效日。
-        - `pending_setup`：商户在入驻申请提交后（被拒或已撤回的申请不算）、或受理模式开通申请通过后，申请里所选的支付方式该商户当前没有签约（已解绑的不算），全部列出；卡类支付方式由商户自助接入，不列。`pendingReason` 按该商户结算币种下当前可签的通道数给出；有可选通道的，到该商户的通道签约页用加支付方式选一个补上。
+        - `pending_setup`：商户在入驻申请提交后（被拒或已撤回的申请不算）、或受理模式开通申请通过后，申请里所选的支付方式该商户当前没有签约（已解绑的不算），全部列出；卡类支付方式由商户自助接入，不列。`pendingReason` 按该商户结算币种下当前可签的通道数给出。
 
         `warningDays` 是平台设定的到期预警天数。
       parameters:
@@ -842,13 +813,7 @@ paths:
       x-required-privilege: chcfg:terms:edit
       summary: 改计费条款
       description: |
-        只提交要改的字段。
-
-        - `billingModel`：手续费模式（`standard` 普通 / `postpaid` 月结）；此后成交的手续费按新模式，改前未结算的仍按其发生时的模式。
-        - `refundFeeReturnable`：关闭后，此后的退款不退还商户承担的原支付手续费（未加收用户手续费订单的整笔手续费、加收订单的固定单笔费）；加收订单中付款人承担的比例手续费不受它约束，仍随退款按比例退回。
-        - `customerServiceFeeEnabled`：代商户开关用户手续费；适用范围用 `updateMerchantCsfCoverage`。
-        - `appSubscriptionEnabled`：由关转开时，为该商户名下未解绑的 POS 设备补建收费计划。
-        - `escrowReleaseClearingDays`：电商托管结算锁释放期（清算日数），改值对已加锁的托管明细同样生效；`null` = 用平台默认。
+        只提交要改的字段。`escrowReleaseClearingDays` 传 `null` = 用平台默认。
 
         置值写，不挂幂等键。字段格式或取值不对 → `400`，`details` 定位字段。
       parameters:
@@ -909,9 +874,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 商户级收单参数（含生效值、默认值与写入用的版本）
       description: |
-        允许运营代该商户配置的收单参数：退款能力开关、退款免审开关、退款周期（天）、订单有效期（分钟）、终端仅查看模式、AllValue 小红书上浮。每项带展示名、值的类型、默认值、当前生效值与写入用的版本；该商户设过值的另带 `value`，没有 `value` 即当前用的是默认值。
+        允许运营代该商户配置的收单参数。每项带展示名、值的类型、默认值、当前生效值与写入用的版本；该商户设过值的另带 `value`，没有 `value` 即当前用的是默认值。
 
-        AllValue 小红书上浮（`fee.allvalue-xhs.default-uplift`）是比例小数字符串（`stringValue`，如 `"0.03"` = 3 个百分点，不小于 0、至多 4 位小数），没有 `value` 时生效值是平台默认上浮；小红书单的比例费率 = AllValue 费率行的比例加这个上浮（卡类不加上浮），不受商户费率上限约束，改值对此后算费的小红书单生效。
+        AllValue 小红书上浮（`fee.allvalue-xhs.default-uplift`）是比例小数字符串（`stringValue`，如 `"0.03"` = 3 个百分点，不小于 0、至多 4 位小数），不受商户费率上限约束。
 
         顺序即展示顺序。
       responses:
@@ -985,11 +950,11 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308408` `version` 不是读到时的那个（别人已经改过），重读列表再决定是否重改。
+        - `308408` `version` 不是读到时的那个（别人已经改过）。
         - `value` 的类型或取值不合该参数的值域，或超出该参数的允许范围（如订单有效期超出平台允许范围）→ `400`，由 `details` 定位到 `value`。
         - 参数不存在或不允许代配 → `404`。
 
-        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，可能因版本已变得到 `308408`，重读即可看到上次写入的值。
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，可能因版本已变得到 `308408`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1026,7 +991,7 @@ paths:
       operationId: getMerchantCrossRefundPolicy
       x-required-privilege: chcfg:config:view
       summary: 跨主子退款两开关
-      description: 父商户退子商户订单、子商户之间互退两个开关。`isParent` 为否（名下没有子商户）时两开关不起作用，页面置灰。
+      description: 父商户退子商户订单、子商户之间互退两个开关。`isParent` 为否（名下没有子商户）时两开关不起作用。
       responses:
         '200':
           description: OK
@@ -1048,7 +1013,7 @@ paths:
       x-required-privilege: chcfg:setting:edit
       summary: 设跨主子退款两开关
       description: |
-        **全量覆盖**：两个开关都要传。跨主子退款的出资方恒为订单所属商户。
+        **全量覆盖**：两个开关都要传。
 
         与现状相同同样返回 `204`。天然幂等，不挂幂等键。
       parameters:
@@ -1137,9 +1102,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 店铺码收款页设置
       description: |
-        店铺码收款页的付款人采集项、收款页说明与收款页支付方式，规则同商户在商户后台的收款页设置。`checkoutOptionCandidates` 是可选的支付方式候选，`opened` 为否的未开通、不能新加。Logo 由商户自己维护，本面只读。
+        店铺码收款页的付款人采集项、收款页说明与收款页支付方式。`checkoutOptionCandidates` 中 `opened` 为否的未开通、不能新加。Logo 由商户自己维护，本面只读。
 
-        采集项里的系统项是商户激活时按当时的系统目录固化的，已在列表里的此后不随目录变化，目录事后新增的项也不会自动补进来；系统目录里启用中、当前采集项里没有的系统项（包括之前删掉的）列在 `addablePayerInputs` 里，可以加入，加入时按系统目录当前的文案与必填性。商户还没激活时，采集项按当时的系统目录给出，`addablePayerInputs` 为空数组。小费另见 `getMerchantTipSettings`。
+        采集项里的系统项是商户激活时按当时的系统目录固化的，已在列表里的此后不随目录变化，目录事后新增的项也不会自动补进来。商户还没激活时，采集项按当时的系统目录给出。
       responses:
         '200':
           description: OK
@@ -1194,10 +1159,10 @@ paths:
       description: |
         **全量覆盖**：三项都要传。
 
-        - `payerInputKeys`：保存后的采集项，按 `key` 给全；读回来的 `payerInputs` 里要留的放它的 `key`，要加入的系统项放它在 `addablePayerInputs` 里的 `key`，新加的自撰项放它的标题。系统项的文案与必填性以服务端为准（已在列表里的按已存的，新加入的按系统目录当前的），这里只表达留不留、加不加入。合计不超过 `inputLimit` 项，自撰标题不超过 10 字符。顺序即付款人页面的展示顺序。
-        - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是，整组置换。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。
+        - `payerInputKeys`：保存后的采集项，按 `key` 给全（要留的与要加入的系统项放其 `key`，新加的自撰项放标题），合计不超过 `inputLimit` 项，顺序即付款人页面的展示顺序；系统项的文案与必填性以服务端为准。
+        - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。
 
-        置值写，同样的请求体重发结果不变，不挂幂等键。
+        置值写，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -1296,7 +1261,7 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 店铺码
       description: |
-        该商户的店铺码，第 1 项是主码（结算币种的标准码）。收银台收款入口关闭不影响出码。码牌与海报物料由前端按 `qrContent` 生成，同商户后台。本面不提供增改，代操作经代登。
+        该商户的店铺码，第 1 项是主码（结算币种的标准码）。收银台收款入口关闭不影响出码。
 
         **什么时候拒绝**：
 
@@ -1573,7 +1538,7 @@ paths:
       x-required-privilege: chcfg:device:manage
       summary: 释放设备
       description: |
-        待激活的取消激活，已接入的解绑：设备移出该商户、凭据作废，记录留存，在列表里显示为已解绑；已成交的订单与结算不受影响。跨商户转移即先在原商户这里释放，新商户的终端首次登录即接入。
+        待激活的取消激活，已接入的解绑：设备移出该商户、凭据作废，在列表里显示为已解绑。
 
         不挂幂等键。设备已解绑（不再有任何处置）→ `404`。
       parameters:
@@ -1706,7 +1671,7 @@ paths:
       operationId: getMerchantDeveloperAccess
       x-required-privilege: chcfg:config:view
       summary: 开发接入
-      description: 对接用商户号、开放 API 入口开关态与 API 凭证末 4 位。开关在受理入口里改（`updateMerchantEntryPointEnablement`，入口 `open_api`）。运营看不到凭证全文。
+      description: 对接用商户号、开放 API 入口开关态与 API 凭证末 4 位。开关在受理入口里改（`updateMerchantEntryPointEnablement`，入口 `open_api`）。
       responses:
         '200':
           description: OK
@@ -1731,9 +1696,7 @@ paths:
       x-required-privilege: chcfg:credential:create
       summary: 重置商户 API 凭证
       description: |
-        为该商户签发新的 API 凭证。旧凭证在宽限期内仍可用，之后失效；商户在商户后台开发者页查看新凭证，运营看不到全文。前端须先弹二次确认，提示「旧凭证将在宽限期后失效」，并提供「旧凭证立即失效」勾选（凭证泄露时用，默认不勾），确认后再调。
-
-        勾选了就带 `expirePrevious: true`：重置前仍有效的凭证随重置同时失效，只剩新凭证可用。
+        为该商户签发新的 API 凭证，响应不含凭证全文。旧凭证在宽限期内仍可用，之后失效；带 `expirePrevious: true` 时重置前仍有效的凭证随重置同时失效。
 
         商户还没有签发过凭证（未激活）→ `404`。幂等基准：`Idempotency-Key`。
       parameters:
@@ -1999,16 +1962,15 @@ paths:
       description: |
         只改请求里出现的键；可空的字段传 `null` 即清空。机况、位置、登录锁、坏账锁有变化时各记一条流转，其余字段只改值。
 
-        - 机况可改成新机、翻新、故障（报废的也可改回，用于纠错）；改成报废只限库存中的行（记报废流转）。
+        - 机况可改成新机、翻新、故障（报废的也可改回）。
         - 型号须在该产品覆盖的机型里，否则通用 `400`。
-        - 登录锁只对已绑定的行生效；坏账锁开着时任何商户都不能登记本机，重新入库不清除。锁只拦登记本机，不使已登录的设备下线。
-        - 购买方式与金额可改或清空，只改值、不记流转：清空购买方式连带清空金额；金额只对已绑定的行可填，按所属商户结算币种（`merchantSettleCurrency`）的最小单位给，保存后金额即记为该币种。原来没有金额、填上后收款状态为待付；清空金额的随之清空收款状态；其余改动不改收款状态，改收款状态用 `updateDeviceInventoryPaymentStatus`。
+        - 购买方式与金额可改或清空：清空购买方式连带清空金额；金额按所属商户结算币种（`merchantSettleCurrency`）的最小单位给，保存后金额即记为该币种。原来没有金额、填上后收款状态为待付；清空金额的随之清空收款状态；其余改动不改收款状态，改收款状态用 `updateDeviceInventoryPaymentStatus`。
 
         **什么时候拒绝**：
 
         - `308421` 台账状态或机况不允许（如对非库存中的行报废、给不是已绑定的行填金额），`context.reasonCode` 带原因。
         - `308425` 填了金额，而所属商户还没有结算币种（未激活）。
-        - 改后有金额而没有购买方式（只给金额而该行没有购买方式，或同时清空购买方式又给了金额）→ 通用 `400`，`details` 指到 `purchaseAmount`。
+        - 改后有金额而没有购买方式 → 通用 `400`，`details` 指到 `purchaseAmount`。
 
         天然幂等，不挂幂等键。
       parameters:
@@ -2245,7 +2207,11 @@ paths:
       description: |
         按所给筛选导出命中的全部台账行，不只是当前页；筛选字段与 `listDeviceInventory` 相同。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
 
-        按读处理：不记操作审计，不挂幂等键。
+        按读处理，不挂幂等键。
+
+        **什么时候拒绝**：本人一小时内的列表导出与下载次数已到上限（与页面下载共用一个计数）→ `429`·`906004`，不出文件。
+
+        **留痕**：回文件前记一条列表导出，记不上回 `5xx`、不出文件。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -2395,7 +2361,7 @@ paths:
       operationId: listDeviceProductMerchants
       x-required-privilege: chcfg:inventory:view
       summary: 按产品看使用商户
-      description: 该产品已绑定的台账行按商户聚合：商户、设备数与其中最新的 App 版本；设备数多的在前。进入某商户的设备用 `listDeviceInventory` 按产品与商户筛。
+      description: 该产品已绑定的台账行按商户聚合：商户、设备数与其中最新的 App 版本；设备数多的在前。
       parameters:
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -2455,9 +2421,7 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 插件使用商户
       description: |
-        开着该插件入口的商户：`total` 即商户数，各带该入口的专用费率（按支付方式）。只含本人数据范围内的商户。
-
-        该插件带来的交易由前端进入交易查询并预置来源为该插件，本接口不出交易。
+        开着该插件入口的商户：`total` 即商户数，各带该入口的专用费率（按支付方式）。只含本人数据范围内的商户。本接口不出交易。
       parameters:
         - name: entryPoint
           in: query
@@ -2776,7 +2740,7 @@ components:
             - retry_exhausted
             - channel_rejected
             - assembly_failed
-          description: 失败类别：`outcome_unknown` 已发出、未得到通道应答（先到渠道服务商平台核实；微信 H5 只在「修改子商户」已发出时）/ `retry_exhausted` 多次未能送达通道（含微信 H5 第一步查询子商户一直失败）/ `channel_rejected` 通道当场拒绝 / `assembly_failed` 资料不合报备要求（商户资料缺必填项、微信 H5 网址超出渠道长度上限，或通道侧现有子商户资料缺必填项或带掩码）、没有提交；只 `FAILED` 返回本键。
+          description: 失败类别：`outcome_unknown` 已发出、未得到通道应答（微信 H5 只在「修改子商户」已发出时）/ `retry_exhausted` 多次未能送达通道（含微信 H5 第一步查询子商户一直失败）/ `channel_rejected` 通道当场拒绝 / `assembly_failed` 资料不合报备要求（商户资料缺必填项、微信 H5 网址超出渠道长度上限，或通道侧现有子商户资料缺必填项或带掩码）、没有提交；只 `FAILED` 返回本键。
         failureMessage:
           type: string
           minLength: 1
@@ -2867,7 +2831,7 @@ components:
             $ref: '#/components/schemas/AutoChannelApplication'
         subMerchantIdCandidates:
           type: array
-          description: 改子商户号时可选的旧号：该组签约历次子商户进件成功回写过的子商户号，同号去重、新的在前；只微信签约返回本键，没有成功过为空数组。选中一个即按它改子商户号（`updateMerchantChannelContract`），与手工录入同一个号结果相同。
+          description: 改子商户号时可选的旧号：该组签约历次子商户进件成功回写过的子商户号，同号去重、新的在前；只微信签约返回本键，没有成功过为空数组。
           items:
             $ref: '#/components/schemas/SubMerchantIdCandidate'
         updatedAt:
@@ -2929,6 +2893,9 @@ components:
           description: 可以加的支付方式；没有为空数组。
           items:
             $ref: '#/components/schemas/SignableMethod'
+        onboardingAppId:
+          $ref: '#/components/schemas/SubAppId'
+          description: 代客建档时在入驻申请上录的 AppID（商户最近一张入驻申请上的值）；没录过不返回本键。
     MerchantChannelContractCreate:
       type: object
       additionalProperties: false
@@ -4360,6 +4327,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -4367,6 +4336,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -4515,6 +4498,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     PaymentMethod:
       type: string
       minLength: 1
@@ -4585,7 +4594,7 @@ components:
           description: 固定单笔费免收截止日（含）；不带 = 不免。
     ConfigurableEntryPoint:
       type: string
-      description: 可配置、可开关的受理入口，取值与订单的受理入口（`EntryPoint`）同名同义，本处只收可配置的入口：`checkout` 店铺码与收银台页面 / `open_api` 开放 API / `pos` 终端 / `merchant_app` 商户 App / `plugin_shopify` Shopify / `plugin_allvalue` AllValue。AllValue 小红书单不另设入口，按 `plugin_allvalue` 的开关与收窄受理。
+      description: 可配置、可开关的受理入口，取值与订单的受理入口（`EntryPoint`）同名同义，本处只收可配置的入口。AllValue 小红书单不另设入口，按 `plugin_allvalue` 的开关与收窄受理。
       enum:
         - pos
         - merchant_app

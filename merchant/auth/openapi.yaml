@@ -1,19 +1,17 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.12.0
+  version: 2.14.1
   contact:
     name: 商户后台 BFF
   description: |
-    商户后台 React SPA 消费的认证契约：登录与会话（密码、MFA、微信扫码、代登落地、当前会话、切换当前商户、登出）、忘记密码、注册与邮件链接落地页（邮箱激活、设密链接、确认新登录邮箱、代客建档续填页与确认页、退款 PIN 设置链接）。
-    浏览器持 httpOnly 会话 cookie（登录后 set-cookie），字段类型与校验规则以本 spec 各字段为准。
+    商户后台 React SPA 消费的认证契约：登录与会话、忘记密码、注册与邮件链接落地页（含代客建档续填页与确认页）。
 
-    **幂等 / CSRF 口径**：
+    **幂等与凭据口径**：
 
     - 认证类（登录、登出、MFA、扫码）与多步挑战类（找回密码、激活链接、确认新邮箱、退款 PIN 设置链接）按流程语义不挂 `Idempotency-Key`；注册按注册邮箱去重、不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`；公开端点（`security: []`）不要求会话、不带。
-    - 代客建档确认页三个接口不要求会话，凭请求头 `X-Confirmation-Token` 里的确认令牌（`onboardingConfirmationToken`），不带 cookie 凭据、不要求 CSRF；签署与提异议以确认令牌去重，不挂 `Idempotency-Key`。
-    - 代客建档续填页四个接口同样不要求会话，凭请求头 `X-Resume-Token` 里的续填令牌（`onboardingResumeToken`），不带 cookie 凭据、不要求 CSRF；分步保存是置值写，提交以续填令牌去重，均不挂 `Idempotency-Key`。
+    - 公开端点（`security: []`）不要求会话、不带 `X-CSRF-Token`。
+    - 代客建档确认页三个接口与续填页四个接口分别凭请求头 `X-Confirmation-Token`、`X-Resume-Token` 里的令牌，不带 cookie 凭据、不要求 CSRF，均不挂 `Idempotency-Key`：签署、提异议与续填提交以令牌去重，续填分步保存是置值写。
 
     **登录类公开端点读会话 cookie**：`login`、`completeMfaChallenge`、`initiateWechatLogin`、`pollWechatLogin`、`establishImpersonationSession` 是公开端点、不要求会话，但会读请求带的会话 cookie 做已登录检查——本浏览器会话仍有效时不处理这次提交、回 `409`·`208042`。
 servers:
@@ -56,17 +54,15 @@ paths:
         - `206012` 凭据错：密码错、账号不存在、该账号不能登录商户后台（没有商户后台的角色）都返回此码、不区分；受邀但未设密的员工也返回此码。
         - `208029` 邮箱未验证。
         - `208027` 账号被禁用。
-        - `208028` 取不到当前商户（规则见下「建会话时的当前商户」），不建会话。
+        - `208028` 取不到当前商户（如主商户已冻结、只剩入驻中的关联商户），不建会话。
         - `966001` 账号因连续登录失败被锁。
-        - `206020` 密码对了但来源 IP 不在该账号的登录 IP 白名单：明确提示当前网络不允许登录，留在第一步；不进二次校验，不计失败次数。
-        - `409`·`208042` 本浏览器已登录：请求带的会话仍有效时不处理这次提交（不校验凭据、不建新会话、原会话原样保留、不计失败次数、不记登录流水，本次的 `rememberMe` 不生效），前端进入登录后页面；换号须先登出。
-        - 同一登录名（解析不到账号）短时间内失败过多 → `429`·`906004`，稍后再试；默认 15 分钟内 5 次（可配置），与 POS、商户 App 登录共用计数。
+        - `206020` 密码对了但来源 IP 不在该账号的登录 IP 白名单：不进二次校验，不计失败次数。
+        - `409`·`208042` 本浏览器已登录：请求带的会话仍有效时不处理这次提交（不校验凭据、不建新会话、不计失败次数，本次的 `rememberMe` 不生效），原会话原样保留。
+        - 同一登录名（解析不到账号）短时间内失败过多 → `429`·`906004`，稍后再试；与 POS、商户 App 登录共用计数。
 
         各情形的页面处理见 flows。
 
-        建会话时的当前商户：在该用户能进入的商户（未删除、未冻结、未关户）里，取第一个已激活的（主商户在前、关联商户在后，各按创建时间）；没有已激活的就取最早创建的主商户（首次入驻中或已被拒，被拒的虽不在商户列表里也照取）；都取不到（如主商户已冻结、只剩入驻中的关联商户）→ `208028`。不记上次用的商户。二次校验、扫码登录建会话同此规则。
-
-        界面语言：建会话时这个账号还没有 `locale`，就把本次请求 `Accept-Language` 对应的语言记为它的 `locale`；已有的不动。二次校验、扫码登录建会话同此规则。
+        建会话时的当前商户：在能进入的商户（未删除、未冻结、未关户）里取第一个已激活的（主商户在前、关联商户在后，各按创建时间）；没有就取最早创建的主商户（含首次入驻中、已被拒）；不记上次用的商户。建会话时账号还没有 `locale` 的，记为本次 `Accept-Language` 对应的语言。二次校验、扫码登录建会话同此。
       security: []
       parameters:
         - $ref: '#/components/parameters/PreLoginAcceptLanguage'
@@ -122,7 +118,7 @@ paths:
         - `206006` 挑战句柄过期或已用。
         - `966001` 账号因连续登录失败被锁。
         - `208027` / `208028` 同 `login`。
-        - `409`·`208042` 本浏览器已登录（如第一步之后另一标签页已登录）：不校验验证码，挑战任其过期，前端进入登录后页面；其余同 `login`。
+        - `409`·`208042` 本浏览器已登录：不校验验证码，挑战任其过期；其余同 `login`。
       security: []
       requestBody:
         required: true
@@ -188,13 +184,11 @@ paths:
       operationId: pollWechatLogin
       summary: 微信扫码登录 — 轮询（确认成功则建会话）
       description: |
-        轮询扫码登录结果，除本浏览器已登录外恒返回 `200`。`ESTABLISHED` 时已 set-cookie（会话按未勾 Keep me signed in 处理）；扫码登录不追加 MFA。
-
-        扫码后的拒绝（未绑定、账号禁用、能进的商户全部不可用等，含确认后才被拒的）只在微信里告诉扫码本人，本接口不返回原因、维持 `SCANNED` 直至过期。
+        轮询扫码登录结果，除本浏览器已登录外恒返回 `200`。`ESTABLISHED` 时已 set-cookie（会话按未勾 Keep me signed in 处理）；扫码登录不追加 MFA。扫码后被拒的不返回原因。
 
         错误码：
 
-        - `409`·`208042` 本浏览器已登录：请求带的会话仍有效时不处理这次轮询，原会话原样保留，前端进入登录后页面。检查排在按 `qrTicket` 查找之前，票据存在与否都回此码。轮询期间另一标签页已登录的，下一次轮询即回此码，用户在微信里已确认的这次扫码不建会话、任其过期。
+        - `409`·`208042` 本浏览器已登录：不处理这次轮询，原会话原样保留；票据存在与否都回此码，这次扫码不建会话、任其过期。
       security: []
       parameters:
         - name: qrTicket
@@ -225,7 +219,7 @@ paths:
                       扫码登录状态：
 
                       - `WAITING`：二维码还没被扫，继续轮询。扫码人那边临时出错、提示稍后再试时也回到它，同一张二维码可以直接重扫。
-                      - `SCANNED`：已扫码、等用户在手机上确认，继续轮询；页面显示「扫码成功，请在手机上确认」。扫码后被拒也表现为它，直到二维码过期。页面同时给「重新扫码」：停止轮询这张票据、重新调 `initiateWechatLogin` 换码；旧票据不用取消、任其过期，之后在微信里确认也不会登录。
+                      - `SCANNED`：已扫码、等用户在手机上确认，继续轮询。扫码后被拒也表现为它，直到二维码过期。旧票据不用取消、任其过期，之后在微信里确认也不会登录。
                       - `EXPIRED`：终态，重新发起。包括二维码过期、票据非法、用户在微信里取消。
                       - `ESTABLISHED`：已登录，cookie 已下发。
 
@@ -250,20 +244,14 @@ paths:
       operationId: establishImpersonationSession
       summary: 凭代登交接码建代登会话（代登落地页提交）
       description: |
-        运营从管理后台代登商户时，管理后台新开窗口打开的落地页地址的 fragment 里带一次性交接码（`#code=…`）；落地页从 fragment 取出交接码调本接口，成功即建会话（set-cookie），返回同 `getCurrentSession` 的会话上下文，随后进商户后台首页。
+        凭代登落地页地址 fragment 里的一次性交接码（`#code=…`）建会话（set-cookie），返回同 `getCurrentSession` 的会话上下文。
 
-        代登会话的规则：
-
-        - 当前商户固定为被代的商户，权限按该商户 Owner 算；会话能进入的商户只有它，切到其他商户按不在可进入的商户处理（`404`），页面不显示商户切换。
-        - 会话不续期：到期即结束，须回管理后台重新发起。
-        - 在线复核、登出与被强制下线同普通会话。
-
-        交接码只能用一次，用过即失效；刷新落地页不能重进，须回管理后台重新发起。
+        代登会话的当前商户固定为被代的商户，权限按该商户 Owner 算；切到其他商户按不在可进入的商户处理（`404`）。会话不续期，到期即结束；在线复核、登出与被强制下线同普通会话。交接码只能用一次，用过即失效，刷新落地页不能重进。
 
         错误码：
 
         - `206019` 交接码无效、已用过或已过期。
-        - `409`·`208042` 本浏览器已登录商户后台：请求带的会话仍有效时不处理这次提交（不消费交接码、不建会话、原会话原样保留）；须先登出该浏览器的商户后台会话，再回管理后台重新发起。
+        - `409`·`208042` 本浏览器已登录商户后台：不处理这次提交，不消费交接码、原会话原样保留。
       security: []
       requestBody:
         required: true
@@ -415,11 +403,9 @@ paths:
         按 `loginId` 的形态选验证方式：
 
         - 是合法邮箱格式的按邮箱账号：只在账号存在、已激活（待验证、邀请中、已停用都不发）且有商户后台的角色时往该邮箱发 6 位验证码。
-        - 否则按用户名账号：用验证器（TOTP）里的 6 位码，不发邮件；没开验证器的用户名账号无法自助重置，由 Owner 在成员管理里重设。已停用或没有商户后台角色的用户名账号同样无法自助重置，确认永远不会成功。
+        - 否则按用户名账号：用验证器（TOTP）里的 6 位码，不发邮件；没开验证器、已停用或没有商户后台角色的用户名账号确认永远不会成功。
 
         恒返 `202`，账号存在与否、是否已激活、有无商户后台的角色，响应都一致。重发 = 冷却结束后再调本接口，得到新 `challengeId`，旧码作废。`429`·`906004` 为端点 / IP 级限流。
-
-        验证码邮件按该账号的界面语言发；账号还没有语言偏好时，用本次请求 `Accept-Language` 对应的语言。
       security: []
       parameters:
         - $ref: '#/components/parameters/PreLoginAcceptLanguage'
@@ -457,10 +443,9 @@ paths:
       operationId: confirmPasswordReset
       summary: 找回密码 — 验证码 + 新密码一次提交
       description: |
-        验证码与新密码一次提交，这是找回流程里唯一的核码点：码正确才消费挑战并改密，该用户所有会话失效，并给本人登录邮箱发密码已修改通知（用户名账号不发）。
-        只改密码、不改 MFA，开了验证器的账号下次登录仍要验证器码。
+        验证码与新密码一次提交：码正确才消费挑战并改密，该用户所有会话失效。只改密码、不改 MFA。
 
-        不挂幂等键（挑战类）。挑战已被消费后再提交返回 `206006`。
+        不挂幂等键（挑战类）。
 
         错误码：
 
@@ -518,14 +503,12 @@ paths:
 
         限流按来源 IP 与按注册邮箱两个维度，任一命中都返回 `429`·`906004`。
 
-        本次请求 `Accept-Language` 对应的语言记为新账号的 `locale`，验证邮件也用它。
-
-        经推荐链接进入时带 `referralCode`（取自注册页链接的 `referralCode` 参数，与来源参数 `ref` 互不影响）：推荐码有效，注册建出的商户归属码主人（归属 BD = 码主人，所属机构 = 码主人此刻的所属机构）；无效则整次不建账号与商户。该邮箱已有待验证账号时沿用已建的商户，归属不改写。不带 `referralCode` 的注册，商户没有归属 BD 与所属机构。推荐码与 `referredBy` 互不影响。
+        本次请求 `Accept-Language` 对应的语言记为新账号的 `locale`。带有效 `referralCode` 的，建出的商户归属码主人（所属机构 = 码主人此刻的所属机构）；不带的没有归属。该邮箱已有待验证账号时沿用已建的商户，归属不改写。
 
         错误码：
 
         - `968001` 该邮箱已被其他账号使用（含邀请中、已停用的账号；别人改登录邮箱时尚未确认的新邮箱不算占用）。
-        - `208058` 推荐链接无效（推荐码不存在、已停用，或推荐人已不可用，不区分原因）：提示「推荐链接无效」，不建任何记录；去掉 `referralCode` 重新提交即按无推荐来源注册。
+        - `208058` 推荐链接无效（推荐码不存在、已停用，或推荐人已不可用，不区分原因），不建任何记录；去掉 `referralCode` 重新提交即按无推荐来源注册。
       security: []
       parameters:
         - $ref: '#/components/parameters/PreLoginAcceptLanguage'
@@ -596,7 +579,7 @@ paths:
       operationId: createReferralLinkVisit
       summary: 推荐链接打开（注册页判推荐码是否有效并计一次打开）
       description: |
-        经推荐链接打开注册页时调一次，`referralCode` 取自注册页链接的 `referralCode` 参数（与来源参数 `ref` 互不影响，可同时出现）：推荐码有效回 `204` 并给该码的打开次数加 1，注册提交时带上 `referralCode`；无效回 `410`·`208058`，页面提示「推荐链接无效」，用户可不带推荐码继续注册。无效的打开不计数。响应不回推荐人信息。
+        经推荐链接打开注册页时调一次：推荐码有效回 `204` 并给该码的打开次数加 1；无效回 `410`·`208058`，不计数，可不带推荐码继续注册。响应不回推荐人信息。
 
         限流按来源 IP，命中返回 `429`·`906004`。
 
@@ -628,7 +611,7 @@ paths:
       description: |
         同时核对邮件链接里的一次性令牌和当前待验证账号的注册密码，两者都对才把账号邮箱标为已验证。不建会话、不下发 cookie。
 
-        链接形如 `/verify-email#token=…`：页面从地址的 fragment 取令牌，打开只展示、不调接口，用户输入注册密码后提交时把令牌放请求体。
+        链接形如 `/verify-email#token=…`：页面从地址的 fragment 取令牌，提交时放请求体。
 
         令牌只在激活成功时消费；密码不对或其他失败都不消费，可用同一令牌重试。已消费的令牌再提交（账号已激活）同样返回 `204`，不再核对密码。
 
@@ -674,18 +657,13 @@ paths:
       operationId: acceptInvitation
       summary: 凭邮件里的设密链接设密（落地页提交；不建会话）
       description: |
-        校验链接里的一次性令牌并写入新密码。不建会话，成功后回登录页用新密码登录。三种链接共用本接口：
+        校验链接里的一次性令牌并写入新密码，不建会话。员工邀请链接、代客建档 Owner 的开户设密链接与运营发出的重置密码链接共用本接口：前两种设密成功即由邀请中激活为 `ACTIVE`、邮箱同时标为已验证（被运营停用的仍为已停用，解除停用前不能登录）；重置密码链接不改账号状态，设密成功即旧密码失效、该账号所有已登录会话失效，设密前旧密码照常可用。本次请求 `Accept-Language` 对应的语言记为该账号的 `locale`（已设过的不改）。
 
-        - 员工邀请链接、代客建档 Owner 的开户设密链接：账号由邀请中激活为 `ACTIVE`，邮箱同时标为已验证（被运营停用的账号仍为已停用，设密成功但解除停用前不能登录）。
-        - 运营发出的重置密码链接：账号本就是 `ACTIVE`，状态不变；设密成功即旧密码失效、该账号所有已登录会话失效。设密前旧密码照常可用。
-
-        链接形如 `/invite/set-password#token=…&email=…`：页面从地址的 fragment 取令牌和该账号的邮箱，邮箱只供页面展示，提交以令牌为准；没有登录邮箱的账号的重置密码链接（发到本商户 Owner 的登录邮箱）不带 `email`。令牌只在设密成功时消费，之前失败的可用同一令牌重试。
-
-        本次请求 `Accept-Language` 对应的语言记为该账号的 `locale`（已设过语言的不改）。
+        链接形如 `/invite/set-password#token=…&email=…`：页面从地址的 fragment 取令牌和该账号的邮箱，邮箱只供页面展示，提交以令牌为准；没有登录邮箱的账号的重置密码链接不带 `email`。令牌只在设密成功时消费，之前失败的可用同一令牌重试。
 
         错误码：
 
-        - `206009` 令牌无效或已过期（含被重发作废）；重置密码链接发出后该账号换了登录邮箱的，这条链接同样按此失效（按账号此刻有没有登录邮箱判：仍没有登录邮箱、经 Owner 邮箱发出的不判这一条，发出后新增了登录邮箱的同样按此失效）。
+        - `206009` 令牌无效或已过期（含被重发作废）；重置密码链接发出后该账号换了或新增了登录邮箱的，同样按此失效。
         - `206010` 令牌已用过（账号已激活，或这次重置已完成）；本次提交的新密码未生效。
       security: []
       parameters:
@@ -726,7 +704,7 @@ paths:
       operationId: confirmMemberLoginEmail
       summary: 员工确认 Owner 改的新登录邮箱（邮件链接落地页提交；不建会话）
       description: |
-        Owner 改了已激活员工的登录邮箱后，新邮箱收到确认链接；员工在落地页主动提交后才切换为新邮箱，旧邮箱收安全通知。确认前旧邮箱仍有效。令牌一次性，打开页面不消费；已确认过的链接在保留期内再提交，返回同一 `204`，过了保留期按链接无效返回 `206006`。
+        确认 Owner 给员工改的新登录邮箱：提交成功才切换为新邮箱，确认前旧邮箱仍有效。令牌一次性，打开页面不消费；已确认过的链接在保留期内再提交，返回同一 `204`，过了保留期按链接无效返回 `206006`。
 
         链接形如 `/confirm-login-email#token=…`：页面从地址的 fragment 取令牌，提交时放请求体。
 
@@ -764,9 +742,9 @@ paths:
       operationId: resetRefundPinByLink
       summary: 凭邮件里的退款 PIN 设置链接设新 PIN（落地页提交；不建会话）
       description: |
-        工作人员向商户 Owner 的登录邮箱发出设置链接后，Owner 在落地页输入新的 6 位退款 PIN 提交，校验链接里的一次性令牌后写入新 PIN。成功即旧 PIN 失效、退款 PIN 的失败锁定解除、未完成的忘记 PIN 作废，并给 Owner 登录邮箱发 PIN 已修改通知；商户此前未设过退款 PIN 时，成功即完成设置。不建会话。
+        Owner 凭设置链接提交新的 6 位退款 PIN：校验链接里的一次性令牌后写入新 PIN。成功即旧 PIN 失效、退款 PIN 的失败锁定解除、未完成的忘记 PIN 作废；此前未设过退款 PIN 的即完成设置。不建会话。
 
-        链接形如 `/set-refund-pin#token=…&merchant=…`：页面从地址的 fragment 取令牌和商户经营名，经营名只供页面展示，提交以令牌为准。打开页面不消费令牌；提交通过校验后先一次性消费令牌、再写入新 PIN，同一链接只能生效一次。校验没通过（如新 PIN 格式不符）的不消费，可用同一链接重试；令牌已消费而新 PIN 没写上（系统出错）时链接同样作废，需联系客服重新发送。链接默认 30 分钟有效，工作人员再发一次即作废之前的链接；设好新 PIN 之前旧 PIN 照常可用。
+        链接形如 `/set-refund-pin#token=…&merchant=…`：页面从地址的 fragment 取令牌和商户经营名，经营名只供页面展示，提交以令牌为准。打开页面不消费令牌；提交通过校验后先一次性消费令牌、再写入新 PIN，同一链接只能生效一次。校验没通过（如新 PIN 格式不符）的不消费，可用同一链接重试；令牌已消费而新 PIN 没写上（系统出错）时链接同样作废，需联系客服重新发送。工作人员再发一次即作废之前的链接；设好新 PIN 之前旧 PIN 照常可用。
 
         错误码：
 
@@ -811,13 +789,14 @@ paths:
       operationId: getOnboardingConfirmation
       summary: 取代客建档确认页内容（申请资料、议价条款与合同）
       description: |
-        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回运营代填的申请资料、议价条款与待签合同，供 Owner 核对；确认页据议价条款列费率表。打开页面、刷新与重复读取都不消费令牌。
+        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回运营代填的申请资料、议价条款与待签合同。打开页面、刷新与重复读取都不消费令牌。
 
         资料文件只给文件名、不给访问地址；合同用 `contractUrl` 预览或下载，地址短时有效，过期后重新读取本接口拿新的。
 
         错误码：
 
-        - `206018` 链接无效：令牌不存在、已过期、已被新的确认邮件顶掉、已签署或已提异议，或这份申请已撤回。各情形同一外观、不返回任何申请资料；页面提示联系为其建档的工作人员。
+        - `206018` 链接无效：令牌不存在、已过期、已被新的确认邮件顶掉、已作废、已提异议，或这份申请已撤回。各情形同一外观、不返回任何申请资料。
+        - `206022` 链接已使用：这次确认 Owner 已签署（不论链接是否已过期）。不返回任何申请资料。
       security:
         - onboardingConfirmationToken: []
       responses:
@@ -862,6 +841,7 @@ paths:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 206018
+        - 206022
   /auth/onboarding-confirmation/signature:
     post:
       tags:
@@ -869,15 +849,18 @@ paths:
       operationId: signOnboardingConfirmation
       summary: 签署合同并提交入驻申请
       description: |
-        Owner 核对无误后签署：手写签名（`drawn`，带签名图）或键入姓名（`typed`）。签署成功即令牌失效，系统随后为申请完成开通准备并提交审核；开通准备暂时没做成时签署仍有效、申请留在原状态，由运营完成提交。页面只展示签署完成，不承诺已进入审核；之后再打开链接按无效处理。签署时的姓名、职位与合规声明、方式、时间与来源网络随签署记录保存。
+        Owner 签署：手写签名（`drawn`，带签名图）或键入姓名（`typed`）。返回 `204` 即签署完成、申请已提交审核；之后再打开链接，`getOnboardingConfirmation` 回 `206022`。
+
+        签署没成的（含 `503`、`905001`）不留签名、申请不变、链接仍有效，可凭同一链接再签。
 
         确认令牌就是这次提交的去重依据：令牌一经签署即失效，重复提交得到 `206018`，不会签两次。
 
         错误码：
 
-        - `206018` 链接无效（情形同 `getOnboardingConfirmation`）。
+        - `206018` 链接无效：`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形（已签署的也回本码）。
         - `drawn` 没带 `signatureImage`、`typed` 带了 `signatureImage`、签名图不是 PNG → `400`，`details` 定位字段。
-        - 没填签署人职位，或合规声明不合 `declaration` 的校验（四问的说明、PEP 逐人申报、六条确认，见 `OnboardingDeclaration`）→ `400`·`904001`，`details` 定位字段；签署不生效、令牌不消费。
+        - 没填签署人职位，或合规声明不合 `declaration` 的校验（见 `OnboardingDeclaration`）→ `400`·`904001`，`details` 定位字段；签署不生效、令牌不消费。
+        - `208077` 联系人邮箱已不能成为 Owner（只在新建商户首次签署时判）：不建账号、不留签名，链接仍有效。
       security:
         - onboardingConfirmationToken: []
       requestBody:
@@ -943,11 +926,12 @@ paths:
                       pad: true
       responses:
         '204':
-          description: 已签署；申请随后由系统提交审核，暂时没提交成的由运营完成
+          description: 已签署，申请已提交审核
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 206018
+        - 208077
   /auth/onboarding-confirmation/dispute:
     post:
       tags:
@@ -955,13 +939,13 @@ paths:
       operationId: disputeOnboardingConfirmation
       summary: 对代填资料提异议（不签署）
       description: |
-        Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署；发起本次确认的工作人员收到通知后改资料并重新发确认邮件。页面展示已提交异议，并提示已发给该工作人员（`getOnboardingConfirmation` 返回 `requestedByName` 时点名）。
+        Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署。
 
         确认令牌就是这次提交的去重依据：令牌一经提异议即失效，重复提交得到 `206018`。
 
         错误码：
 
-        - `206018` 链接无效（情形同 `getOnboardingConfirmation`）。
+        - `206018` 链接无效：`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形（已签署的也回本码）。
       security:
         - onboardingConfirmationToken: []
       requestBody:
@@ -995,15 +979,14 @@ paths:
       operationId: getOnboardingResume
       summary: 取代客建档续填页内容（当前申请资料）
       description: |
-        链接形如 `/resume-onboarding#token=…`：续填页从页面地址的 fragment 取续填令牌，放在请求头 `X-Resume-Token` 里调用本页四个接口。本接口返回这份草稿申请当前的五步资料、已绑定文档与议价条款（只读），供 Owner 查看与补填。链接有效期内打开、刷新、重复读取与分步保存都不消费令牌，提交成功才失效。
+        链接形如 `/resume-onboarding#token=…`：续填页从页面地址的 fragment 取续填令牌，放在请求头 `X-Resume-Token` 里调用本页四个接口。本接口返回这份草稿申请当前的五步资料、已绑定文档与议价条款（只读）。链接有效期内打开、刷新、重复读取与分步保存都不消费令牌，提交成功才失效。
 
-        - 字段、完整性与只读规则同商户后台入驻向导的读侧（`getOnboardingApplication`），但不含退款密码：`steps.settlement` 不返回 `refundPinSet`。
-        - `readonlyFields` 同入驻向导 / 代客建档的只读字段规则（另：为已有主商户建的关联商户，Contact 步全部只读）。
-        - 每份已绑定文档带 `previewUrl`（短时效）。其他材料只返回 `docOther1` / `docOther2`，工作人员代为建档时传的第 3–5 份不在本页返回。
+        - 字段与完整性同商户后台入驻向导的读侧（`getOnboardingApplication`），但不含退款密码：`steps.settlement` 不返回 `refundPinSet`。只读字段以本接口的 `readonlyFields` 为准，不同于入驻向导。
+        - 每份已绑定文档带 `previewUrl`（短时效）。其他材料只返回 `docOther1` / `docOther2`，第 3–5 份不在本页返回。
 
         错误码：
 
-        - `206018` 链接无效：令牌不存在、已过期、已被新的继续填写邮件顶掉、已发起确认，或这份申请已撤回。各情形同一外观、不返回任何申请资料；页面提示联系为其建档的工作人员。
+        - `206018` 链接无效：令牌不存在、已过期、已被新的继续填写邮件顶掉、已发起确认，或这份申请已撤回。各情形同一外观、不返回任何申请资料。
       security:
         - onboardingResumeToken: []
       responses:
@@ -1050,15 +1033,14 @@ paths:
       operationId: updateOnboardingResumeStep
       summary: 续填页分步保存一个步骤
       description: |
-        字段、完整性、格式与 `mode` 语义同商户后台入驻向导的分步保存（`updateOnboardingStep`），写入同一份草稿申请，工作人员在此期间同样可改。差别：
+        字段、完整性、格式与 `mode` 语义同商户后台入驻向导的分步保存（`updateOnboardingStep`），写入同一份草稿申请，工作人员在此期间同样可改；Contact 步不写回任何账号的联系人资料。差别：
 
-        - 不含退款密码：`settlement` 步的字段集里没有退款密码，完整性不看 `refundPinSet`。
-        - 议价条款只读：`{step}` 没有 `terms`，带议价条款保存 → `400`。
-        - 其他材料只收 `docOther1` / `docOther2`：带了 `docOther3`–`docOther5`（含 `null`）→ `400` `204001`；工作人员代为建档时传的第 3–5 份原样保留。
-        - `readonlyFields` 里的字段服务端忽略写入（规则同入驻向导 / 代客建档；另：为已有主商户建的关联商户，Contact 步全部只读）。
-        - 主商户 Owner 的 Contact 步保存后写回 Owner 的联系人资料，同商户后台入驻向导。
+        - `settlement` 步没有退款密码，完整性不看 `refundPinSet`。
+        - 议价条款只读：带议价条款保存 → `400`。
+        - 其他材料只收 `docOther1` / `docOther2`：带了 `docOther3`–`docOther5`（含 `null`）→ `400` `204001`；已有的第 3–5 份原样保留。
+        - `readonlyFields` 里的字段服务端忽略写入。
 
-        幂等：置值写，同一步同内容重复保存结果相同，不挂 `Idempotency-Key`；续填令牌在有效期内可反复使用，保存不使它失效。
+        幂等：置值写，同一步同内容重复保存结果相同，不挂 `Idempotency-Key`。
 
         错误码：
 
@@ -1121,7 +1103,7 @@ paths:
       operationId: uploadOnboardingResumeFile
       summary: 续填页上传入驻文档（随 documents 步保存时绑定）
       description: |
-        同 `uploadOnboardingDocumentFile`：文件属主为该申请的商户，返回的 `fileId` 在续填页保存 documents 步时绑定到具体文档位。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦；不合规 → `400`·`204015`（以服务端判定为准）。非幂等：每次上传产生新 `fileId`。
+        同 `uploadOnboardingDocumentFile`：文件属主为该申请的商户，返回的 `fileId` 在续填页保存 documents 步时绑定到具体文档位。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦，以服务端判定为准。非幂等：每次上传产生新 `fileId`。
 
         错误码：
 
@@ -1168,27 +1150,27 @@ paths:
       operationId: submitOnboardingResume
       summary: 续填页提交（发起商户确认）
       description: |
-        Owner 补完资料后提交：按工作人员发起确认的提交要求校验整份申请（同商户自助提交的校验，退款密码除外），通过后系统按申请资料与议价条款生成合同、向 Owner 发确认邮件（与工作人员发起确认同一逻辑，这次确认的发起人记为发出继续填写链接的工作人员，Owner 提异议时由他收到通知），继续填写链接随之失效。页面提示去邮箱查收确认邮件；之后再打开续填链接按无效处理。
+        Owner 补完资料后提交：按工作人员发起确认的提交要求校验整份申请（同商户自助提交的校验，退款密码除外），通过后系统生成合同、向 Owner 发确认邮件，继续填写链接随之失效。续填页提交不免签。
 
         同一链接提交至多发起一次确认：链接发出后这份申请已发起过确认（本链接已提交过，或工作人员已发起确认），再提交得到 `206018`、不再发起，也不会作废已发出的确认。
-
-        续填页提交不免签：同主体关联商户免签只在工作人员发起确认时判定。
 
         错误码：
 
         - `206018` 链接无效（情形同 `getOnboardingResume`），含重复提交与已发起确认后的提交。
         - `204001` 字段缺失或格式错、`204002` 必传文档不全，`details` 指到缺项；申请不变、链接仍有效。
+        - `208076` 该申请无法受理（资料校验通过之后判）：申请不变、不发确认邮件、链接仍有效；不带原因与命中内容。
       security:
         - onboardingResumeToken: []
       responses:
         '204':
-          description: 已提交；确认邮件已发往 Owner 邮箱
+          description: 已提交；确认邮件已发往联系人邮箱
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
         - 204001
         - 204002
         - 206018
+        - 208076
 components:
   securitySchemes:
     cookieAuth:
@@ -1196,7 +1178,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -1233,7 +1215,7 @@ components:
     OnboardingResume:
       type: object
       additionalProperties: false
-      description: 续填页内容：草稿申请当前的入驻五步资料、议价条款与归属销售（只读）。不含退款密码。
+      description: 续填页内容：草稿申请当前的入驻五步资料、议价条款与销售人、所属机构（只读）。不含退款密码。
       required:
         - merchantCode
         - completedSteps
@@ -1257,7 +1239,7 @@ components:
               - documents
         readonlyFields:
           type: array
-          description: 本申请在续填页只读的字段，写作 `<step>.<field>`；规则同入驻向导 / 代客建档的 `readonlyFields`（另：为已有主商户建的关联商户，Contact 步全部只读）。议价条款整块只读，不进此列表。
+          description: 本申请在续填页只读的字段，写作 `<step>.<field>`：`contact.email` 恒在内；`contact.referredBy` 有值时在内，为已有主商户建的关联商户恒在内；关联商户 Contact 步的名、姓、职务、电话可改。议价条款整块只读，不进此列表。
           items:
             type: string
         steps:
@@ -1266,7 +1248,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: 本商户此刻的归属销售的姓名，Contact 步只读显示。没有归属销售，或该销售账号已删除、没有设姓名时不返回本键，页面不显示这一格。
+          description: 销售人的姓名：这份草稿的填写人（为其建档的工作人员），Contact 步只读显示。该账号已删除或没有设姓名时不返回本键，页面显示 Platform。
         salesPartnerName:
           type: string
           minLength: 1
@@ -1323,20 +1305,20 @@ components:
         ownerName:
           type: string
           minLength: 1
-          description: Owner 姓名，名与姓以一个空格连接，没有名时只给姓。
+          description: 联系人姓名（新建商户首次签署前为申请上记的联系人），名与姓以一个空格连接，没有名时只给姓。
         ownerEmail:
           type: string
           format: email
-          description: Owner 邮箱。
+          description: 联系人邮箱（新建商户首次签署前为申请上记的联系人邮箱）。
         requestedByName:
           type: string
           minLength: 1
           maxLength: 128
-          description: 发起本次确认的工作人员姓名；Owner 提异议后，异议通知发给此人，页面提示异议已发给他。该工作人员账号已删除或没有设姓名时不返回本键，页面改用通用说法、不点名。
+          description: 为该商户建档的工作人员（这份草稿的填写人，不一定是发起本次确认的人）姓名；Owner 提异议后，异议通知发给此人，页面提示异议已发给他。该工作人员账号已删除或没有设姓名时不返回本键，页面改用通用说法、不点名。
         steps:
           $ref: '#/components/schemas/OnboardingConfirmationSteps'
         terms:
-          $ref: '#/components/schemas/ApplicationTermsStep'
+          $ref: '#/components/schemas/OnboardingConfirmationTerms'
           description: 运营录入的议价条款，只读，与合同所列一致，总返回：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行不返回，没有时为空数组；`billingModel` 总带，未设即 `standard`（轧差）。所选支付方式没有条款行的按标准费率开通。
         contractUrl:
           $ref: '#/components/schemas/WebUrl'
@@ -1344,6 +1326,13 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           description: 链接过期时刻。
+    OnboardingConfirmationTerms:
+      description: 确认页议价条款：同 `ApplicationTermsStep`，`feeTerms` 与 `billingModel` 必返。
+      required:
+        - feeTerms
+        - billingModel
+      allOf:
+        - $ref: '#/components/schemas/ApplicationTermsStep'
     OnboardingConfirmationSteps:
       type: object
       additionalProperties: false
@@ -1587,7 +1576,7 @@ components:
         businessTitle:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 100
           description: 职务文本；仅信息收集。预设 Business Owner / Manager / Employee 可直选；界面选 Other 时提交的是**用户填写的自定义文本**，不要提交字面 "Other"（它只是界面分支标记、不是职务）。回显按「不在预设集内 = 自定义」判定。
         referredBy:
           type: string
@@ -1794,6 +1783,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1801,6 +1792,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -1949,6 +1954,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     OtpCode:
       type: string
       pattern: ^[0-9]{6}$
@@ -2029,7 +2060,7 @@ components:
 
         **在所选角色已覆盖的模块里挑**：可选项 = `listAssignableRoles` 里所选各角色 `modules` 的并集（换角色即换一组）。**只能减不能增**——本集合应是那组的子集；**不传或空数组 = 不收窄**（该角色覆盖的模块全部呈现）。
 
-        ⚠️ **这不是权限、不是安全边界**。它只影响界面呈现哪些模块，**不改变任何权限判定、不拦截接口**——被收窄掉的模块，其接口照常受理。真正的边界是 `privileges`；本项在它之上做纯界面收窄，Owner 不适用（恒全部可见）。
+        ⚠️ **这不是权限**：只影响界面呈现哪些模块，**不改变任何权限判定、不拦截接口**——被收窄掉的模块，其接口照常受理。Owner 不适用（恒全部可见）。
       items:
         type: string
         minLength: 1
@@ -2080,14 +2111,17 @@ components:
       description: 商户级 Refund PIN——**6 位纯数字**。 **write-only**：仅作入参采集，**绝不出现在任何响应**（含错误响应）；读面走掩码 / 已填标志。
     ContactStep:
       type: object
-      description: Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料；哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
+      description: |
+        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；代客建档为已有主商户建的子商户，读写的是它自己的联系信息，没填的项回显 Owner 的。
+
+        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
       properties:
         email:
           type: string
           format: email
           readOnly: true
-          description: Owner 登录邮箱，只读、不提交。
+          description: Owner 登录邮箱（新建商户首次签署前为申请上记的联系人邮箱），只读、不提交。
         firstName:
           type: string
           maxLength: 128
@@ -2096,7 +2130,7 @@ components:
           maxLength: 128
         businessTitle:
           type: string
-          maxLength: 64
+          maxLength: 100
           description: 职务文本。预设 Business Owner / Manager / Employee 可直选；选 Other 时提交用户填写的自定义文本，不提交字面 "Other"。
         phone:
           allOf:
@@ -2502,7 +2536,7 @@ components:
           maxLength: 256
         city:
           type: string
-          maxLength: 64
+          maxLength: 100
         province:
           type:
             - string
@@ -2647,17 +2681,17 @@ components:
 
         | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
         |---|---|---|---|
-        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
-        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
-        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
-        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `store_photo` | PNG / JPEG | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
 
-        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+        **短时效地址每次取用现签，不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址稳定，可直接放进页面。
       enum:
         - onboarding_document
         - void_cheque

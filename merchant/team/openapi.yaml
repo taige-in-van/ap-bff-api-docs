@@ -1,18 +1,13 @@
 openapi: 3.1.0
 info:
   title: 商户后台 团队成员 — 前端契约面
-  version: 2.5.0
+  version: 2.5.1
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的团队成员契约：当前商户的成员（列表与角色计数、新增 / 编辑 / 删除、邮箱邀请与重发、微信绑定）与可分配的角色。员工从邮件链接进来的设密、确认新邮箱两个落地页在认证契约。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
-    **幂等 / CSRF 口径**：
-
-    - 建成员、改成员挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；天然幂等的纯 DELETE 不挂；重发邀请与微信绑定按流程语义不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 当前商户以会话为准；当前商户不可访问时返回 `409`·`208022`。
+    - **幂等口径**：建成员、改成员挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；天然幂等的纯 DELETE 不挂；重发邀请与微信绑定按流程语义不挂。
     - 路径里的 `operatorId` 不存在或不属于当前商户，一律返回 `403`，不区分 `404`。
     - **多角色**：一个员工可以持多个角色，有效权限点取所持各角色权限点的并集；可见分区的可选项随之取各角色模块的并集。
     - **角色的权限边界**：逐个角色判，每个角色的权限点集合都必须是操作者在当前商户有效权限点集合的子集（可以相同），Owner 角色恒不可分配。例如只持 Developer 角色的操作者分配不了 Employee：Employee 含商品链接、设备等收款产品分区的权限点，Developer 没有。这条边界用在三处，都由服务端校验：新建成员给的每个角色、编辑成员改成的每个角色、以及被编辑或删除成员**现有**的每个角色（不能对权限比自己宽的成员改昵称、改可见分区、重设密码、改登录名、改角色、删除、绑定或解绑微信、重发邀请）。操作者改自己这一行时，自己现有的角色总在边界内（Owner 改自己亦然）。Owner 行上的编辑、重发邀请、绑定或解绑微信只许该行的 Owner 本人做，其他操作者（含同组别家商户的 Owner）即便权限点与 Owner 相同也拒绝（`403`·`906003`）。`listAssignableRoles` 按同一规则返回候选，不满足时 `403`·`206013`。Owner 对所有可分配角色都满足。
@@ -37,11 +32,9 @@ paths:
       x-required-privilege: account:team:view
       summary: 成员列表角色快捷筛选的各项与计数
       description: |
-        成员列表顶部角色快捷筛选的各项与计数（各项用法同 `QuickFilterCounts`，但本端点另给 `total`、各项可重叠）。`value` 原样回传给 `listTeamMembers` 的 `roleId`；本端点**不接受** `roleId`，其余筛选（按显示名 / 邮箱搜索）与列表一致。
+        成员列表顶部角色快捷筛选的各项与计数（各项用法同 `QuickFilterCounts`，但本端点另给 `total`，All 取它；成员可持多个角色，各项计数可重叠）。`value` 原样回传给 `listTeamMembers` 的 `roleId`；本端点**不接受** `roleId`，其余筛选（按显示名 / 邮箱搜索）与列表一致。
 
-        项集不按操作者的权限边界收窄（与 `listAssignableRoles` 不同）：在册成员持有的每个角色各一项（含已停用的角色），另加当期无成员的可分配角色（`count` 为 `0`）以及 Owner（Owner 不在 `listAssignableRoles` 里，但成员列表有这一行）。`label` 是角色名，随管理后台维护的角色配置走。
-
-        成员可持多个角色，各项计数可重叠，All 取 `total`。
+        项集不按操作者的权限边界收窄（与 `listAssignableRoles` 不同）：在册成员持有的每个角色各一项（含已停用的角色），另加当期无成员的可分配角色（`count` 为 `0`）以及 Owner（Owner 不在 `listAssignableRoles` 里，但成员列表有这一行）。`label` 是角色名。
       parameters:
         - name: keyword
           in: query
@@ -186,18 +179,17 @@ paths:
       x-required-privilege: account:team:manage
       summary: 新建员工（邮箱 → 邀请中、发邀请链接 / 用户名 → 设初始密码、直接可用）
       description: |
-        按登录名形态分两支：是合法邮箱格式的为邮箱，不带密码，建邀请中（`INVITED`）的成员并发邀请设密链接；其余为用户名，由建号的人设初始密码，直接建可用（`ACTIVE`）的成员。员工归属当前商户（在主商户建的能切换到名下的关联商户，在关联商户建的只在本商户）。角色可以给一个或多个，不可选 Owner 角色。
+        按登录名形态分两支，见 `CreateTeamMemberRequest`。员工归属当前商户（在主商户建的能切换到名下的关联商户，在关联商户建的只在本商户）。角色可以给一个或多个，不可选 Owner 角色。
 
         登录名属于已删除的账号时（不论原属哪个商户），按新建处理并沿用原账号（历史记录接续）：旧密码、MFA、微信绑定都作废，角色以本次提交的为准；邮箱登录名回到邀请中、重发邀请，用户名登录名用本次给的初始密码。原账号若被运营停用，仍保持停用（返回 `DISABLED`），只能由运营解除。
 
-        幂等基准：`Idempotency-Key`。同键同请求体重发返回首次结果；同键改请求体返回 `409`·`908003`。
+        幂等基准：`Idempotency-Key`。同键同请求体重发返回首次结果。
 
         错误码：
 
         - `968001` 登录名已被其他账号使用（含其他商户的账号）。
         - `206013` 要给的角色里有超出操作者权限边界的（含沿用已删除账号时本次提交的角色）。
         - `904001` `roleIds` 里有本商户角色目录里没有的 `roleId`，或用户名形态的 `loginId` 不满足形状（去首尾空白后 1–64 个字符、不含空白与 `@`）；`details` 指对应字段。
-        - `908003` 同一幂等键被用于不同的请求体。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -249,14 +241,12 @@ paths:
       description: |
         只提交要改的字段，全部同步生效，要么全成功、要么全失败。各字段的副作用：
 
-        - `newPassword`：重设该员工密码，其全部会话失效，并给该员工登录邮箱发密码已修改通知（用户名账号不发）；尚未设密的员工（邀请中，含停用前未设密的）不能在这里设密。
+        - `newPassword`：重设该员工密码，其全部会话失效；尚未设密的员工（邀请中，含停用前未设密的）不能在这里设密。
         - `loginId` 为用户名：直接生效。
         - `loginId` 为邮箱：已激活员工不直接生效，向新邮箱发确认链接，员工在落地页确认（`confirmMemberLoginEmail`）后才切换，确认前旧邮箱仍有效、新邮箱不占用；同一员工的登录邮箱同时只有一笔改动在途（含员工自己在 My Profile 发起的），再改会顶掉上一笔；该员工账号级冷却内 → `429`·`208013`、不发链接、在途一笔不顶掉。用户名员工填邮箱同此，确认后两种登录名都可用。邀请中的员工改邮箱 = 向新邮箱重发邀请，受邀请重发冷却 → `429`·`208013`。
         - `roleIds`：该员工在本商户的角色整组换成所给的这组，权限按新角色的并集判定，最多晚一个会话复核间隔生效。
 
-        Owner 行只有该行的 Owner 本人能编辑、且只能改昵称；Owner 的密码与登录邮箱由 Owner 本人在 My Profile 改。改自己这一行时不能改自己的角色、邮箱形态的登录名与密码（本人改登录邮箱、改密在 My Profile）。
-
-        幂等基准：`Idempotency-Key`。同键同请求体重发返回首次结果；同键改请求体返回 `409`·`908003`。
+        幂等基准：`Idempotency-Key`。同键同请求体重发返回首次结果。
 
         错误码：
 
@@ -266,7 +256,6 @@ paths:
         - `208003` 给尚未设密的员工（邀请中，含停用前未设密的）填了新密码。
         - `208013` 改登录邮箱发确认链接或重发邀请时冷却未到；剩余秒数见 `context.cooldownSeconds`。
         - `208071` 该员工同时是后台用户，本次提交改了其登录名或密码；整次不生效，由管理后台处理。只改昵称、角色、可见分区照常。
-        - `908003` 同一幂等键被用于不同的请求体。
         - `906003` 非该行的 Owner 本人编辑 Owner 行、对 Owner 行改昵称以外的字段，或改自己这一行的角色、邮箱形态的登录名或密码。
       parameters:
         - name: operatorId
@@ -304,7 +293,7 @@ paths:
       operationId: deleteTeamMember
       x-required-privilege: account:team:manage
       summary: 删除员工（删后不在列表显示、全部会话失效；Owner 与操作者本人这一行不可删）
-      description: 软删除：员工从本商户移除、不能再登录商户后台，历史记录保留；员工同时是后台用户时只移出本商户，其平台账号保留、仍能登录管理后台。之后可用同一登录名再新建（见 `createTeamMember`），平台账号被保留的除外：其登录名仍被占用，再建回 `409`·`968001`。Owner 行与操作者自己这一行不可删，返回 `403`·`906003`；该成员的角色里有超出操作者权限边界的 → `403`·`206013`。已删除的员工再删同样回 `204`（并重做该员工终端登录的撤销）。
+      description: 软删除：员工从本商户移除、不能再登录商户后台，历史记录保留；员工同时是后台用户时只移出本商户，其平台账号保留、仍能登录管理后台。之后可用同一登录名再新建（见 `createTeamMember`），平台账号被保留的除外：其登录名仍被占用，再建回 `409`·`968001`。Owner 行与操作者自己这一行不可删，返回 `403`·`906003`；该成员的角色里有超出操作者权限边界的 → `403`·`206013`。已删除的员工再删同样回 `204`。
       parameters:
         - name: operatorId
           in: path
@@ -331,7 +320,7 @@ paths:
 
         错误码：
 
-        - `208003` 该员工已设过密码（如已激活），重拉列表。
+        - `208003` 该员工已设过密码（如已激活）。
         - `208013` 重发冷却未到；剩余秒数见 `context.cooldownSeconds`。
         - `208071` 该员工同时是后台用户，邀请由管理后台处理。
         - `906003` 该员工是 Owner、操作者不是该行的 Owner 本人。
@@ -429,7 +418,7 @@ paths:
       description: |
         轮询这次绑定的结果，恒返回 `200` + 状态。未扫、未确认、扫码后被拒（如该微信已绑别的账号）、在微信里取消、确认后没能写入（成员已被删除或停用、同一微信被抢先绑定），都显示 `WAITING` 直到二维码过期；拒绝原因只在扫码本人的微信里提示。页面处理见 flows。
 
-        本接口只核 `qrTicket` 归属当前商户与该成员，不重核成员是否仍在册：文件开头「路径里的 `operatorId` 不存在或不属于当前商户回 `403`」的规则对本接口不适用，成员在轮询期间被删除或停用、因而确认后没能写入的，按上文显示 `WAITING` 直到过期；已显示 `BOUND` 的不因成员随后被停用而改变。
+        本接口只核 `qrTicket` 归属当前商户与该成员，不重核成员是否仍在册：文件开头「路径里的 `operatorId` 不存在或不属于当前商户回 `403`」的规则对本接口不适用；已显示 `BOUND` 的不因成员随后被停用而改变。
       parameters:
         - name: operatorId
           in: path
@@ -461,9 +450,9 @@ paths:
       x-required-privilege: account:team:view
       summary: 读可分配角色候选集（管理后台预定义）
       description: |
-        操作者在当前商户可分配的角色（管理后台预定义、随部署而异，前端不要写死），用于新建 / 编辑员工的角色与可见分区选项。只返回权限点集合是操作者有效权限点集合子集（可相同）的角色，与写接口的校验同一规则；Owner 看到全部可分配角色。
+        操作者在当前商户可分配的角色（随部署而异，前端不要写死）。只返回权限点集合是操作者有效权限点集合子集（可相同）的角色，与写接口的校验同一规则；Owner 看到全部可分配角色。
 
-        `roleId` 是稳定标识，写成员、按角色筛选都传它；`name` 只供展示，管理后台改名不影响已保存的数据。不含 Owner 的角色（Owner 不可分配）。管理后台已停用的角色照常在候选里（它不计任何权限点，总满足子集规则）：可以分配、成员可以继续持有，但不带来任何权限，管理后台重新启用后才生效；Owner 行的角色名见 `TeamMember.roleNames`。按角色筛选成员列表时，列表里可能有操作者分配不了的角色，候选不足就从成员列表自身取。
+        `roleId` 是稳定标识，写成员、按角色筛选都传它；`name` 只供展示，管理后台改名不影响已保存的数据。不含 Owner 的角色（Owner 不可分配）。管理后台已停用的角色照常在候选里（它不计任何权限点，总满足子集规则）：可以分配、成员可以继续持有，但不带来任何权限，管理后台重新启用后才生效；Owner 行的角色名见 `TeamMember.roleNames`。
       responses:
         '200':
           description: 可分配角色候选集
@@ -525,7 +514,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -711,6 +700,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -718,6 +709,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -866,6 +871,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     QuickFilterItem:
       type: object
       additionalProperties: false
@@ -910,7 +941,7 @@ components:
 
         **在所选角色已覆盖的模块里挑**：可选项 = `listAssignableRoles` 里所选各角色 `modules` 的并集（换角色即换一组）。**只能减不能增**——本集合应是那组的子集；**不传或空数组 = 不收窄**（该角色覆盖的模块全部呈现）。
 
-        ⚠️ **这不是权限、不是安全边界**。它只影响界面呈现哪些模块，**不改变任何权限判定、不拦截接口**——被收窄掉的模块，其接口照常受理。真正的边界是 `privileges`；本项在它之上做纯界面收窄，Owner 不适用（恒全部可见）。
+        ⚠️ **这不是权限**：只影响界面呈现哪些模块，**不改变任何权限判定、不拦截接口**——被收窄掉的模块，其接口照常受理。Owner 不适用（恒全部可见）。
       items:
         type: string
         minLength: 1

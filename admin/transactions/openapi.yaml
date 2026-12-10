@@ -1,24 +1,13 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.4.1
+  version: 2.5.1
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的交易与退款契约：跨商户的交易查询、即时合计、订单详情与导出（商户详情的订单页签用同一组接口、固定商户），跨商户的退款单查询、详情与导出，退款待审队列与审核决定，按商户只读查看代扣协议。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
+    管理后台 SPA 消费的交易与退款契约：跨商户的交易与退款单查询、详情与导出，退款审核，代扣协议只读查看。
 
-    **金额口径**：金额是对应币种最小单位的整数串，带币种。交易列表行上的金额与商户后台交易列表同口径：已成交的订单是结算币种的成交金额（结算额待定的暂为付款人应付总额（标价币种）并带标记），没成交的是付款人应付总额（标价币种）；退款金额是原订单的标价币种。
-
-    **幂等 / CSRF 口径**：
-
-    - 审核决定带状态前置（只对审核中的退款生效，两人同时下以先到者为准），不挂幂等键。
-    - 两个导出按读处理，不挂幂等键。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-
-    **数据可见范围**：同管理后台约定「数据可见范围」，按订单所属商户求值：范围外商户的订单、退款与代扣协议不出现在列表、合计与导出里，按标识访问一律 `404`。
-
-    **操作审计**：审核通过与拒绝记入操作审计（带审批人、退款单、商户、结论与审批意见），可在该商户详情的操作记录页签查到；查询、详情、导出不记。
+    **数据可见范围**：按订单所属商户求值。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -46,11 +35,7 @@ paths:
       x-required-privilege: txadm:payment:view
       summary: 交易列表（筛选、搜索、排序、分页）
       description: |
-        本人数据范围内商户的支付订单，分页。日期范围按订单创建日期，两端必填。商户详情的订单页签用本接口并固定 `merchantId`。
-
-        列表含 `FAILED` / `REJECTED` / `CLOSED` / `EXPIRED` 这些没收到钱的行；收款过程中的中间状态不进列表。即时合计另取 `getPaymentSummary`。
-
-        不传 `sortField` 时按创建时间从新到旧。
+        支付订单，分页。收款过程中的中间状态不进列表。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -147,11 +132,9 @@ paths:
       x-required-privilege: txadm:payment:view
       summary: 交易列表即时合计（按结算币种分组）
       description: |
-        与 `listPayments` 用同一组筛选参数、基于同一批订单的合计；不要求指定商户。按结算币种分组，每个币种一组，金额都是该结算币种（每笔按实际结算金额相加）；只涉及一个结算币种时（如商户详情的订单页签）就只有一组。没有计入的订单时 `items` 为空数组。
+        与 `listPayments` 用同一组筛选参数、基于同一批订单的合计，按结算币种每个币种一组。没有计入的订单时 `items` 为空数组。
 
-        只算收到钱的四种状态：`PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING`。列表还会列出 `FAILED` / `REJECTED` / `CLOSED` / `EXPIRED`，所以笔数合计可能小于列表行数。`grossSales` 就是这四种状态、结算额已到的行金额之和；结算额待定的笔不计入金额合计、计入笔数。
-
-        `refundAmount` 是这批订单至今已退的金额（随订单计入，不按退款发生日），`netSales` = `grossSales` − `refundAmount`。
+        只算 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种状态；结算额待定的笔计入笔数、不计入金额合计。`refundAmount` 是这批订单至今已退的金额，不按退款发生日。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -212,13 +195,7 @@ paths:
       x-required-privilege: txadm:payment:view
       summary: 订单详情（含同单退款与回调投递）
       description: |
-        单张订单：列表行的字段，加金额明细、支付方式与通道、产品形态与受理模式、各时刻、通道流水号与通道错误、付款人账号（打码）与 IP、回调地址、发起设备、订单描述与采集项、同单的全部退款，以及该单向商户回调的投递任务。订单不存在或所属商户在本人数据范围外 → `404`。
-
-        结算锁只展示，本面没有释放结算锁的操作。关联退款里 `type = system_auto` 的是平台自动退回的多付款项，不计入 `refundedAmount`。
-
-        `callbackDeliveries` 里进了死信的任务，到运维与审计的对外投递详情（`getOutboundDelivery`）人工重投，本面不重投。
-
-        `status = REJECTED` 的订单从未发生支付，没有支付方式、通道与付款人信息。
+        单张订单的详情，含同单的全部退款与向商户回调的投递任务。
       parameters:
         - $ref: '#/components/parameters/OrderIdPath'
       responses:
@@ -329,12 +306,15 @@ paths:
       x-required-privilege: txadm:payment-export:create
       summary: 导出交易（xlsx）
       description: |
-        按所给筛选导出命中的全部订单，不只是当前页；筛选字段与 `listPayments` 相同，只含本人数据范围内商户的订单，商户详情的订单页签导出时固定 `merchantId`。列是列表行的字段，加人民币实扣金额与付款人账号（打码同订单详情）。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键。
+        按所给筛选导出命中的全部订单；筛选字段与 `listPayments` 相同。同步返回文件流。按读处理，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试，或到下载中心建交易导出任务。
+        - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
+        - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
+
+        **留痕**：记不上回 `5xx`、不出文件。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -366,9 +346,7 @@ paths:
       x-required-privilege: txadm:refund:view
       summary: 退款单列表（筛选、搜索、分页）
       description: |
-        本人数据范围内商户的退款单，分页。日期范围按退款单创建日期，两端必填。固定按创建时间从新到旧。
-
-        含平台自动退回的多付款项（`type = system_auto`）。商户是订单所属商户；跨主子代退的另带发起方商户 `initiatorMerchant`。支付方式是被退那笔支付的，来源是原订单的。
+        退款单，分页，固定按创建时间从新到旧。含平台自动退回的多付款项（`type = system_auto`）。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -452,9 +430,7 @@ paths:
       x-required-privilege: txadm:refund:view
       summary: 退款单详情
       description: |
-        单笔退款：列表行的字段，加通道退款号、发起操作员与发起设备、退款原因（退款备注）、通知地址、通道的原始错误，受理、完成与审批的时刻，审批人与审批意见，退回商户的手续费，以及该退款向商户回调的投递任务。退款不存在或订单所属商户在本人数据范围外 → `404`。
-
-        本面对退款没有任何处置操作：失败的退款只展示失败原因与通道原文，重新发起由商户在商户后台做；回调死信到运维与审计的对外投递详情重投。
+        单笔退款的详情，含向商户回调的投递任务。
       parameters:
         - $ref: '#/components/parameters/RefundIdPath'
       responses:
@@ -535,12 +511,15 @@ paths:
       x-required-privilege: txadm:refund-export:create
       summary: 导出退款单（xlsx）
       description: |
-        按所给筛选导出命中的全部退款单，不只是当前页；筛选字段与 `listRefunds` 相同，只含本人数据范围内商户的退款单。列是列表行的字段，加退回商户的手续费、发起操作员与退款备注。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键。
+        按所给筛选导出命中的全部退款单；筛选字段与 `listRefunds` 相同。同步返回文件流。按读处理，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限，缩小筛选后重试。
+        - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
+        - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
+
+        **留痕**：记不上回 `5xx`、不出文件。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -572,16 +551,12 @@ paths:
       x-required-privilege: txadm:refund-review:view
       summary: 退款待审队列（待审 / 已通过 / 已拒绝）
       description: |
-        本人数据范围内商户的、走过审核的退款，即审核中心的「退款」类型，按 `reviewState` 分三档：`PENDING` 审核中（默认）、`APPROVED` 已通过、`REJECTED` 已拒绝。`APPROVED` / `REJECTED` 按审批日期区间筛选（`from` / `to` 两端必填）；`PENDING` 不按审批日期，传了 `from` / `to` 不生效。三档都可另按申请日期区间筛选（`createdFrom` / `createdTo`，选填）。管理后台页面只用 `PENDING` 档：`APPROVED` / `REJECTED` 两档与审批日期区间管理后台页面不用，读口保留。
-
-        不带筛选、`reviewState = PENDING` 时的 `total` 就是工作台与审核中心「退款」类型上的待审数。各档都含已删除商户的退款。待审按申请时间从旧到新（等得最久的在前）；已通过与已拒绝按审批时间从新到旧。
-
-        已通过的行 `status` 是退款此时的状态（处理中、成功或失败）。
+        走过审核的退款，按 `reviewState` 分三档。不带筛选、`reviewState = PENDING` 时的 `total` 就是待审数。待审按申请时间从旧到新；已通过与已拒绝按审批时间从新到旧。
       parameters:
         - name: reviewState
           in: query
           required: false
-          description: '`PENDING` 审核中 / `APPROVED` 已通过 / `REJECTED` 已拒绝；不传 = `PENDING`。管理后台页面只用 `PENDING`。'
+          description: '`PENDING` 审核中 / `APPROVED` 已通过 / `REJECTED` 已拒绝。'
           schema:
             type: string
             enum:
@@ -592,7 +567,7 @@ paths:
         - name: from
           in: query
           required: false
-          description: 审批起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`；`PENDING` 时不生效。管理后台页面不用。
+          description: 审批起始日期（含当日）。`reviewState` 为 `APPROVED` / `REJECTED` 时与 `to` 同为必填，缺一端、`to` 早于 `from` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`；`PENDING` 时不生效。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
@@ -677,17 +652,12 @@ paths:
       x-required-privilege: txadm:refund-review:manage
       summary: 审核退款（通过或拒绝）
       description: |
-        对审核中的退款下结论，审批人是当前登录的后台用户；通过与拒绝都可带审批意见 `reviewNote`（选填），在退款详情展示：
-
-        - `APPROVED`：通过。跨主子代退的退款先复检发起方的代退授权，授权已撤即拒绝；其余受理时的条件不再重判。通过后退款送往通道，响应的 `status` 是退款此时的状态。
-        - `REJECTED`：拒绝。退款转为已拒绝，占用的可退额度放回订单。
-
-        两人同时下结论以先到者为准。带状态前置，不挂幂等键。审核通过与拒绝都记入操作审计。
+        对审核中的退款下结论；通过后退款送往通道。带状态前置，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `308501` 退款已不在审核中（他人先下了结论，或商户已撤销，或自己上一次已成功〔提交后超时重点〕），重读队列。
-        - `308502` 跨主子代退的退款在审核期间失去了代退授权，不能通过；可改为拒绝。退款不变。
+        - `308501` 退款已不在审核中（他人先下了结论，或商户已撤销，或自己上一次已成功）。
+        - `308502` 跨主子代退的退款在审核期间失去了代退授权，不能通过；退款不变。
         - `reviewNote` 超长、`decision` 不在取值内 → `400`。
         - 退款不存在，或订单所属商户在本人数据范围外 → `404`。
       parameters:
@@ -739,7 +709,7 @@ paths:
       x-required-privilege: txadm:payment:view
       summary: 商户代扣协议列表（只读）
       description: |
-        一个商户的委托代扣协议，固定按建立时间从新到旧。须指定商户；商户在本人数据范围外时结果为空。只读，本面没有解约等操作。
+        一个商户的委托代扣协议，固定按建立时间从新到旧。
       parameters:
         - name: merchantId
           in: query
@@ -832,7 +802,7 @@ components:
       name: from
       in: query
       required: true
-      description: 起始日期（含当日）：交易接口按订单创建日期，退款单接口按退款单创建日期。与 `to` 同为必填；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
+      description: 起始日期（含当日）：交易接口按订单创建日期，退款单接口按退款单创建日期。跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
       schema:
         $ref: '#/components/schemas/LocalDate'
     ToDate:
@@ -846,7 +816,7 @@ components:
       name: merchantId
       in: query
       required: false
-      description: 只看这个商户（订单所属商户）。商户在本人数据范围外时结果为空。
+      description: 只看这个商户（订单所属商户）。
       schema:
         $ref: '#/components/schemas/MerchantId'
     PaymentKeyword:
@@ -893,7 +863,7 @@ components:
       name: paymentMethod
       in: query
       required: false
-      description: 按支付方式目录这一级（如 `alipay_instore` Alipay、`alipay_online` Alipay Online、`wechat_instore` WeChat Pay 分开），可多选；候选取 `getStatisticsFilterOptions` 的 `paymentMethods`（目录里启用中的支付方式，按目录顺序）。与 `paymentMethodFamily` 同传时两者都要满足。
+      description: 按支付方式目录这一级，可多选。与 `paymentMethodFamily` 同传时两者都要满足。
       style: form
       explode: true
       schema:
@@ -904,7 +874,7 @@ components:
       name: source
       in: query
       required: false
-      description: 按来源，可多选；插件订单即 `shopify` / `allvalue`，账单码订单即 `invoice`。退款单接口上指原订单的来源。
+      description: 按来源，可多选。退款单接口上指原订单的来源。
       style: form
       explode: true
       schema:
@@ -1010,9 +980,7 @@ components:
       description: |
         支付订单的状态：`PAID` 支付成功 · `PARTIALLY_REFUNDED` 部分退款 · `REFUNDED` 全额退款 · `FAILED` 支付失败 · `REJECTED` 平台未受理 · `PREAUTH_HOLDING` 预授权挂起 · `CLOSED` 订单关闭（主动关闭或系统关闭，未成交） · `EXPIRED` 已过期（超时未支付）。
 
-        前三种都是已收款，按已退金额区分；退款受理后又失败的会回退，所以订单可能从 `PARTIALLY_REFUNDED` 回到 `PAID`。`REJECTED` 是建单时被平台拒掉、支付从未发生，与 `FAILED`（付了但失败）不同。收款过程中的中间状态不进列表。
-
-        计入汇总的是 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种。
+        前三种都是已收款，按已退金额区分；退款受理后又失败的会回退，所以订单可能从 `PARTIALLY_REFUNDED` 回到 `PAID`。`REJECTED` 是建单时被平台拒掉、支付从未发生，与 `FAILED`（付了但失败）不同。
       enum:
         - PAID
         - PARTIALLY_REFUNDED
@@ -1110,7 +1078,7 @@ components:
     CollectedField:
       type: object
       additionalProperties: false
-      description: 下单时向付款人采集的一项，按收款页上的顺序；账单订单的备注在付款人再次进入复用这笔订单时改为那次填的。
+      description: 下单时向付款人采集的一项，按收款页上的顺序。
       required:
         - label
         - value
@@ -1125,7 +1093,7 @@ components:
     CallbackDelivery:
       type: object
       additionalProperties: false
-      description: 向商户回调的一个投递任务（同一单可能有多个，如支付成功与退款结果各一个）；要看每次尝试或人工重投，到运维与审计的对外投递详情。
+      description: 向商户回调的一个投递任务（同一单可能有多个，如支付成功与退款结果各一个）。
       required:
         - deliveryId
         - eventType
@@ -1258,7 +1226,7 @@ components:
           type: boolean
           description: 结算额待定：成交金额尚未从通道到达，`amount` 暂为付款人应付总额（标价币种）；到达后不再返回本键。只在待定时返回。
         customerPaymentAmount:
-          description: 付款人应付总额，标价币种。列表「支付金额」列显示它，已成交的与 `amount`（结算币种成交金额）并列，如 CNY 订单同时看到付款人付的人民币与结算的加元。
+          description: 付款人应付总额，标价币种。
           allOf:
             - $ref: '#/components/schemas/Money'
         refundedAmount:
@@ -1311,7 +1279,7 @@ components:
         transactions:
           type: integer
           minimum: 0
-          description: 交易笔数：计入合计的订单数（只算收到钱的四种状态）。
+          description: 交易笔数：计入合计的订单数。
         grossSales:
           description: 交易金额：计入订单的成交金额合计。
           allOf:
@@ -1686,7 +1654,7 @@ components:
           type: string
           description: 审批意见；没填不返回本键。
         reviewedAt:
-          description: 审批时间：下结论的时刻，与 `reviewer` 同有同无。等待时长由前端按 `createdAt` 算：待审到当前，已处理到本时刻。
+          description: 审批时间：下结论的时刻，与 `reviewer` 同有同无。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
     RefundReviewDecision:
@@ -1706,7 +1674,7 @@ components:
           type: string
           minLength: 1
           maxLength: 256
-          description: 审批意见，通过与拒绝都可填，在退款详情与审核中心展示；可不填。
+          description: 审批意见，通过与拒绝都可填；可不填。
     RefundReviewResult:
       type: object
       additionalProperties: false
@@ -1840,6 +1808,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1847,6 +1817,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     MerchantCode:
       type: string
       minLength: 1
@@ -1988,6 +1972,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     MerchantOrderNo:
       type: string
       minLength: 1

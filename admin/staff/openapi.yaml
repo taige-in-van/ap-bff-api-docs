@@ -1,26 +1,13 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.11.0
+  version: 2.12.1
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的后台账号与角色权限契约：后台账号（员工管理列表与详情、邀请建号、编辑、改登录邮箱、停用启用、删除、为他人重置密码 / 重置验证器 / 解锁；重置密码与重置验证器须带操作人本人的动态码）、在线会话与强制下线、登录日志、管理后台角色、两棵资源目录（只读，随版本发布）、商户后台与终端预设角色、跨范围临时授权。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
+    管理后台 React SPA 消费的后台账号与角色权限契约。
 
-    **幂等 / CSRF 口径**：
-
-    - 建号、编辑账号、`restoreStaff`、为他人重置密码、建角色、建临时授权挂 `Idempotency-Key`：同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；首次请求仍在处理 → `409`·`908002`，稍后同键同请求体重发。
-    - 带版本的写（改角色、改预设角色）以版本防并发覆盖、不挂幂等键；天然幂等的置值与删除（改账号状态、删除账号、重置验证器、解锁、强制下线、撤销授权）不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-
-    **权限边界**（服务端校验）：
-
-    - 后台账号管理是平台级页面，不受数据可见范围限制。
-    - 逐个角色判，每个角色的点集都必须是操作者有效权限点集合的子集（可以相同）。用在三处：建号给的每个角色、编辑改成的每个角色、被操作账号现有的每个角色——不能对权限比自己宽的账号做编辑、改登录邮箱、停用启用、删除、重置密码、重置验证器、解锁、重发邀请。不满足 → `403`·`306007`。
-    - 给他人设的数据范围不得宽于操作者自己的范围 → 否则 `403`·`306009`。
-    - 不能对自己做停用、删除、改角色、改数据范围、改登录邮箱、重置密码、重置验证器 → `403`·`308001`。
-    - 停用、删除、改角色、停用角色、改角色点集，若会使系统不再有同时持 `opacc:user:manage`、`rbac:role:manage`、`opacc:credential:manage` 的正常在册账号 → `409`·`308002`。
+    `306007` 一律指：要分配的角色、或被操作账号现有的角色里，有点集不是操作者有效权限点子集的。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -87,13 +74,13 @@ paths:
         - name: partnerId
           in: query
           required: false
-          description: 按所属机构。供机构详情的「机构账号」与停用机构被 `308704` 挡下后的处理入口使用；员工管理页本身不提供按机构筛选。
+          description: 按所属机构。
           schema:
             $ref: '#/components/schemas/PartnerId'
         - name: createdFrom
           in: query
           required: false
-          description: 创建日期起（含当日，平台运营时区的日）；与 `createdTo` 要给都给，只给一端 → `400`。
+          description: 创建日期起（含当日）；与 `createdTo` 要给都给，只给一端 → `400`。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: createdTo
@@ -105,7 +92,7 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段。不传 = 不排序；页面默认顺序由前端显式传。按 `lastLoginAt` 排序时从未登录的恒在末尾。`invitedFirst` = 待激活的排在其余之前，两部分内各按创建时间从早到晚，`sortOrder` 对它无效。
+          description: 排序字段。不传 = 不排序。按 `lastLoginAt` 排序时从未登录的恒在末尾。`invitedFirst` = 待激活的排在其余之前，两部分内各按创建时间从早到晚，`sortOrder` 对它无效。
           schema:
             type: string
             enum:
@@ -159,27 +146,19 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 邀请新建后台账号（发邀请邮件，对方设密后激活）
       description: |
-        录入登录邮箱、姓名、角色、数据范围与所属机构（可选；数据范围为 `partner` 时必填），系统向该邮箱发邀请邮件；对方在邀请链接落地页设密后账号才可登录，此前状态为 `INVITED`。邀请链接的有效期由平台设定。BD 与机构账号走同一入口，差别只在角色、数据范围与所属机构；所属机构建号后不可改。建号成功即为该账号发一枚推荐码。
+        向登录邮箱发邀请邮件，账号状态为 `INVITED`。
 
-        登录邮箱属于已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户时，不新建用户，而是为该用户加上管理后台身份，同样返回 `201`：不发邀请邮件、不改其密码（对方已有密码），授予所给角色与数据范围后即可登录管理后台，状态为 `ACTIVE`；还没绑定验证器的，登录时先绑定。之后停用对两边同时生效；删除只作用于管理后台身份。
-
-        登录邮箱属于已删除的后台账号时，按新邀请处理，同样返回 `201`，账号回到列表：姓名、角色、数据范围与登录 IP 白名单取本次所给，时区回到未设，原账号的角色与数据范围不沿用。所属机构沿用原账号、不可改，所给 `partnerId` 须与之相同（原账号是总部账号的不传）。
-
-        - 原账号只用于管理后台的：原密码与验证器作废，状态为 `INVITED`，向该邮箱发邀请邮件、此前的链接作废。
-        - 该用户还在商户后台使用、账号正常的：同上面已有用户，沿用其密码与验证器，不发邀请邮件，状态为 `ACTIVE`。
-        - 该用户还在商户后台使用、尚未设密的：重发邀请邮件、此前的链接作废（距上次发出未过重发冷却的这次不发，稍后可重发邀请）；已设过密码但待验证或已停用的，同下面 `308007`。
-
-        删除前已停用的，再邀请后仍为 `DISABLED`，需另行启用。原账号还有生效推荐码的不再发新码。
+        登录邮箱属于已有用户或已删除的后台账号时同样返回 `201`，结果状态见响应 `status`：已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户直接加上管理后台身份，不发邀请邮件，为 `ACTIVE`；已删除的后台账号按新邀请处理、回到列表。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
         - `968001` 登录邮箱已被在册的后台账号使用。
-        - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户，不能直接授予后台身份；先完成激活 / 验证或由运营启用。不发邀请，该用户状态不变。
+        - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户；不发邀请、不改动。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308010` 登录邮箱属于已删除的后台账号，所给 `partnerId` 与原账号的所属机构不同（含一边是总部）：所属机构不可改，换一个登录邮箱建号。不改动。
-        - `308701` 所给 `partnerId` 不存在或已停用，不建账号；登录邮箱属于已删除的后台账号时看原账号的所属机构，已停用的先启用机构。
+        - `308010` 登录邮箱属于已删除的后台账号，所给 `partnerId` 与原账号的所属机构不同（含一边是总部）；不改动。
+        - `308701` 所给 `partnerId`（登录邮箱属于已删除的后台账号时为原账号的所属机构）不存在或已停用。
         - 数据范围为 `partner` 却没给 `partnerId`、白名单格式不对 → `400`，不建账号。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -236,7 +215,7 @@ paths:
       x-required-privilege: opacc:user:view
       summary: 账号表单用的角色候选
       description: |
-        全部管理后台角色（含停用的），每项标出操作者能不能把它分配给别人（`assignable`）：角色点集是操作者有效权限点的子集、且角色启用时为 `true`。账号表单只让选 `assignable` 的。
+        全部管理后台角色（含停用的），每项带 `assignable`。
       responses:
         '200':
           description: OK
@@ -274,7 +253,7 @@ paths:
       operationId: getStaff
       x-required-privilege: opacc:user:view
       summary: 后台账号详情
-      description: 账号资料（姓名、头像）、角色、数据范围与机构、时区、邀请人、验证器与企业微信是否已绑定、登录 IP 白名单、最近登录时间。不含密码与验证器密钥。已删除的账号同样可读。该员工最近的登录记录另调 `listLoginLogs` 带 `client = admin` 与 `userId`（要 `opacc:login-log:view`）；名下商户的转交见商户与改派接口。
+      description: 已删除的账号同样可读。
       responses:
         '200':
           description: OK
@@ -313,13 +292,7 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 编辑后台账号（姓名、角色、数据范围、时区、登录 IP 白名单、登录邮箱）
       description: |
-        只提交要改的字段，一次提交全部生效或全部不生效。各字段的效果：
-
-        - `roleIds`：整组换成所给的这组；角色与数据范围的改动对该账号已有会话即时生效、不等重新登录：数据范围改完即按新范围求值，角色的改动最多晚一个在线复核间隔生效。
-        - `dataScopeType`：所属机构不可改；范围改为 `partner` 只允许有所属机构的账号。
-        - `timeZone`：发给该员工本人的邮件里的时刻按它写出；传 `null` 清空，清空后按 UTC 写出。不是有效的 IANA 时区名 → `400`。
-        - `loginIpAllowlist`：整组置换；为他人保存不要求包含操作者当前 IP。
-        - `loginEmail`：已激活账号不直接生效，向新邮箱发确认链接，当事人确认后才切换，确认前旧邮箱照常可登录、新邮箱不占用；再改会顶掉上一笔未确认的；该账号冷却内 → `966006`（`context.cooldownSeconds`）、不发链接、在途一笔不顶掉。邀请中的账号改邮箱 = 向新邮箱重发邀请、旧链接作废，受邀请重发冷却 → `966006`。
+        只提交要改的字段，一次提交全部生效或全部不生效。`loginEmail`：已激活账号向新邮箱发确认链接，当事人确认后才切换，再改会顶掉上一笔未确认的；邀请中的账号 = 向新邮箱重发邀请、旧链接作废。
 
         幂等基准：`Idempotency-Key`。
 
@@ -330,8 +303,8 @@ paths:
         - `306007` 改成的角色、或该账号现有的角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
         - `308004` 账号已删除。
         - `968001` 新登录邮箱已被别的账号使用。
-        - `966006` 改登录邮箱发确认链接或重发邀请时冷却未过，按 `context.cooldownSeconds` 倒计时。
-        - 范围为 `partner` 而没有所属机构、白名单格式不对 → `400`，不改动。
+        - `966006` 改登录邮箱发确认链接或重发邀请时冷却未过：不发、在途一笔不顶掉，剩余秒数见 `context.cooldownSeconds`。
+        - 范围为 `partner` 而没有所属机构、白名单格式不对、时区不是有效的 IANA 时区名 → `400`，不改动。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -396,11 +369,11 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 删除员工（收回管理后台访问）
       description: |
-        收回该账号的管理后台身份：它的管理后台会话即时失效，发给它的管理后台邀请与重置密码链接随之失效，商户后台身份不受影响；记录不物理删除。之后不在员工列表里；以同一登录邮箱再邀请（`createStaff`）按新邀请处理。已删除的再删除同样返回 `204`。
+        收回该账号的管理后台身份，商户后台身份不受影响。已删除的再删除同样返回 `204`。
 
         **什么时候拒绝**：
 
-        - `308009` 名下仍有商户（此刻或已排定的归属销售为该员工、未删除，含代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户不列，全不可见时不带此键。先在员工详情把名下商户逐家改派给同事（`updateMerchantSalesAssignment`）再删除；只有已排定、尚未生效归属的，在商户详情的改派处理。操作人看不到的商户（数据范围外或看不到的 KA 商户）不在转交列表里，要请能看到它的同事改派。
+        - `308009` 名下仍有商户（含只有已排定归属的、代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户与代客建档草稿不列，全不可见时不带此键。
         - `308001` 删除自己；`308002` 删除后不再有能管理账号、角色与凭据的在用账号。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
@@ -425,17 +398,15 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 加回已删除的后台账号（重新指定角色与数据范围）
       description: |
-        管理后台页面不出此入口：页面上对已删除员工的登录邮箱再邀请（`createStaff`），按新邀请处理。
-
-        恢复已删除账号的管理后台身份，须重新指定角色与数据范围，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。加回时该账号没有生效推荐码则发一枚。只用于管理后台的账号删除后不能加回，只能以同一登录邮箱再邀请。
+        恢复已删除账号的管理后台身份，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308004` 账号未被删除，或该账号只用于管理后台、删除后已不能加回（以同一登录邮箱再邀请）。
+        - `308004` 账号未被删除，或该账号只用于管理后台、删除后已不能加回。
         - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308701` 沿用的所属机构已停用，先启用机构。
+        - `308701` 沿用的所属机构已停用。
         - 账号没有所属机构却选 `partner` → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -486,12 +457,7 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 停用或启用后台账号
       description: |
-        **全量覆盖**：请求体就是目标状态，缺省不代表保持原样。
-
-        - `DISABLED`：该账号在全平台拒绝登录（若他也是商户操作员，商户后台同样登录不了），既有会话全部即时失效。
-        - `ACTIVE`：恢复可登录；已失效的会话不恢复，须重新登录。
-
-        与现状相同同样返回 `204`。天然幂等，不挂幂等键。
+        **全量覆盖**：请求体就是目标状态，缺省不代表保持原样。与现状相同同样返回 `204`。天然幂等，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -544,7 +510,7 @@ paths:
         **什么时候拒绝**：
 
         - `308004` 账号已设过密码。
-        - `966006` 重发冷却未过，按 `context.cooldownSeconds` 倒计时。
+        - `966006` 重发冷却未过，剩余秒数见 `context.cooldownSeconds`。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -573,17 +539,15 @@ paths:
       x-required-privilege: opacc:credential:manage
       summary: 为他人重置密码
       description: |
-        把该账号的登录密码设为所给的新密码：其全平台会话失效、受信浏览器全部失效，其登录邮箱收到密码已修改通知。不改验证器绑定、不解除登录锁定（解锁另调 `deleteStaffLoginLock`）。
+        把该账号的登录密码设为所给的新密码。不改验证器绑定、不解除登录锁定（解锁另调 `deleteStaffLoginLock`）。
 
-        `totpCode` 是操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才重置。
-
-        幂等基准：`Idempotency-Key`。比对不看 `totpCode`：动态码错后改码重提、网络重试都用原键；改了新密码 → 换新键，沿用旧键 → `409`·`908003`。
+        幂等基准：`Idempotency-Key`，比对不含 `totpCode`：动态码错后改码重提用原键。
 
         **什么时候拒绝**：
 
-        - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
-        - `308001` 对自己的账号（本人改密走 `changeMyPassword`）。
-        - `308004` 账号还在邀请中（没有密码可重置，改为重发邀请）或已删除。
+        - `306004` 操作人的动态码错：不重置，会话仍有效。
+        - `308001` 对自己的账号。
+        - `308004` 账号还在邀请中或已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
         - 新密码不满足密码规则 → `400`。
       parameters:
@@ -604,7 +568,7 @@ paths:
                   type: string
                   format: password
                   minLength: 8
-                  description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；下限 8 = 其中的长度那条，其余四条由服务端校验、不满足即拒绝（`400`）；页面本地只做 Hub 现有页面已有的那几条校验，其余出统一的「不符合密码规则」文案（同 `auth` 的 `NewPassword`）。
+                  description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；不满足即拒绝（`400`）。
                 totpCode:
                   allOf:
                     - $ref: '#/components/schemas/OtpCode'
@@ -632,15 +596,13 @@ paths:
       x-required-privilege: opacc:credential:manage
       summary: 为他人重置验证器（带操作人本人动态码）
       description: |
-        清除该账号的验证器绑定：其全平台会话失效、受信浏览器全部失效；下次登录密码通过后先在登录内重新绑定，绑定前不能使用其他功能。本无绑定同样返回 `204`。
-
-        `totpCode` 是操作人本人验证器上的当前 6 位动态码，每次提交必带；码对才重置。
+        清除该账号的验证器绑定。本无绑定同样返回 `204`。
 
         置值写，天然幂等，不挂幂等键：重复提交结果相同。
 
         **什么时候拒绝**：
 
-        - `306004` 操作人的动态码错：不重置、不进操作审计，会话仍有效，原处重输。
+        - `306004` 操作人的动态码错：不重置，会话仍有效。
         - `308001` 对自己的账号。
         - `308004` 账号已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
@@ -682,7 +644,7 @@ paths:
       x-required-privilege: opacc:credential:manage
       summary: 为他人解除登录锁定
       description: |
-        清除该账号因连续登录失败而处的锁定，对方可立即用正确凭据登录。未锁定同样返回 `204`。天然幂等，不挂幂等键。
+        清除该账号的登录锁定。未锁定同样返回 `204`。天然幂等，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -708,14 +670,14 @@ paths:
       x-required-privilege: rbac:access-grant:manage
       summary: 为他人指定临时授权（单个商户）
       description: |
-        为另一个后台用户指定对一个商户的临时授权，可指定任一商户（含 KA 商户、含已在对方范围内的商户）；不能指定给自己。授权即时生效，期间对方对该商户的读写按其功能权限放开；时长由平台设定，到期自动失效。再次指定产生新授权、不延长旧的。
+        为另一个后台用户指定对一个商户的临时授权，可指定任一商户（含 KA 商户、含已在对方范围内的商户；代客建档草稿除外），即时生效。再次指定产生新授权、不延长旧的。
 
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `308001` 路径里的账号是操作者自己，不产生授权；本人对范围外商户走自助申请（`createAccessGrant`）。
-        - 账号或商户不存在 → `404`。
+        - `308001` 路径里的账号是操作者自己，不产生授权。
+        - 账号或商户不存在，或商户是代客建档草稿 → `404`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -760,14 +722,12 @@ paths:
       x-required-privilege: opacc:session:view
       summary: 在线会话列表（管理后台与商户后台，含代登会话）
       description: |
-        当前有效的会话，按登录时刻从新到旧，一次登录一行。已闲置失效的管理后台会话不会立即从列表消失，要再过一段时间才不再列出。一次只列一种来源（`client` 必填），两种来源不混合分页。代登会话归商户后台来源，带代登人与被代商户。
-
-        **看得到哪些**：会话归账号，不归商户。管理后台会话全部可见；商户后台普通会话只返回在本人数据可见范围内任一商户有成员身份的账号的，不标商户；代登会话按被代商户是否在本人可见范围内决定是否返回。
+        当前有效的会话，按登录时刻从新到旧，一次登录一行。已闲置失效的管理后台会话不会立即从列表消失，要再过一段时间才不再列出。
       parameters:
         - name: client
           in: query
           required: true
-          description: 来源：一次只列一种来源，前端默认先看管理后台。
+          description: 来源。
           schema:
             $ref: '#/components/schemas/SessionClient'
         - name: keyword
@@ -833,7 +793,7 @@ paths:
       x-required-privilege: opacc:session:manage
       summary: 强制下线一个会话
       description: |
-        只结束选中的这一个会话：被下线的会话下一次请求即被拒，同一账号的其他独立会话与受信浏览器不受影响；下线的是管理后台会话时，由它发起的代登会话一并结束。会话已结束或不存在同样返回 `204`；不在本人可见范围内（可见性同在线会话列表）→ `404`。天然幂等，不挂幂等键。
+        只结束选中的这一个会话；下线的是管理后台会话时，由它发起的代登会话一并结束。会话已结束或不存在同样返回 `204`；不在本人可见范围内（同在线会话列表）→ `404`。天然幂等，不挂幂等键。
       parameters:
         - name: sessionId
           in: path
@@ -856,16 +816,14 @@ paths:
       x-required-privilege: opacc:login-log:view
       summary: 登录日志（管理后台与商户后台，一次一种来源；筛选、分页，发生时间从新到旧）
       description: |
-        每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。一次只列一种来源（`client` 必填），两种来源不混合分页。只读，没有删除或清空接口。保留期由平台设定，超出保留期的不再返回。员工详情的「最近登录」用本接口带 `client = admin` 与该员工的 `userId`。
+        每次登录尝试（成功、失败、触发锁定）与登出，固定按发生时间从新到旧。超出保留期的不再返回。
 
-        **看得到哪些**：记录归账号，不归商户。管理后台来源全部可见；商户后台来源只返回在本人数据可见范围内任一商户有成员身份的账号的，不标商户；登录名不存在的失败尝试没有账号，商户后台来源下只有数据可见范围为全部商户的才看得到。
-
-        **什么时候拒绝**：日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
+        **什么时候拒绝**：`to` 早于 `from`、跨度超过 90 天、字段格式不对 → `400`。
       parameters:
         - name: client
           in: query
           required: true
-          description: 来源：一次只列一种来源。
+          description: 来源。
           schema:
             $ref: '#/components/schemas/SessionClient'
         - name: keyword
@@ -879,7 +837,7 @@ paths:
         - name: userId
           in: query
           required: false
-          description: 只列这一个账号的记录（员工详情用）。
+          description: 只列这一个账号的记录。
           schema:
             $ref: '#/components/schemas/UserId'
         - name: result
@@ -1040,14 +998,12 @@ paths:
       x-required-privilege: rbac:role:manage
       summary: 改管理后台角色（改名、启停、勾选权限点）
       description: |
-        `version` 必带（读到的版本），其余只传要改的。`privileges` 整组置换角色的点集，只能取管理后台资源目录里已启用的操作点。改动对持有该角色的在线账号即时生效。
-
-        **两人同时编辑**：后提交者因版本已变被拒（`968018`），重读 `listRoles` 后在最新内容上重做。带版本防覆盖，不挂幂等键；上一次其实已成功、响应丢了再提交，同样得到 `968018`，重读即可看到。
+        带版本防覆盖，不挂幂等键；上一次其实已成功、响应丢了再提交，同样得到 `968018`。
 
         **什么时候拒绝**：
 
         - `968018` 版本已变。
-        - `968016` 勾了未登记、已停用或目录节点；刷新资源目录后重选。
+        - `968016` 勾了未登记、已停用或目录节点。
         - `306008` 勾上或取消了操作者自己不持有的权限点，或启用的角色点集不是操作者有效权限点的子集；角色不变。
         - `308002` 停用该角色或去掉某个点后，不再有能管理账号、角色与凭据的在用账号。
       parameters:
@@ -1102,9 +1058,9 @@ paths:
       x-required-privilege: rbac:role:manage
       summary: 删除管理后台角色
       description: |
-        只有没有账号持有的角色能删除。不存在 → `404`。
+        不存在 → `404`。
 
-        **什么时候拒绝**：`968017` 仍有账号持有该角色，先从账号上移除或改为停用。
+        **什么时候拒绝**：`968017` 仍有账号持有该角色。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -1122,7 +1078,7 @@ paths:
       x-required-privilege: rbac:role:view
       summary: 管理后台资源目录（目录 / 操作点，含停用的）
       description: |
-        管理后台资源目录的全部节点，扁平返回，按 `parentResourceId` 组树、同级按 `sortOrder` 排。操作点的 `resourceId` 就是权限点，可勾给角色；目录只作分组、不可勾。目录随版本发布，这里只读；停用的操作点不可勾，持有含它的角色的账号调用需要它的接口即被拒。
+        管理后台资源目录的全部节点，扁平返回，按 `parentResourceId` 组树、同级按 `sortOrder` 排。
       responses:
         '200':
           description: OK
@@ -1159,7 +1115,7 @@ paths:
       operationId: listMerchantResources
       x-required-privilege: rbac:merchant-role:view
       summary: 商户后台资源目录（目录 / 操作点，含停用的）
-      description: 商户后台资源目录的全部节点，形状与读法同 `listResources`。商户后台与终端预设角色的点集从这里勾选。
+      description: 商户后台资源目录的全部节点，形状与读法同 `listResources`。
       responses:
         '200':
           description: OK
@@ -1190,7 +1146,7 @@ paths:
       operationId: listMerchantRoles
       x-required-privilege: rbac:merchant-role:view
       summary: 商户后台与终端预设角色（带点集与版本）
-      description: 商户后台预设角色（管理员、员工、开发者、Owner）与终端预设角色（店长、收银员），每项带点集与写入用的版本。预设角色不能新建、改名或删除，只维护点集。
+      description: 商户后台预设角色（管理员、员工、开发者、Owner）与终端预设角色（店长、收银员），每项带点集与写入用的版本。
       responses:
         '200':
           description: OK
@@ -1232,14 +1188,14 @@ paths:
       x-required-privilege: rbac:merchant-role:manage
       summary: 改预设角色的点集
       description: |
-        **全量覆盖**：`privileges` 就是该预设角色的完整点集，缺省不代表保持原样；`version` 取读到的版本。只能取商户后台资源目录里已启用的操作点。改动对全部商户持有该角色的成员即时生效。
+        **全量覆盖**：`privileges` 就是该预设角色的完整点集，缺省不代表保持原样。
 
         带版本防覆盖，不挂幂等键。
 
         **什么时候拒绝**：
 
-        - `968018` 他人先改过（版本已变），重读 `listMerchantRoles` 后重做。
-        - `968016` 勾了未登记、已停用或目录节点；刷新商户后台资源目录后重选。
+        - `968018` 他人先改过（版本已变）。
+        - `968016` 勾了未登记、已停用或目录节点。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1293,7 +1249,7 @@ paths:
       operationId: listAccessGrants
       x-required-privilege: rbac:access-grant:manage
       summary: 临时授权列表（按商户或账号筛选）
-      description: 临时授权记录，按授权时刻从新到旧。商户详情的授权用户区块带 `merchantId`。
+      description: 临时授权记录，按授权时刻从新到旧。
       parameters:
         - name: merchantId
           in: query
@@ -1357,15 +1313,15 @@ paths:
       x-required-privilege: rbac:access-grant:create
       summary: 自助申请临时授权（本人、单个范围外商户）
       description: |
-        为本人申请对一个数据范围外商户的临时授权：本商户与其主商户都不是 KA 的即时生效、不经审批，期间对该商户的读写按本人功能权限放开；时长由平台设定，到期自动失效。再次申请产生新授权、不延长旧的。
+        为本人申请对一个数据范围外商户的临时授权，即时生效、不经审批。再次申请产生新授权、不延长旧的。
 
         幂等基准：`Idempotency-Key`。
 
-        **什么时候拒绝**：
+        **什么时候拒绝**（按此顺序判）：
 
-        - `308006` 本商户或其主商户是 KA 商户，须由有指定权限的同事为你指定；这一判在范围判之前。
-        - `308005` 商户已在本人数据范围内，无需申请。
-        - 商户不存在 → `404`。
+        - 商户不存在，或是代客建档草稿 → `404`。
+        - `308006` 本商户或其主商户是 KA 商户。
+        - `308005` 商户已在本人数据范围内。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1432,11 +1388,10 @@ paths:
       x-required-privilege: rbac:access-grant:create
       summary: 查找可自助申请临时授权的范围外商户
       description: |
-        按商户码或名称查找本人数据范围外的商户，供自助申请临时授权（`createAccessGrant`）。只回商户码、名称与能否申请，不回其他资料。
+        按商户码或名称查找本人数据范围外的商户。
 
-        - 只含范围外、未删除的商户；范围内的与本商户或其主商户为 KA 的不返回。
-        - `requestable = false` 表示本人已持该商户生效中的临时授权，无需再申请。
-        - 最多返回 20 条，不分页；命中更多时请输入更完整的商户码或名称。
+        - 只含范围外、未删除的商户；本商户或其主商户为 KA 的，以及代客建档草稿不返回。
+        - 最多返回 20 条，不分页。
       parameters:
         - name: keyword
           in: query
@@ -1581,7 +1536,7 @@ components:
         数据可见范围（按商户组织的页面里看得到哪些商户）：
 
         - `all`：全部商户。
-        - `own_merchants`：本人是其 BD 的商户。
+        - `own_merchants`：本人是其 BD 的商户，以及本人代客建档建出的商户。
         - `partner`：所属机构及其直接下级机构的商户；须有所属机构。
 
         范围宽窄：`all` 最宽；`partner` 窄于 `all`，操作者是 `partner` 的给他人设 `partner` 时，对方所属机构须为操作者所属机构或其直接下级机构；`own_merchants` 最窄，操作者是 `own_merchants` 的只能给人设 `own_merchants`；不满足 → `403`·`306009`。
@@ -1718,7 +1673,7 @@ components:
           $ref: '#/components/schemas/DataScopeType'
         partnerId:
           $ref: '#/components/schemas/PartnerId'
-          description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。候选取自机构候选接口（`listPartnerOptions`）；页面的「所属机构」候选里另有「Platform 总部」一项，选它即不传 `partnerId`。
+          description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。
         loginIpAllowlist:
           $ref: '#/components/schemas/LoginIpAllowlist'
           description: 登录 IP 白名单；不传 = 不限。
@@ -2144,6 +2099,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -2151,6 +2108,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     MerchantCode:
       type: string
       minLength: 1
@@ -2292,6 +2263,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     UserId:
       type: string
       minLength: 1

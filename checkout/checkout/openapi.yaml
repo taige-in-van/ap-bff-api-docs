@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.12.7
+  version: 2.12.8
   contact:
     name: 收银台
   description: |
@@ -15,19 +15,6 @@ info:
       - 带着有效的 `resumeCode`：认回付款前的那个会话（`state` 不是 `PAYABLE` 也认回），返回 `200` 与 `grant`（为这个会话另给一枚令牌，原来的令牌仍可用）；原会话已过期，或付完被带回来时没有付款前的会话（商户在渠道内或在自己的 App / 小程序里调起的那次），改为按这笔订单建立一个会话，返回内容同认回；凭 `resumeCode` 按订单建立的会话没有付款人标识，也不返回 `reauthorizeUrl`；同时带了会话令牌时以 `resumeCode` 为准；`resumeCode` 无效、已用过或已过期时按没带处理；
       - 否则签发新会话，返回 `201` 与 `grant`；`state` 不是 `PAYABLE`，或需要付款人标识而没拿到（此时带 `reauthorizeUrl`）时不签发，返回 `200`、不带 `grant`。礼卡例外：入口 `state` 为 `INACTIVE`、`EXPIRED` 时照样签发，这样的会话只能用礼卡组接口（见 `openQrcodeCheckout`）。
     - 除入口接口与 `getCheckoutLaunch` 外，一个请求作用于哪个商户、哪个入口、哪笔订单都由会话决定（`getCheckoutLaunch` 作用于哪次支付由 `launchRef` 决定）；请求体里不用带这些标识，带了也不采信。令牌无效或已过期时返回 `404`，要访问的对象不是本会话能访问的时同样返回 `404`：订单类接口只能访问本会话的订单；礼卡的「我的订单」与存入支付宝卡包按本会话付款人认订单，规则在各接口说明里。
-
-    ## 调用顺序
-
-    1. 入口接口：建立或认回会话，取页面的展示内容；店铺码另返回收款页内容（币种、小费档位、采集项、说明），账单另返回账单内容与采集项，商品、票务另返回页面内容（可售项、采集项、条款），礼卡另返回面值档、买家与收件人采集项、条款。
-    2. `listCheckoutPaymentMethods`：取当前可用的支付方式与各自的总应付。店铺码会话还没有订单时，带上付款人输入的金额与小费；商品、票务会话还没有订单时，带上所选各项的小计；礼卡会话还没有订单时，带上所选面值档的售价。各项进页即可分开展示：带 `entryQr` 的是扫码付（订单入口在电脑上或原生码订单，进页即可显示码），带 `cardForm` 的在本页填卡，其余项带 `launchKind`、即发起后的拉起种类。
-    3. `createCheckoutPayment` 发起支付，`getCheckoutOrder` 查结果。会话还没有订单时，请求体带上本产品那一块（付款人填的金额、选购、采集内容）；选的是带 `cardForm` 的方式时，另带 `card` 块。
-    4. 商品、票务付款成功后的凭证，礼卡的发放状态与凭证，都在 `getCheckoutOrder` 返回的 `sales` 里。
-
-    付款人可用 `deleteCheckoutSavedCard` 删除自己的一张已存卡。
-
-    在微信里发起支付、拉起动作为 `open_in_browser` 时，付款人要到手机浏览器里继续；浏览器那一侧没有会话，凭拉起动作给的 `launchRef` 调 `getCheckoutLaunch` 取唤起地址，这个接口不带会话令牌。
-
-    礼卡另有三组接口：买家邮箱验证（`requestGiftcardEmailOtp`、`verifyGiftcardEmailOtp`）、「我的订单」（`listGiftcardOrders`、`getGiftcardOrder`）与存入支付宝卡包（`createGiftcardAlipayPass`）。
 
     ## 金额
 
@@ -64,7 +51,7 @@ paths:
       operationId: openQrcodeCheckout
       summary: 用静态码进入收银台（建立或认回会话）
       description: |
-        静态码入口（店铺码、账单、商品 / 票务 / 礼卡链接）：按顶部「会话」一节建立或认回会话，返回这个入口的展示内容。礼卡入口的 `state` 为 `INACTIVE`、`EXPIRED` 时也签发会话。
+        静态码入口（店铺码、账单、商品 / 票务 / 礼卡链接）：按顶部「会话」一节建立或认回会话，返回这个入口的展示内容。
 
         `state` 按产品给出：
 
@@ -72,8 +59,6 @@ paths:
         - 账单：已付清为 `PAID`，已过 `invoice.expiresAt` 为 `EXPIRED`，商户当前不能用账单收款为 `INACTIVE`，其余为 `PAYABLE`；
         - 商品、票务：链接已停用或商户当前不能收这一产品为 `INACTIVE`，其余为 `PAYABLE`；
         - 礼卡：链接已停用或商户当前不能收这一产品为 `INACTIVE`，已过活动截止日为 `EXPIRED`，其余为 `PAYABLE`。
-
-        「商户当前不能收」含商户此刻整体暂停收款（码与链接本身照旧有效）：付款人扫码或打开链接、进入时就返回 `INACTIVE`，不等到发起支付才拒。
 
         码已删除（含账单已删除）时，带着有效会话令牌或 `resumeCode`、且该会话已有订单的照常认回，`state` 为 `INACTIVE`；编号不存在，或码已删除而没有可认回的会话，返回 `404`。
 
@@ -461,7 +446,7 @@ paths:
       operationId: openOrderCheckout
       summary: 用订单链接进入收银台（建立或认回会话）
       description: |
-        已有订单的入口（动态码、开放 API 托管页、电商插件订单、商户在渠道内自行调起支付的订单与原生码订单经支付页进入，以及商户在自己的 App / 小程序里付款、付完被带回来的订单）：按顶部「会话」一节建立或认回会话，新会话仍是同一笔订单；返回这笔订单的展示内容。商户在自己的 App / 小程序里付款的订单只展示结果、不可在本页再付；原生码订单只展示下单时已出的那个码、不在本页发起支付（均见 `OrderCheckoutEntry.productCode`）。
+        已有订单的入口（动态码、开放 API 托管页、电商插件订单、商户在渠道内自行调起支付的订单与原生码订单经支付页进入，以及商户在自己的 App / 小程序里付款、付完被带回来的订单）：按顶部「会话」一节建立或认回会话，新会话仍是同一笔订单；返回这笔订单的展示内容。各类订单能不能在本页付见 `OrderCheckoutEntry.productCode`。
 
         `state` 按订单当前情况给出：已付或已授权为 `PAID`；已过 `order.expiresAt` 为 `EXPIRED`；已关闭、失败、已取消或被拒为 `INACTIVE`；其余为 `PAYABLE`。
 
@@ -778,15 +763,13 @@ paths:
       operationId: listCheckoutPaymentMethods
       summary: 列出该会话当前可用的支付方式与各自的总应付
       description: |
-        当前可用的支付方式，按本会话的受理环境（即入口接口返回的 `acceptanceEnv`）与这个收款入口允许的方式给出；列表是此刻的结果，发起支付时会再校验。商户下单时指定了支付方式的订单，列表只含该方式所属的那一项（如指定银联在线时只含 `unionpay_online`、不含 `unionpay_card`）；指定了收银台选项的订单（如银联卡号支付 `unionpay_card`），列表只含该选项；这一项在当前环境不可用时列表为空。原生码订单（`productCode` 为 `NATIVE_QRCODE`）的列表恒只含下单时所钉的那一项、带 `entryQr`，不随受理环境变。各项进页即可分开展示：带 `entryQr` 的是扫码付（订单入口在电脑上或原生码订单，进页即可显示码，不用发起支付），带 `cardForm` 的在本页填卡后发起，其余项带 `launchKind`、即发起后的拉起种类。
+        当前可用的支付方式，按本会话的受理环境（即入口接口返回的 `acceptanceEnv`）与这个收款入口允许的方式给出；列表是此刻的结果，发起支付时会再校验。商户下单时指定了支付方式的订单，列表只含该方式所属的那一项（如指定银联在线时只含 `unionpay_online`、不含 `unionpay_card`）；指定了收银台选项的订单（如银联卡号支付 `unionpay_card`），列表只含该选项；这一项在当前环境不可用时列表为空。原生码订单与 `APP_SDK` / `MINI` 订单的列表见 `OrderCheckoutEntry.productCode`。
 
-        每项带选这一方式时的总应付，发起支付时会重算；此刻算不出总应付的方式不出现在列表里。人民币标价时，换算成商户结算币种后不足其最小单位的方式也不出现：金额已定的按已定金额判，金额由付款人选定的按 `amount` 判，还没传 `amount` 时不判这一项。没有可用方式时返回 `{ items: [] }`，不是错误；礼卡会话还没有订单而 `state` 不是 `PAYABLE` 时同样返回空列表；商户在自己的 App / 小程序里付款的订单（`productCode` 为 `APP_SDK` / `MINI`）恒返回空列表。
+        每项带选这一方式时的总应付，发起支付时会重算；此刻算不出总应付的方式不出现在列表里。人民币标价时，换算成商户结算币种后不足其最小单位的方式也不出现：金额已定的按已定金额判，金额由付款人选定的按 `amount` 判，还没传 `amount` 时不判这一项。没有可用方式时返回 `{ items: [] }`，不是错误；礼卡会话还没有订单而 `state` 不是 `PAYABLE` 时同样返回空列表。
 
-        商户在渠道内自行调起支付、付完被带回来的订单，凭 `resumeCode` 按订单建立的会话里，订单当前那次付款不是本会话发起、仍在等结果时，返回空列表；付款人重新打开入口地址进来的会话不受此限。凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，列表照常列出要付款人标识的方式，选它发起的结果见 `createCheckoutPayment`。
+        凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）：商户在渠道内自行调起支付、付完被带回来的订单，当前那次付款不是本会话发起、仍在等结果时，返回空列表；没有付款人标识，列表照常列出要付款人标识的方式，选它发起的结果见 `createCheckoutPayment`。付款人重新打开入口地址进来的会话不受此限。
 
-        金额由付款人选定时，带上 `amount` 后列表可能比不带时少：人民币标价金额过小（换算成结算币种后不足一个最小单位）的方式会被去掉，付款人加大金额后会重新出现；要加收客户服务费、而商户费率配置缺失的方式这时也算不出总应付、同样去掉，这是商户配置问题，与金额大小无关。
-
-        会话还没有订单、金额由付款人选定时（店铺码、商品、票务、礼卡），用 `amount`（店铺码另有 `tip`）传付款人当前的选择，各项总应付按它算；还没选时不传。`tip` 只对店铺码采信，其他产品带了不采信。会话已有订单，或金额已定（账单与订单入口），传了也不采信。采信时格式不对，或商户没开小费却带了 `tip`，返回 `400`。
+        `amount` / `tip` 只在会话还没有订单、金额由付款人选定时（店铺码、商品、票务、礼卡）采信，各项总应付按它算；`tip` 只对店铺码采信，其余情形带了不采信。采信时格式不对，或商户没开小费却带了 `tip`，返回 `400`。
       x-error-codes: []
       parameters:
         - name: amount
@@ -883,14 +866,14 @@ paths:
 
         1. 本会话订单已是终态（已过 `expiresAt` 而状态还没更新的按 `EXPIRED`）：不发起，返回 `200` 与该终态；
         2. 本会话发起的同一方式（带 `cardForm` 的方式还要是同一张卡）那次还在等付款人完成、且它此刻的拉起动作没过渠道给的有效期：返回 `200` 与这个拉起动作（同 `getCheckoutOrder`）；过了有效期按新发起往下判；
-        3. 所选是带 `cardForm` 的方式，而本订单另有一笔这类方式的付款已提交、结果还没回来（不是在等付款人完成；不论是哪个会话提交的，如同一付款人另开的标签页）：不发起，返回 `200` 与订单现状（一般是 `PENDING`、不带 `nextAction`），结果以 `getCheckoutOrder` 为准；
+        3. 所选是带 `cardForm` 的方式，而本订单另有一笔这类方式的付款已提交、结果还没回来（不是在等付款人完成；不论是哪个会话提交的）：不发起，返回 `200` 与订单现状（一般是 `PENDING`、不带 `nextAction`），结果以 `getCheckoutOrder` 为准；
         4. 以下情况拒绝，不建订单、不占库存、不发起支付；都不命中则发起，返回 `201`。
 
         - 店铺码：商户当前不能收这一产品 `108200`；
         - 商品、票务、礼卡的链接已停用或已删除，账单已删除，或商户当前不能收这一产品 `108300`；
         - 账单已付清 `108301`，已过到期时刻 `108302`；礼卡已过活动截止日 `108303`；
-        - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单 `108309`（先验证邮箱），付款人或本次填的买家、收件人邮箱在礼卡购买黑名单里 `108325`（不带 `context`，`detail` 不含原因）；
-        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位；商户在自己的 App / 小程序里付款的订单没有可用方式，发起即落此条）`108102`；原生码订单列出的那一项只供展示、不可发起，发起同样落此条 `108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
+        - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单 `108309`，付款人或本次填的买家、收件人邮箱在礼卡购买黑名单里 `108325`（不带 `context`，`detail` 不含原因）；
+        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
 
         会话还没有订单时，总应付超过单笔上限返回 `409`·`108111`（`context.orderAmountCeiling` 带生效的单笔上限，币种是商户结算币种）：不发起支付，这次尝试记一笔被拒订单，不占用本会话，付款人改了可再发起。
 
@@ -1221,19 +1204,19 @@ paths:
       operationId: verifyGiftcardEmailOtp
       summary: 提交验证码验证买家邮箱
       description: |
-        提交邮件里收到的验证码，`challengeId` 取自 `requestGiftcardEmailOtp` 的返回。只在礼卡会话可用（`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行），其余会话 `404`；礼卡链接已删除时只有已有订单的会话可用（发码时已限定为这笔订单的买家邮箱）。
+        提交邮件里收到的验证码。只在礼卡会话可用（`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行），其余会话 `404`；礼卡链接已删除时只有已有订单的会话可用。
 
         验证通过后：
 
-        - 这个邮箱记到本会话付款人名下；会话此前认不出付款人的，从此认得出（就是这个邮箱对应的付款人）；
+        - 这个邮箱记到本会话付款人名下；会话此前认不出付款人的，从此认得出；
         - 这条礼卡链接下买家邮箱是它、还没有付款人的订单归到本付款人名下，之后出现在「我的订单」里；
         - 本付款人名下因为这个邮箱没验证而没发放的礼卡订单随即继续，发放状态在 `getCheckoutOrder` 或「我的订单」里查；别的付款人名下的订单不受影响。
 
         验证码：
 
-        - 不对、还有尝试次数 → `400`·`104303`，剩余次数在 `context.attemptsRemaining`，留在原处重输；
-        - 这个挑战已过期、已用过或不存在 → `410`·`106300`，重新发码，重输无用；
-        - 错的次数用完、这个挑战作废 → `423`·`106301`，重新发码。
+        - 不对、还有尝试次数 → `400`·`104303`，剩余次数在 `context.attemptsRemaining`；
+        - 这个挑战已过期、已用过或不存在 → `410`·`106300`，须重新发码；
+        - 错的次数用完、这个挑战作废 → `423`·`106301`，须重新发码。
 
         验证通过后挑战即用掉，再提交同一个 `challengeId` 返回 `410`·`106300`。按挑战流程语义不带幂等键。
       x-error-codes:
@@ -1592,9 +1575,9 @@ components:
           description: |
             这笔订单是哪种产品：`DYNAMIC_QR` 动态码 · `NATIVE_QRCODE` 原生码订单（下单时已出了支付方式自己的码） · `WEB_PC` 电脑网页支付 · `WEB_MOBILE` 手机网页支付 · `JSAPI` 渠道内支付 · `NATIVE_JSAPI` 商户在渠道内自行调起支付的订单 · `APP_SDK` 商户在自己的 App 里付款的订单 · `MINI` 商户在自己的小程序里付款的订单。
 
-            `NATIVE_QRCODE` 只展示下单时已出的那个码：与 `DYNAMIC_QR` 同样进订单付款页，列出支付方式只返回下单时所钉的那一项、且在各受理环境都带 `entryQr`（码内容即那个码），页面进页即显示码、轮询 `getCheckoutOrder` 看结果，不调 `createCheckoutPayment`；对这一项发起支付返回 `108102`。
+            `NATIVE_QRCODE` 只展示下单时已出的那个码：列出支付方式只返回下单时所钉的那一项、且在各受理环境都带 `entryQr`（码内容即那个码）；对这一项发起支付返回 `108102`。
 
-            `NATIVE_JSAPI` 与 `JSAPI` 同样展示与付款。`APP_SDK` / `MINI` 只展示结果、不可再付，只是不进订单付款页：别的订单会进订单付款页的情形（`state` 为 `PAYABLE`、`paymentStarted` 不为 true）改为直接进结果页轮询订单视图，不调 `listCheckoutPaymentMethods` 与 `createCheckoutPayment`；其余情形与别的订单一样（拿到会话且 `paymentStarted` 为 true 进结果页，否则按 `state` 进对应状态页）。对这两种订单，列出支付方式恒返回空列表，发起支付返回 `108102`。
+            `NATIVE_JSAPI` 与 `JSAPI` 同样展示与付款。`APP_SDK` / `MINI` 只展示结果、不可再付：列出支付方式恒返回空列表，发起支付返回 `108102`。
 
             电商插件订单不另设取值：Shopify 与 AllValue 订单都为 `DYNAMIC_QR`。遇到未列出的值按不可付处理。
         order:
@@ -1940,7 +1923,7 @@ components:
           maxLength: 2048
           pattern: ^(?![Jj][Aa][Vv][Aa][Ss][Cc][Rr][Ii][Pp][Tt]:|[Dd][Aa][Tt][Aa]:|[Vv][Bb][Ss][Cc][Rr][Ii][Pp][Tt]:|[Bb][Ll][Oo][Bb]:|[Ff][Ii][Ll][Ee]:)[A-Za-z][A-Za-z0-9+.-]*:\S+$
           description: |
-            尚未付款、没付成或进入时订单已付时把付款人导回商户系统的地址：发起支付之前、等待付款结果期间、付款未成功、订单已失效或已关闭时都适用，进入时订单已付（`state` 为 `PAID`）也用它。只用于导航，不代表付款结果。这笔订单没有这个地址时不返回本键。
+            尚未付款、没付成或进入时订单已付时把付款人导回商户系统的地址。只用于导航，不代表付款结果。这笔订单没有这个地址时不返回本键。
 
             地址带协议头，不会是 `javascript` / `data` / `vbscript` / `blob` / `file` 协议（不区分大小写）；其余协议头（含 App 深链）都可能出现。
 
@@ -1983,7 +1966,7 @@ components:
         entryQr:
           type: object
           description: |
-            选这一项不用在本页发起支付：付款人用手机上这一方式的 App 扫这个码，在 App 里为同一笔订单付款。页面拿到列表即可显示这个码，不调 `createCheckoutPayment`，显示后轮询 `getCheckoutOrder` 看结果。
+            选这一项不用在本页发起支付：付款人用手机上这一方式的 App 扫这个码，在 App 里为同一笔订单付款。
 
             - 只在订单入口的会话里可能返回：原生码订单（`productCode` 为 `NATIVE_QRCODE`）在各受理环境都返回，码内容是下单时已出的那个码；其余订单只在 `acceptanceEnv` 为 `pc` 时返回。
             - 同一列表里带本键的各项，`qrContent` 相同，显示一个码即可。
@@ -2144,7 +2127,7 @@ components:
       description: |
         `checkoutOption` 与 `expectedPayable` 每次都带。
 
-        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信；账单会话这次改用这张账单的在途订单时（见 `createCheckoutPayment`）照带 `invoice` 块，其中的备注写到那笔订单上、替换原有的，金额仍取账单；别的产品的块一律不采信。
+        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信（账单会话改用在途订单的那次例外，见 `createCheckoutPayment`）；别的产品的块一律不采信。
 
         所选方式带 `cardForm` 时带 `card` 块，没带 → `400`；其余方式不带，带了不采信。
       required:
@@ -2260,7 +2243,7 @@ components:
       description: |
         在本页填卡的方式（带 `cardForm`）所需的卡信息。用新卡带 `methodCredential`，用已存卡带 `savedCardId`，两者二选一。
 
-        两者都没带或都带了、`methodCredential` 解不开或解开后内容不完整或格式不对、`browserInfo` 没带 → `400`；所选方式要求的 `holderName` 或 `payerEmail` 没带也是 `400`，定下所选方式才判（判序见 `createCheckoutPayment`）。
+        两者都没带或都带了、`methodCredential` 解不开或解开后内容不完整或格式不对、`browserInfo` 没带 → `400`。
       properties:
         methodCredential:
           type: string
@@ -2372,7 +2355,7 @@ components:
 
             回跳地址不一定在下单时就有，有的订单要到付款成功之后才确定，入口没返回 `order.cancelUrl` 的订单也可能之后才有：`status` 变为 `SUCCEEDED` 时可能还不带本键，稍后才带上。
 
-            订单入口返回 `order.redirectParamAccepted` 为 `true` 的订单，页面地址上带了 `redirect` 查询参数时，页面在订单入口应答到了之后按本次入口把它留在本标签页内（入口返回 `reauthorizeUrl` 时也先留下再去重新授权），只给这笔订单用、不串到同一标签页里的其他订单，付款成功而本键缺失时按留下的值跳回。持卡人验证或重新授权回到页面后地址上不再有它，仍取留下的值。只认 `http` / `https` 开头的地址，不提交给后端。
+            订单入口返回 `order.redirectParamAccepted` 为 `true` 的订单，付款成功而本键缺失时按页面为该入口留下的 `redirect` 查询参数跳回（只认 `http` / `https` 开头的地址，不提交给后端）。
 
             原样跳转、不加参数；跳回只是导航，不代表付款结果。
         payerNote:
@@ -2699,7 +2682,7 @@ components:
         拉起支付的动作，由服务端按所选方式与受理环境决定；照 `kind` 取对应字段。
         仅 `status` 为 `PENDING` 且在等付款人完成时返回；没有拉起动作时不返回。
 
-        例外：`productCode` 为 `DYNAMIC_QR` 的订单在电脑浏览器里选了微信或支付宝（`alipay`）时，返回 `kind` 为 `qr`，码内容是这笔订单的入口地址，要付款人用手机上的这个 App 扫开后在 App 里付。这两项在方式列表里已带 `entryQr`、码内容相同，页面可直接显示、不必发起。这时没有发起支付，`status` 保持订单当前状态，查订单不返回这个码。
+        例外：`productCode` 为 `DYNAMIC_QR` 的订单在电脑浏览器里选了微信或支付宝（`alipay`）时，返回 `kind` 为 `qr`，码内容是这笔订单的入口地址，要付款人用手机上的这个 App 扫开后在 App 里付。这两项在方式列表里已带 `entryQr`、码内容相同。这时没有发起支付，`status` 保持订单当前状态，查订单不返回这个码。
       required:
         - kind
       properties:
@@ -3056,6 +3039,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -3063,6 +3048,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -3211,6 +3210,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     WebUrl:
       type: string
       pattern: ^https?://\S+$

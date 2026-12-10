@@ -1,34 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.5.1
+  version: 2.6.1
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 React SPA 消费的统计分析契约：运营首页（交易总览与对比、趋势、商户数、支付来源与支付方式族分布、交易排行），商户概览，平台交易报表，财务报表，清算统计、逐日序列与按日导出，清算金额趋势与月历，月度清算报表，授信退款商户，机构与 BD 销售排行与导出，下载中心（异步导出任务）。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。除下载中心的导出任务外，本面全部是读。
-
-    **金额口径**：金额是对应币种最小单位的整数串，带币种，一律是结算币种。不同结算币种分组给出，不跨币种相加、不折算。退款金额 = 受理成功的退款减受理后失败的回冲；净额 = 成功收款金额减退款金额。通道成本是按费率估算的成本，不是通道声明的手续费。
-
-    **「未配置」**：一格所依据的、已生成清结算明细的交易里有一笔商户手续费尚未算出（含未配费率）或缺通道成本（未配成本率），该格不返回；依赖它的平台留存、渠道手续费、平台手续费、清算总额也不返回。页面在这些格显示「未配置」，其余列照常；导出文件里这些格写「未配置」。手续费在成交后很快算出，当天刚成交的交易可能短暂显示「未配置」。清算类统计只含已算好手续费的交易，商户手续费恒有值，只有通道成本可能未配置。直清通道的交易不产生商户手续费与通道成本，计 0、不算未配置。尚未生成清结算明细的交易不计入当期的商户手续费与通道成本（当天的数随之变化），也不算未配置。
-
-    **日期口径**：
-
-    - 日期按字面收发（同基础约定「日期」）。平台交易报表、财务报表与全部商户范围下的运营首页按平台的日界；带商户粒度的统计（商户概览、交易排行、有交易商户数、数据范围不是全部商户时的运营首页、机构与 BD 排行）按各商户自己的日界；清算类统计按清算日。同一笔交易在两种日界下可落不同日期，两边按日对比不相等属正常。
-    - 新增商户（按激活时刻）与新增达标商户一律按平台的日界，任何数据范围都一样。
-    - 「今天」「昨天」「本月」「上月」「近 7 天」由服务端在每次查询时求出；近 7 天 = 截至昨天的 7 个完整日。按各商户日界的统计里，各商户按各自的今天求，跨商户合计没有单一的「今天」边界。
-    - 当天的交易实时计入；已结束的日子为日终汇总。
-    - 日期或月份区间两端必填的，缺一端、`to` 早于 `from` → `400`。区间跨度不设上限。
-
-    **可见范围**：平台交易报表、财务报表、清算金额趋势与月历、月度清算报表是平台级页面，只看功能权限。运营首页、商户概览、清算统计（含逐日序列与按日导出）、授信退款商户按本人数据范围求值：范围外商户不计入任何合计、计数与排行，按标识访问一律 `404`。机构销售排行与机构详情只出本人可见的机构（全部商户 → 全部机构；所属机构 → 所属机构及其直接下级；本人名下 → 无机构），BD 销售排行与导出只出本人可见的销售（全部商户 → 全部；所属机构 → 所属组织为所属机构及其直接下级的销售；本人名下 → 本人）；可见机构或销售之下的商户不再按范围过滤，跨范围临时授权不扩大排行的范围。
-
-    **KA 商户**：KA 商户及其子商户，本人没有「查看 KA 商户」权限、不是它此刻的归属 BD、也没有它生效中的临时授权的，是本人看不到的 KA 商户。它只在上面的可见范围之上再被去掉，不改原有范围：按数据范围出的商户行（交易排行、清算统计按商户、授信退款商户、下载中心的商户行）不出它；机构下商户排行仍按机构收口，只再去掉它的行；按标识访问 `404`，按它筛选（`merchantId`）结果为空；不带商户筛选的合计、计数、趋势、分布与机构、BD 排行的行照含它，所以按商户的各行之和可能小于汇总或上级行。
-
-    **导出**：导出与页面同范围、同口径、同列，同步返回 xlsx 文件流，表头与文案按 `Accept-Language`、实际用的语言经 `Content-Language` 回。按读处理，不挂幂等键；带 `X-CSRF-Token`。
-
-    **下载中心**：建任务后在后台生成，生成完成后在任务列表下载；任务只对建任务人可见，范围按建任务人在生成时的数据范围求值。与上面的同步导出并存、互不替代。
-
-    **操作审计**：查询、详情、导出与下载中心都不记操作审计。
+    管理后台 SPA 消费的统计分析契约：运营首页、商户概览、平台交易与财务报表、清算类统计、授信退款商户、机构与 BD 销售排行、下载中心。除下载中心的导出任务外，本面全部是读。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -80,15 +57,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页交易总览与对比
       description: |
-        所选区间的交易总览，每个结算币种一项：成功收款金额与笔数、退款金额与笔数、净额、有交易商户数（区间内有成功收款的去重商户，按各商户自己的日界），并给上期同项与对比基准 `comparisonBasis`。
-
-        上期怎么取：
-
-        - `today`：较昨日同时段（昨天从日始到与此刻同一钟点）。
-        - `this_month`：较上月同期（上月 1 日到与今天同号的那天，上月没有该号取上月末日）。
-        - 其余：较紧邻的等长上期；`last_month`、`month`，以及正好是一个整自然月（某月 1 日到该月末日）的 `custom`，上期是前一个自然月；其余是紧邻其前、天数相同的区间。
-
-        变化率由前端按两值算，上期为 0 时不显示变化率。只在本期或上期出现过的币种也给一项，另一边各值为 0。
+        每个结算币种一项，带上期同项与对比基准 `comparisonBasis`。只在本期或上期出现过的币种也给一项，另一边各值为 0。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -142,7 +111,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页交易趋势
       description: |
-        截至昨天的近 N 个完整日（N 由平台设定，默认 30）按日的成功收款金额与笔数，每个结算币种一组，按日期从先到后；无交易的日子补 0。今天不在趋势里。
+        截至昨天的近 N 个完整日（N 由平台设定，默认 30），今天不在趋势里。
       responses:
         '200':
           description: OK
@@ -175,14 +144,7 @@ paths:
       x-required-privilege: stat:dashboard:view
       summary: 运营首页商户数
       description: |
-        可见范围内的商户数。商户总数与已激活商户数按当前状态计、不含已删除商户、不随所选区间回溯；两项新增按发生计，含之后已删除的商户：
-
-        - `merchantCount`：商户总数（未删除，含子商户）。
-        - `activatedMerchantCount`：已激活商户数，只计状态为启用的商户（关户档、冻结的不计）。
-        - `newlyActivatedCount`：激活时刻落在所选区间内的商户数（区间按平台的日界）；所选区间只作用于本项。
-        - `newlyQualifiedCount`：本月新增达标商户数（达标的清算日落在本月）。
-
-        两项新增都按平台的日界，数据范围不是全部商户时也一样。
+        商户总数与已激活商户数按当前状态计、不随所选区间回溯；所选区间只作用于 `newlyActivatedCount`。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -211,9 +173,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页支付来源分布
       description: |
-        所选区间按受理入口的成功收款金额，每个结算币种 × 受理入口一项；各入口之和 = 总览的收款金额。
-
-        只对全部商户范围出：数据范围不是全部商户时不返回 `items`，页面不显示该分布。
+        所选区间按受理入口的成功收款金额。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -249,7 +209,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页支付方式族分布
       description: |
-        所选区间按支付方式族的成功收款金额，每个结算币种 × 族一项；各族之和 = 总览的收款金额。已停用的支付方式，其历史交易照常归入所属族。任一数据范围都出。
+        所选区间按支付方式族的成功收款金额。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -280,7 +240,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页交易排行
       description: |
-        所选区间按成功收款金额降序的前 N 个商户（N 由平台设定，默认 10），每个结算币种各一份排行；有成交的商户不足 N 家时有几家出几家。按各商户自己的日界。点一行进该商户详情。
+        所选区间按成功收款金额降序的前 N 个商户（N 由平台设定，默认 10），每个结算币种各一份排行；有成交的商户不足 N 家时有几家出几家。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -317,16 +277,7 @@ paths:
       x-required-privilege: stat:merchant-overview:view
       summary: 商户概览
       description: |
-        单个商户的近期交易概览，按该商户自己的日界、结算币种；窗口截至今天，今天的交易计入。
-
-        - 近 `windowDays` 天（平台设定，默认 30）：成功收款金额与笔数、退款金额、最大单笔收款、日均收款金额（= 窗内收款金额 ÷ `windowDays`，四舍五入到最小币种单位），以及按支付方式族的成功收款笔数分布。
-        - 近 `trendDays` 天（平台设定，默认 14）按日的收款金额趋势，无交易的日子补 0，按日期从先到后。
-        - 首次与最近交易日期（含今天）；从未交易的不返回这两项，金额与笔数为 0。
-        - 结算额待定的收款计入笔数，不计入金额与最大单笔。
-        - 未清算金额 `unsettledAmount` = 该商户当前的待结算，与清算结算页商户资金概览的「待结算」同口径、同为现值。
-        - 基础信息 `basicInfo`：商户码、经营名、法定名称、此刻生效的所属机构与归属销售、开户时间（激活时刻）。各支付方式的通道子商户号与清算记录不在本接口：有 `chcfg:config:view` 的另调 `listMerchantChannelContracts`，有 `clr:settlement:view` 的另调 `listSettlementBatches`（固定该商户），没有对应权限的不调、页面不显示该块。
-
-        商户不存在、已删除或不在本人数据范围内 → `404`。
+        单个商户的近期交易概览。`dailyAverageAmount` 四舍五入到最小币种单位。通道子商户号与清算记录不在本接口（见 `listMerchantChannelContracts`、`listSettlementBatches`）。
       responses:
         '200':
           description: OK
@@ -391,10 +342,7 @@ paths:
       x-required-privilege: stat:platform-trade-report:view
       summary: 平台交易报表（按月）
       description: |
-        所选月份区间每月 × 结算币种一行，按月份从新到旧；当月行含今天的交易。列：成功收款金额与笔数、退款金额与笔数、净额、商户手续费（收取减退回）、通道成本、平台留存（手续费减通道成本）、有交易商户数。
-
-        - 可按支付方式、通道、受理入口（可多选；插件订单汇总 = 预置插件类入口）筛选。
-        - 按通道或受理入口筛选时不返回 `tradingMerchantCount`：有交易商户数按各商户自己的日界计、不分通道与入口；其余列按平台的日界，页面口径说明里声明。
+        所选月份区间每月 × 结算币种一行，按月份从新到旧；当月行含今天的交易。
       parameters:
         - $ref: '#/components/parameters/FromMonth'
         - $ref: '#/components/parameters/ToMonth'
@@ -444,7 +392,7 @@ paths:
       x-required-privilege: stat:platform-trade-report:view
       summary: 平台交易报表（月内按日）
       description: |
-        所选月内每日 × 结算币种一行（月行展开），按日期从新到旧；无交易的日子不出行。列与筛选同按月报表；金额与笔数类各列的各日之和 = 月行，有交易商户数按日去重、月行是月内去重，不等于各日之和。
+        所选月内每日 × 结算币种一行，按日期从新到旧；无交易的日子不出行。列与筛选同按月报表。
       parameters:
         - $ref: '#/components/parameters/MonthRequired'
         - $ref: '#/components/parameters/PaymentMethodFilter'
@@ -487,12 +435,7 @@ paths:
       x-required-privilege: stat:finance-report:view
       summary: 财务报表合计与按通道分组
       description: |
-        所选区间的商户手续费收入（收取减退回，退款退回的手续费计为减项）、通道成本与平台留存。区间用 `period` 选：今天 / 近 7 天（截至昨天的 7 个完整日）/ 本月 / 上月由服务端求出，自选日期区间传 `custom` 并带 `from` / `to` 两端。
-
-        - `totals`：每个结算币种一项。
-        - `byChannel`：每个结算币种 × 通道 × 支付方式一项。
-
-        通道筛选对两块与按日明细都生效。通道声明的手续费不在本报表。
+        所选区间的商户手续费收入、通道成本与平台留存。通道筛选对两块与按日明细都生效。
       parameters:
         - $ref: '#/components/parameters/FinancePeriod'
         - $ref: '#/components/parameters/PeriodFrom'
@@ -604,9 +547,7 @@ paths:
       x-required-privilege: stat:settlement-statistics:view
       summary: 清算统计汇总
       description: |
-        所选清算日区间内本人数据范围内商户的结算单合计，每个结算币种一项：销售净额、出款额、商户手续费、渠道手续费（= 结算单上的通道成本）、平台手续费（= 商户手续费减渠道手续费）。结算单全量计入、不按状态剔除。
-
-        可按机构（商户此刻的所属机构）与商户筛选。结算单的渠道手续费在建批时落定，之后补配成本率不改已建结算单。
+        所选清算日区间内结算单的合计，每个结算币种一项。结算单全量计入、不按状态剔除。
       parameters:
         - $ref: '#/components/parameters/FromSettlementDate'
         - $ref: '#/components/parameters/ToSettlementDate'
@@ -648,7 +589,7 @@ paths:
       x-required-privilege: stat:settlement-statistics:view
       summary: 清算统计按商户
       description: |
-        筛选同 `getSettlementStatisticsSummary`，每个商户一行（商户结算币种），分页，按结算币种、再按销售净额从高到低；列同汇总。同币种各行之和 = 汇总（其中没有本人看不到的 KA 商户时；看不到的 KA 商户不出行、汇总照含）。
+        筛选同 `getSettlementStatisticsSummary`，每个商户一行，分页，按结算币种、再按销售净额从高到低；列同汇总。本人看不到的 KA 商户不出行、汇总照含，所以同币种各行之和可能小于汇总。
       parameters:
         - $ref: '#/components/parameters/FromSettlementDate'
         - $ref: '#/components/parameters/ToSettlementDate'
@@ -702,7 +643,7 @@ paths:
       x-required-privilege: stat:settlement-statistics:view
       summary: 清算记录逐日序列
       description: |
-        筛选同 `getSettlementStatisticsSummary`，每个清算日 × 结算币种一行，按清算日从新到旧；非清算日没有行。列：结算单数、销售净额、出款额、商户手续费、渠道手续费、平台手续费、清算总额（= 销售净额减渠道手续费）。某清算日的销售净额与清算结算页同日的清算日汇总相同。
+        筛选同 `getSettlementStatisticsSummary`，每个清算日 × 结算币种一行，按清算日从新到旧；非清算日没有行。
       parameters:
         - $ref: '#/components/parameters/FromSettlementDate'
         - $ref: '#/components/parameters/ToSettlementDate'
@@ -749,13 +690,9 @@ paths:
       x-required-privilege: stat:settlement-statistics-export:create
       summary: 导出清算统计按日数据（xlsx）
       description: |
-        按所给筛选（同 `listSettlementStatisticsDaily`）导出，每个清算日 × 结算币种一行。列：
+        按所给筛选（同 `listSettlementStatisticsDaily`）导出，每个清算日 × 结算币种一行。按读处理，不挂幂等键。
 
-        - 清算日、结算币种；
-        - 区间内出现过的每个支付方式各一列商户手续费、各一列通道成本（取结算单按支付方式的小计；列按支付方式目录顺序，已停用的排最后）；
-        - 销售净额、通道结算到账（该日为通道结算日的通道声明净额，同结算币种；只在本人数据范围为全部商户、且不带机构与商户筛选时出，数据范围不是全部商户或带了机构 / 商户筛选时本列不出）、出款额。
-
-        通道成本未算出的格写「未配置」，其余格照常；商户手续费恒有值。
+        **什么时候拒绝**（不出文件）：本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -782,9 +719,7 @@ paths:
       x-required-privilege: stat:settlement-trend:view
       summary: 清算金额趋势与月历
       description: |
-        所选清算日区间每个清算日 × 结算币种 × 结算周期档位一行的出款额，按清算日从先到后；折线一档一条，月历视图传所选月的首末日，一格的总额 = 当日各档之和。
-
-        档位按商户当前的结算周期归组：商户换档后，其历史结算单也按当前档位归组，页面口径说明里声明。
+        所选清算日区间每个清算日 × 结算币种 × 结算周期档位一行的出款额，按清算日从先到后。档位按商户当前的结算周期归组，换档后历史结算单也按当前档位归组。
       parameters:
         - $ref: '#/components/parameters/FromSettlementDate'
         - $ref: '#/components/parameters/ToSettlementDate'
@@ -822,7 +757,7 @@ paths:
       x-required-privilege: stat:monthly-settlement-report:view
       summary: 月度清算报表
       description: |
-        所选月每个清算日 × 结算币种一行，按清算日从先到后：销售净额、清算总额（= 销售净额减渠道手续费）、出款额、平台手续费（= 商户手续费减渠道手续费）。
+        所选月每个清算日 × 结算币种一行，按清算日从先到后。
       parameters:
         - $ref: '#/components/parameters/MonthRequired'
       responses:
@@ -859,7 +794,7 @@ paths:
       x-required-privilege: stat:credit-merchant:view
       summary: 授信退款商户
       description: |
-        本人数据范围内授信额度大于 0 的商户，分页，按商户码排序：商户、商户状态、授信额度、应收商户款、剩余授信（与商户资金概览同口径，均为现值）。可按商户码精确筛选。
+        授信额度大于 0 的商户，分页，按商户码排序；金额均为现值。
       parameters:
         - name: merchantCode
           in: query
@@ -916,7 +851,7 @@ paths:
       x-required-privilege: stat:partner-sales:view
       summary: 机构销售排行
       description: |
-        所选日期区间按机构的交易净额降序，每个结算币种一份排行，按各商户自己的日界。机构 = 订单建单时归属销售的所属机构，改派不改写历史归属；直营交易不进任何机构行。只出本人可见的机构；点一行看该机构下的商户排行。
+        所选日期区间按机构的交易净额降序，每个结算币种一份排行；直营交易不进任何机构行。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -961,7 +896,7 @@ paths:
       x-required-privilege: stat:partner-sales:view
       summary: 机构下商户排行
       description: |
-        所选日期区间该机构名下交易（按建单时的归属）的商户排行，分页，按结算币种、再按交易净额从高到低；同币种各行之和 = 机构排行里该机构的行（该机构下没有本人看不到的 KA 商户时；看不到的 KA 商户不出行、机构行照含）。机构不存在或不在本人可见范围内 → `404`。
+        所选日期区间该机构名下交易的商户排行，分页，按结算币种、再按交易净额从高到低。本人看不到的 KA 商户不出行、机构行照含，所以同币种各行之和可能小于机构排行里该机构的行。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1010,7 +945,7 @@ paths:
       x-required-privilege: stat:partner-sales:view
       summary: 机构详情交易统计
       description: |
-        所选日期区间该机构的按日交易净额与笔数趋势（每个结算币种一组，按各商户自己的日界，无交易的日子补 0），与按日新增商户数（激活时刻所在归属的所属机构为该机构的商户，按平台的日界；之后改派不改其计入）。机构不存在或不在本人可见范围内 → `404`。
+        所选日期区间该机构的按日交易净额与笔数趋势，与按日新增商户数。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1044,10 +979,7 @@ paths:
       x-required-privilege: stat:sales-ranking:view
       summary: BD 销售排行
       description: |
-        所选日期区间按归属销售的交易净额降序，每个结算币种一份排行，按各商户自己的日界。列：排名、销售、所属组织（总部销售不返回）、交易净额、退款金额、新增商户数（区间内激活、激活时刻的归属销售为该销售的该币种商户）。
-
-        - 归属销售 = 订单建单时生效的归属，改派前的交易计原销售、之后的计新销售；一个商户的交易只计入一名销售。
-        - 可按所属机构筛选（只含所属组织为该机构的销售）。只出本人可见的销售。
+        所选日期区间按归属销售的交易净额降序，每个结算币种一份排行。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -1088,7 +1020,9 @@ paths:
       x-required-privilege: stat:sales-ranking-export:create
       summary: 导出 BD 销售排行（xlsx）
       description: |
-        按所给筛选（同 `listSalesRankings`）导出，行集合、范围与列与列表一致：排名、销售、所属组织、结算币种、交易净额、退款金额、新增商户数。
+        按所给筛选（同 `listSalesRankings`）导出，行集合、范围与列与列表一致。按读处理，不挂幂等键。
+
+        **什么时候拒绝**（不出文件）：本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -1116,12 +1050,7 @@ paths:
       x-required-privilege: session
       summary: 报表筛选候选（支付方式与通道）
       description: |
-        平台交易报表与财务报表的筛选候选，不分页：
-
-        - `paymentMethods`：启用中的支付方式，按目录顺序。
-        - `channels`：全部通道（含已停用的，带 `enabled`），带结算币种。
-
-        受理入口的取值是固定枚举，不在本接口。
+        平台交易报表与财务报表的筛选候选，不分页；`channels` 含已停用的通道。
       responses:
         '200':
           description: OK
@@ -1150,9 +1079,7 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 可选的数据集与字段目录
       description: |
-        本人可选的数据集，每个带字段目录（字段码、展示名，顺序即默认列序）与是否必填日期范围。数据集另要对应列表的权限点，没有的不在本列表：商户档案与商户经营汇总要 `mops:merchant-export:create`，商户服务开通要 `chcfg:config:view`，交易要 `txadm:payment-export:create`，清算要 `clr:settlement-export:create`。
-
-        字段展示名按 `Accept-Language`。
+        本人可选的数据集；数据集另要对应列表的权限点，没有的不在本列表。字段展示名按 `Accept-Language`。
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
       responses:
@@ -1199,7 +1126,7 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 本人的导出任务（分页）
       description: |
-        本人建的、未删除的任务，按建任务时间从新到旧。他人的任务不出现。状态见 `ExportTaskStatus`；只有 `DONE` 的可下载。
+        本人建的、未删除的任务，按建任务时间从新到旧。
       parameters:
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -1251,19 +1178,15 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 建导出任务
       description: |
-        建一条排队中的任务，在后台生成；生成时读当时的数据，范围按本人在生成时的数据范围求值。表头与枚举按本人的用户语言。不受各页列表导出的行数上限约束，列表导出超上限时也不会自动转成这里的任务。
-
-        **产物**：`CSV` 行数超过单文件上限时按行拆成多个 CSV、打成一个 zip；`XLSX` 行数超过 XLSX 行数上限时改出 CSV、再按 CSV 拆分，未超的出一个 XLSX 文件。两个上限都是平台设定。
+        建一条排队中的任务，在后台生成；生成时读当时的数据。表头与枚举按本人的用户语言。
 
         **什么时候拒绝**（不建任务）：
 
         - 没有该数据集要的权限点 → `403`。
-        - 交易与清算缺 `from` 或 `to`、`to` 早于 `from`、跨度超过平台设定的自然月数（默认 12；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
+        - 交易与清算缺 `from` 或 `to`、`to` 早于 `from`、跨度超过上限（默认 12 个自然月；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
         - `fieldKeys` 为空、有目录外的字段码或重复 → `400`。
 
-        **生成时失败**：本人到生成时已停用、已移除或已无该数据集的权限点，或读数失败，任务转 `FAILED`，不出文件、不出部分文件。
-
-        **幂等**：`Idempotency-Key`。同键同请求体重发返回首次建的那条；同键改请求体 → `409`·`908003`；首次请求还在处理 → `409`·`908002`，稍后同键同请求体重发。
+        幂等基准：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -1313,10 +1236,9 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 删除任务
       description: |
-        删除后任务不再出现在列表里，产物不可下载。生成中的不能删，先取消。
+        删除后任务不再出现在列表里，产物不可下载。
 
-        - 任务在生成中 → `409`·`308901`，任务不变。
-        - 任务不存在、已删除或不是本人建的 → `404`。
+        **什么时候拒绝**：任务在生成中 → `409`·`308901`，任务不变。
 
         **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `404`，说明已经删除。
       parameters:
@@ -1340,10 +1262,9 @@ paths:
       description: |
         排队中与生成中的任务可取消，转 `CANCELED`；生成中取消的不出文件。
 
-        - 任务不在排队中或生成中 → `409`·`308901`，任务不变。
-        - 任务不存在、已删除或不是本人建的 → `404`。
+        **什么时候拒绝**：任务不在排队中或生成中 → `409`·`308901`，任务不变。
 
-        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`；重读列表即可看到已取消。
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -1367,13 +1288,13 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 重试任务
       description: |
-        失败、已取消与已过期的任务可重试：按原数据集、日期范围、字段与格式重新排队，生成时读当时的数据，不复现上次的结果。
+        失败、已取消与已过期的任务可重试：按原数据集、日期范围、字段与格式重新排队，生成时读当时的数据。
 
         - 任务不存在、已删除或不是本人建的 → `404`，先于下面两条判定。
-        - 本人已没有该数据集要的权限点（见 `listExportDatasets`）→ `403`，任务不变。
+        - 本人已没有该数据集要的权限点 → `403`，任务不变。
         - 任务不在失败、已取消或已过期 → `409`·`308901`，任务不变。
 
-        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`；重读列表即可看到已重新排队。
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308901`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -1397,10 +1318,10 @@ paths:
       x-required-privilege: stat:export-task:create
       summary: 产物的下载地址
       description: |
-        返回已完成任务产物的短时下载地址，到 `expiresAt` 失效；失效后重调取新地址，文件不变。产物自任务完成起保留平台设定的天数（默认 7），过了即不可下载、任务转 `EXPIRED`。
+        返回已完成任务产物的短时下载地址，到 `expiresAt` 失效；失效后重调取新地址，文件不变。
 
         - 任务不存在、已删除或不是本人建的 → `404`，先于下面两条判定。
-        - 本人已没有该数据集要的权限点（见 `listExportDatasets`）→ `403`。
+        - 本人已没有该数据集要的权限点（同 `createExportTask`）→ `403`。
         - 任务未完成，或已过保留期 → `409`·`308902`。
       responses:
         '200':
@@ -2869,6 +2790,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -2876,6 +2799,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     MerchantCode:
       type: string
       minLength: 1
@@ -3017,6 +2954,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     EntryPoint:
       type: string
       description: 入口：`pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API · `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单 · `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书 · `system` 系统发起。

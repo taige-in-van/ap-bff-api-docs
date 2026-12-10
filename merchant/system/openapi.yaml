@@ -1,14 +1,12 @@
 openapi: 3.1.0
 info:
   title: 商户后台 系统 — 前端契约面
-  version: 2.7.0
+  version: 2.7.2
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的系统契约：平台参考数据（`/config/*`）、站内信（`/notices`）、开发者接入（`/developer`）。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
     - 代客建档续填页（免登录）取入驻候选的几个 `/config/*` 接口凭请求头 `X-Resume-Token` 里的续填令牌代替会话，不带 cookie、不要求 CSRF。
     - 代客建档确认页（免登录）按码显示行业、MCC、省州名与支付方式名、图标时调 `listCountryOptions` / `listIndustryOptions` / `listPaymentMethodCatalog`，凭请求头 `X-Confirmation-Token` 里的确认令牌代替会话，不带 cookie、不要求 CSRF。
     - 参考数据与当前商户无关；站内信与开发者接入以会话的当前商户为准、不看请求体，当前商户不可访问时返回 `409`·`208022`。
@@ -36,9 +34,7 @@ paths:
       x-required-privilege: session
       summary: 结算币种及各币种可选的国家
       description: |
-        有效的结算币种 × 国家组合，平台配置、和当前商户无关。用在 Add Merchant 弹窗与入驻向导 Business 步：先选币种或国家，另一项按组合联动；提交的组合不在这里 → 400。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
-
-        需要时就调，前端不必缓存。
+        有效的结算币种 × 国家组合，平台配置、和当前商户无关。提交的组合不在这里 → 400。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -79,9 +75,9 @@ paths:
       x-required-privilege: session
       summary: 国家及其省州（省州带三语展示名）（含时区候选）
       description: |
-        可选国家及其省 / 州，平台配置、和当前商户无关。用在入驻向导 Business 步、Business Profile 显示省州名与编辑地址。国家展示名由前端按 ISO 码解析，省州展示名取 `label`；邮编格式取前端参考数据预校、服务端重校；时区候选随省 / 州项下发（无省 / 州的国家在国家项上）。没有省 / 州的国家 `provinces` 为空数组。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。代客建档确认页（免登录）同样调，按码显示省州名，凭确认令牌（`onboardingConfirmationToken`）代替会话；令牌无效（情形同 `getOnboardingConfirmation`）时回 `206018`。
+        可选国家及其省 / 州，平台配置、和当前商户无关。国家展示名由前端按 ISO 码解析，省州展示名取 `label`；邮编格式取前端参考数据预校、服务端重校；时区候选随省 / 州项下发（无省 / 州的国家在国家项上）。没有省 / 州的国家 `provinces` 为空数组。
 
-        需要时就调，前端不必缓存。
+        代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。代客建档确认页（免登录）同样调，按码显示省州名，凭确认令牌（`onboardingConfirmationToken`）代替会话；令牌无效（`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形）时回 `206018`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -153,11 +149,9 @@ paths:
       x-required-privilege: session
       summary: 行业大类及其 MCC（带展示名）
       description: |
-        行业大类 → MCC 两级候选，平台配置、和当前商户无关。用在入驻向导 Business 步（选择）与 Business Profile（按码显示行业与 MCC 的名称）。
+        行业大类 → MCC 两级候选，平台配置、和当前商户无关。
 
-        展示名按语言分组给出各语言的名称，前端按当前界面语言取用；缺该语言时回落英文名。代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。代客建档确认页（免登录）同样调，按码显示行业与 MCC 名，凭确认令牌（`onboardingConfirmationToken`）代替会话；令牌无效（情形同 `getOnboardingConfirmation`）时回 `206018`。
-
-        需要时就调，前端不必缓存。
+        代客建档续填页（免登录）的 Business 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。代客建档确认页（免登录）同样调，按码显示行业与 MCC 名，凭确认令牌（`onboardingConfirmationToken`）代替会话；令牌无效（`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形）时回 `206018`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -202,13 +196,13 @@ paths:
       x-required-privilege: session
       summary: 某结算币种可选的支付方式与标准费率
       description: |
-        该结算币种下的支付方式候选、标准费率与推荐标记，平台配置、和当前商户无关。用在入驻向导 Services 步与 Service 页。
+        该结算币种下的支付方式候选、标准费率与推荐标记，平台配置、和当前商户无关。
 
         不含信用卡：卡不按支付方式申请开通，由 Service 页的卡终端连接管。
 
         代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
 
-        本部署不支持的币种 → `404`。需要时就调，前端不必缓存。
+        本部署不支持的币种 → `404`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -267,9 +261,7 @@ paths:
 
         业务数据里的支付方式只给方式码或族，前端按码或族在这里取图标：同一族的各支付方式图标相同，按族取其中任一项即可。展示名按方式码先取前端多语言资源，取不到再用这里该项的 `displayName`。
 
-        需要时就调，前端不必缓存。
-
-        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；代客建档确认页（免登录）同样调，按码显示支付方式名与图标，凭确认令牌（`onboardingConfirmationToken`）代替会话。令牌无效时回 `206018`（续填令牌情形同 `getOnboardingResume`，确认令牌情形同 `getOnboardingConfirmation`）。
+        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；代客建档确认页（免登录）同样调，按码显示支付方式名与图标，凭确认令牌（`onboardingConfirmationToken`）代替会话。令牌无效时回 `206018`（续填令牌情形同 `getOnboardingResume`，确认令牌为 `getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形）。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -319,9 +311,7 @@ paths:
       x-required-privilege: session
       summary: 结算周期与各国结算银行账户制式
       description: |
-        填结算信息用的两组候选，平台配置、和当前商户无关。用在入驻向导 Settlement 步与 Business Profile 编辑 Settlement。代客建档续填页（免登录）的 Settlement 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
-
-        需要时就调，前端不必缓存。
+        填结算信息用的两组候选，平台配置、和当前商户无关。代客建档续填页（免登录）的 Settlement 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
@@ -618,7 +608,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -849,6 +839,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -856,6 +848,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -1004,6 +1010,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     CurrencyCountry:
       type: object
       additionalProperties: false
@@ -1220,7 +1252,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        平台出款的国家及其结算银行账户制式（部署配置驱动，随出款执行方接入扩展）。制式由商户 Business 步所填 Country 决定、一国一制式；前端按商户 `country` 查表渲染对应制式的表单，**不按 currency / country 写 if / else**；写侧提交的 `bankAccount.type` 须等于该国的 `type`，否则 400。
+        平台出款的国家及其结算银行账户制式。制式由商户 Business 步所填 Country 决定、一国一制式；前端按商户 `country` 查表渲染对应制式的表单，**不按 currency / country 写 if / else**；写侧提交的 `bankAccount.type` 须等于该国的 `type`，否则 400。
 
         商户 Country 在 `bankAccountTypes` 里没有条目 = 平台不对该国商户出款（渠道方清算），入驻与商户资料面不采集结算银行账户与结算周期。
       required:

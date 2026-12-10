@@ -1,18 +1,13 @@
 openapi: 3.1.0
 info:
   title: 商户后台 收款产品 — 前端契约面
-  version: 2.8.8
+  version: 2.8.9
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的收款产品契约：店铺码与其收款页设置、账单、Product Links（商品 / 票务 / 礼卡）及其销售单、收款设置（订单有效期、客户服务费开关）与收银台支付方式候选。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
-    **幂等 / CSRF 口径**：
-
-    - 创建类与命令类（建账单、建与改 Product Link、销售单的重发 / 作废 / 风控处置）挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；天然幂等的纯 PUT / DELETE 不挂。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 当前商户以会话为准、不看请求体；当前商户不可访问时返回 `409`·`208022`。
+    **幂等口径**：创建类与命令类（建账单、建与改 Product Link、销售单的重发 / 作废 / 风控处置）挂 `Idempotency-Key`；天然幂等的纯 PUT / DELETE 不挂。
 servers:
   - url: /api/merchant/v1
     description: 商户后台 BFF（浏览器经边缘网关 merchant.* 可达；cookieAuth 会话 + CSRF）
@@ -42,9 +37,9 @@ paths:
       description: |
         当前商户的店铺码：结算币种的标准码与预授权码恒有；商户在店铺码收款页上有能以 CNY 标价的已开通支付方式时另有 CNY 的标准码与预授权码；开通银联时另有银联码。第 1 项是主码，即结算币种的标准码，其余按返回顺序排列。
 
-        `checkoutEnabled` 为 `false` 表示收银台收款已被平台关闭：码照常返回、可展示和下载，但付款人扫标准码、预授权码后付不了款（银联码不经收银台，不受影响），页面据此提示商户。
+        `checkoutEnabled` 为 `false` 表示收银台收款已被平台关闭：码照常返回、可展示和下载，但付款人扫标准码、预授权码后付不了款（银联码不经收银台，不受影响）。
 
-        当前商户此刻不能收款时码同样照常返回、可展示和下载，付款人扫任一个码都付不了款；页面的「当前不能收款」提示看会话 `getCurrentSession` 的 `acceptingPayments`，与 `checkoutEnabled` 各说各的；切换当前商户后以 `switchCurrentMerchant` 返回的为准。
+        当前商户此刻不能收款时码同样照常返回、可展示和下载，付款人扫任一个码都付不了款。
       responses:
         '200':
           description: 店铺码的各个码
@@ -83,9 +78,9 @@ paths:
       x-required-privilege: products:checkout:view
       summary: 读店铺码收款页设置
       description: |
-        当前商户店铺码收款页的设置，各个码共用一份；小费是商户级的，终端收款也用同一份。
+        当前商户店铺码收款页的设置，各个码共用一份；小费是商户级的。
 
-        采集项里的系统项是商户激活时按当时的系统目录固化的，已在列表里的此后不随系统目录变化，系统目录事后新增的项也不会自动补进来。系统目录里启用中、当前采集项里没有的系统项（包括之前删掉的）列在 `addablePayerInputs` 里，可以加入，加入时按系统目录当前的文案与必填性。商户还没激活时，采集项按当时的系统目录给出，`addablePayerInputs` 为空数组。
+        采集项里已在列表里的系统项不随系统目录变化。系统目录里启用中、当前采集项里没有的系统项（包括之前删掉的）列在 `addablePayerInputs` 里，可以加入，加入时按系统目录当前的文案与必填性。商户还没激活时，采集项按当时的系统目录给出，`addablePayerInputs` 为空数组。
         小费还没保存过时，按平台默认档位给出且未开启。
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
@@ -148,11 +143,11 @@ paths:
       description: |
         保存店铺码收款页设置与商户小费配置，只提交要改的。
 
-        - 带了 `checkoutOptions` 时，空数组按字段校验 → `400`·`904001`；整组里至少要有一项已开通（`listCheckoutOptions` 里 `opened` 为 true），相对已保存的集合新加的项也须已开通，否则 → `409`·`208007`；已选着、后来停用的项可以原样保留，付款人看不到它，重新开通后即恢复。
-        - 带了 `payerInputKeys` 时提交保存后的完整键列表，放进 `addablePayerInputs` 里某项的 `key` 即加入该系统项；缺了必填项、带了既不在当前采集项也不在 `addablePayerInputs` 里的 `sys:` 键、自撰标题以 `sys:` 开头，或去首尾空格后重复 → `409`·`208030`。
+        - 带了 `checkoutOptions` 时，空数组按字段校验 → `400`·`904001`；整组里至少要有一项已开通（`listCheckoutOptions` 里 `opened` 为 true），相对已保存的集合新加的项也须已开通，否则 → `409`·`208007`；已选着、后来停用的项可以原样保留。
+        - 带了 `payerInputKeys` 时规则见该字段，违反 → `409`·`208030`。
         - `logoFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`（`details` 指到 `logoFileId`）。
         - 商户还没激活、还没有收款页设置 → `404`。
-        - 保存涉及收款页设置与商户小费两处，全部校验通过才写入；返回失败时原样重发同一请求体即可。
+        - 收款页设置与商户小费全部校验通过才写入；返回失败时原样重发同一请求体即可。
 
         同样的请求体重发结果不变，不挂 Idempotency-Key。
       parameters:
@@ -410,7 +405,7 @@ paths:
         - 标价币种须是 `listCheckoutOptions` 里已开通项的 `pricingCurrencies` 之一，否则 → `400`。
         - 到期日早于当天 → `400`·`204004`。
 
-        必带 `Idempotency-Key`：同键 + 同请求体重发返回首次结果、不重复建单；改了请求体须换新键，沿用旧键 → `409`·`908003`；同键的上一次提交还在处理 → `409`·`908002`。
+        幂等基准：`Idempotency-Key`，同键 + 同请求体重发返回首次结果、不重复建单。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -684,13 +679,13 @@ paths:
         `type` 决定带哪个内容段（`giftcard` / `product` / `ticket`）：必须带且只带对应的那个，否则 `400`。各项金额的币种须等于 `currency`，否则 `400`（`details` 指到字段）。
 
         - 支付方式：新加的项须在 `listCheckoutOptions`（礼卡传 `linkType=giftcard`）里 `opened` 为真、且 `pricingCurrencies` 含 `currency`，否则 `409`·`208007`；一项都没选按字段校验 → `400`·`904001`。
-        - 采集项按 `key` 给全（见 `buyerInputKeys`）：缺了必填项、自撰标题以 `sys:` 开头，或去首尾空格后重复 → `409`·`208030`。
-        - 政策条款不在本请求里：新链接自动带上商户当前的默认条款，之后在详情页改。
+        - 采集项规则见 `buyerInputKeys`，违反 → `409`·`208030`。
+        - 政策条款不在本请求里：新链接自动带上商户当前的默认条款。
         - 礼卡：`fulfillmentMode` 创建后不可改；`campaignEndDate` 不早于今天；`bonusTerms` 为 `custom` 时 `bonusNotes` 必填——不满足均为 `400`。
         - 票务：`eventDate` 不早于今天，否则 `400`。
         - `bannerFileId`、`giftcard.brandLogoFileId`、`product.items[].imageFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`（`details` 逐项指到出问题的那个字段，如 `product.items[1].imageFileId`）。
 
-        幂等：同一个键改了请求体 `409`·`908003`；同键的上一次提交还在处理 → `409`·`908002`。
+        幂等基准：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -998,16 +993,16 @@ paths:
       description: |
         部分更新：没带的字段不变。只带 `enabled` 即启停；`bannerFileId: null` 移除 Banner。内容段只能带与链接类型一致的那个（`giftcard` / `product` / `ticket`），否则 `400`；不收 `fulfillmentMode`。
 
-        - 条目（商品 / 票档 / 面值档）：带回 `itemId` = 改这一项，不带 = 新增一项，没带回的既有项下架（已售与在途仍算在它头上）。`quantityLimit` 不能低于该项的 `committedQuantity`，否则 `409`·`208031`（`details` 指到出错那一项的上限字段，如 `ticket.tiers[1].quantityLimit`，`context.committedQuantity` 是该项的下界；只报第一处）；带了不属于本链接的 `itemId` → `409`·`208032`。
+        - 条目（商品 / 票档 / 面值档）的改、增、下架看各项 `itemId`。`quantityLimit` 不能低于该项的 `committedQuantity`，否则 `409`·`208031`（`details` 指到出错那一项的上限字段，`context.committedQuantity` 是该项的下界；只报第一处）。
         - 标价币种创建后不可改：`currency` 可不传，传了须等于链接当前的标价币种（相同即无变化），不同 → `400`；只给内容段时各项金额币种须等于链接当前的标价币种，否则 `400`。
         - 支付方式与采集项的校验同 `createProductLink`（`208007` / `208030`）。已选着、后来停用的项可以原样带回，但带了 `checkoutOptions` 时整组里至少要有一项已开通，否则 → `409`·`208007`。
         - 礼卡：切换 `enabled` 会让该活动的限购计数重新开始。
         - `giftcard.campaignEndDate`、`ticket.eventDate` 带了就须不早于今天，否则 `400`；没改期就不带，截止日或活动日已过的链接照常改其他字段。
-        - `bannerFileId`、`giftcard.brandLogoFileId`、`product.items[].imageFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`（`details` 逐项指到出问题的那个字段，如 `product.items[1].imageFileId`）。
+        - 引用的文件不可用 → `400`·`208040`，同 `createProductLink`。
 
-        已成交的订单不受修改影响：下单时已把名称、单价、数量、活动信息抄进订单。
+        已成交的订单不受修改影响。
 
-        幂等：带 `Idempotency-Key`。同键同请求体重发返回首次结果；同键改请求体 → `409`·`908003`；同键的上一次提交还在处理 → `409`·`908002`。
+        幂等基准：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1134,7 +1129,7 @@ paths:
       description: |
         返回的 `fileId` 按 `purpose` 作 `bannerFileId`、`giftcard.brandLogoFileId` 或 `product.items[].imageFileId`，在 `createProductLink` 或 `updateProductLink` 生效时文件才归属该链接。不需要链接已存在。
 
-        格式或大小不合规 → `400`·`204015`，换一个文件再传。非幂等：每次上传产生新 `fileId`。
+        格式或大小不合规 → `400`·`204015`。非幂等：每次上传产生新 `fileId`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1515,9 +1510,9 @@ paths:
       x-required-privilege: products:order:manage
       summary: 重发礼卡凭证邮件（可改收件邮箱）
       description: |
-        仅礼卡销售单可重发。按所填邮箱重发凭证邮件并写入动作日志，不改变订单状态与凭证内容。不传 `email` 就发到当前投递邮箱。不是礼卡销售单、凭证尚未就绪或首次发送还没有结果（首次发送已送达、已失败或因没有收件邮箱未能发送的才可重发，可重发多次）、凭证已失效、已核销、订单有处理中的退款、处于风控冻结（还没放行过，且订单为高风险，或做过风险评估、付款人在黑名单里且不在白名单；放行过的不算，含放行后付款人又进黑名单的），或当前没有投递邮箱又没传 `email` 时不可重发 → `409`·`208019`。
+        仅礼卡销售单可重发。按所填邮箱重发凭证邮件并写入动作日志，不改变订单状态与凭证内容。不传 `email` 就发到当前投递邮箱，可重发多次。不是礼卡销售单、凭证尚未就绪或首次发送还没有结果、凭证已失效、已核销、订单有处理中的退款、处于风控冻结，或当前没有投递邮箱又没传 `email` 时不可重发 → `409`·`208019`。
 
-        幂等：同键同请求体重发不会再投递一封；换收件邮箱要换新键，沿用旧键改邮箱 → `409`·`908003`；同键的上一次提交还在处理 → `409`·`908002`。
+        幂等基准：`Idempotency-Key`，同键同请求体重发不会再投递一封。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1600,13 +1595,11 @@ paths:
       summary: 礼卡订单风控处置
       description: |
         对礼卡订单做人工处置，当前可执行的动作看详情的 `giftcard.actions.riskDispositions`：
-        - `escalate`（升为高风险）与 `blacklist`（加入黑名单）：订单为中风险时可用，效果相同——付款人进入礼卡购买黑名单、此后不能再买礼卡；这笔订单还没发放的不再发放，已发放的不撤回。
-        - `approve`（放行）：订单处于风控冻结，且不在退款处理中、发放没取消时可用。风控冻结指订单还没放行过，且订单为高风险，或订单做过风险评估、付款人在黑名单里且不在白名单（订单自身为普通或中风险也算，已发放的也算）；放行过的订单此后不再处于风控冻结。放行后付款人移出黑名单；订单还没发放的恢复发放，已发放的不重复发放（风控冻结期间不能重发邮件）；这位付款人其他只因他在黑名单而冻结的订单随之解冻，下次发放时发出。
-        - `remove_blacklist`（移出黑名单）：付款人在黑名单里时，在他的任一礼卡订单上可用——付款人移出黑名单；他名下只因他在黑名单而冻结的订单随之解冻，下次发放时发出，订单自身为高风险的仍要各自放行。
+        - `escalate`（升为高风险）与 `blacklist`（加入黑名单）：效果相同——付款人进入礼卡购买黑名单；这笔订单还没发放的不再发放，已发放的不撤回。
+        - `approve`（放行）：付款人移出黑名单；订单还没发放的恢复发放，已发放的不重复发放；这位付款人其他只因他在黑名单而冻结的订单随之解冻，下次发放时发出。放行过的订单此后不再处于风控冻结。
+        - `remove_blacklist`（移出黑名单）：付款人移出黑名单；他名下只因他在黑名单而冻结的订单随之解冻，下次发放时发出，订单自身为高风险的仍要各自放行。
 
-        可用与否只看上面的条件，不看活动当前是否开着订单风险评估；「做过风险评估」看的是订单进入评估那一刻活动是否开着，之后切换不改变。
-
-        幂等：同键同请求体重发不重复处置；改动作要换新键，沿用旧键改动作 → `409`·`908003`。换新键提交时风险等级已被别人改过、该动作不再可执行 → `409`·`208020`；同键的上一次提交还在处理 → `409`·`908002`。
+        幂等基准：`Idempotency-Key`，同键同请求体重发不重复处置。换新键提交时风险等级已被别人改过、该动作不再可执行 → `409`·`208020`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -1712,7 +1705,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -1829,10 +1822,9 @@ components:
 
         两类项的键来路不同：
 
-        - **商户自撰项**——键就是商户打的那串标题：配置时打什么，收款页就原样展示什么，付款人填的值也以这串标题为键收集。改了标题即换了一项，**历史订单保留其当时的键**（那是当时问的问题，不是数据漂移）。
-        - **系统项**——键是稳定值、与展示文案无关（见 `InfoFieldEntry`）。
-        同一个列表内键**去除首尾空格后不得重复**（重复会在收款页出现两个同名输入框、收集结果还会互相覆盖），保存时校验（违反 → `208030`）；
-        **商户自撰的标题不得以 `sys:` 开头**（系统项的键一律带该前缀，两类键因此不会相撞），违反时保存被拒。
+        - **商户自撰项**——键就是商户打的那串标题：配置时打什么，收款页就原样展示什么，付款人填的值也以这串标题为键收集。改了标题即换了一项，**历史订单保留其当时的键**。
+        - **系统项**——键是稳定值、一律带 `sys:` 前缀，与展示文案无关（见 `InfoFieldEntry`）。
+        同一个列表内键**去除首尾空格后不得重复**，**商户自撰的标题不得以 `sys:` 开头**，保存时校验（违反 → `208030`）。
 
         自撰标题的长度上限：店铺码收款页 ≤ 10 字符，Product Link ≤ 40 字符，超出 `400`（`details` 指到字段）。本 schema 的 `maxLength: 64` 是为系统项的键留的。
     InfoFieldEntry:
@@ -3196,6 +3188,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -3203,6 +3197,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -3351,6 +3359,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     StoreQrType:
       type: string
       enum:
@@ -3413,17 +3447,17 @@ components:
 
         | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
         |---|---|---|---|
-        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
-        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
-        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
-        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `store_photo` | PNG / JPEG | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
 
-        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+        **短时效地址每次取用现签，不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址稳定，可直接放进页面。
       enum:
         - onboarding_document
         - void_cheque
@@ -3517,15 +3551,7 @@ components:
       type: object
       additionalProperties: false
       description: |
-        **列表页顶部快捷筛选的各项与计数**。快捷筛选就是该列表的一个筛选维度,没有特殊机制:选中某项 = 给列表带上该维度的筛选参数(值 = 该项 `value`),**选 All = 不带这个参数**。
-
-        **照着 `items` 渲染即可** —— 项集、顺序、展示名、数字全部由服务端给出,客户端不枚举取值、不 hardcode 项集;某项当期为 `0` 时**仍会返回**,但 chip 上不显示计数为 `0` 的项;All 与当前选中项不受此限,选中项落到 `0` 也照常显示(展示名取返回的那一项),用户才点得回 All。
-
-        **`All` 不在 `items` 里,由客户端自己补一项**,数字 = 其余各项之和 —— 服务端保证 `items` 覆盖该列表在不带本维度筛选时的全部命中(每行恰好落进一项),故这个和恒等于此时列表的 `total`。
-
-        例外:某些集合一行可落进多项(如成员的角色),这类接口另给总数,All 取那个总数、不用各项相加。
-
-        **本端点不接受被计维度自身的参数**;其余筛选条件与对应列表端点一致、传什么算什么。因此:点某项后列表 `total` = 该项 `count`;点 All 后列表 `total` = 各项 `count` 之和。
+        **列表页顶部快捷筛选的各项与计数**。照着 `items` 渲染:项集、顺序、展示名、数字都由服务端给出,计数为 `0` 的项也会返回。选中某项 = 给列表带上该维度的筛选参数(值 = 该项 `value`),**选 All = 不带这个参数**;**`All` 不在 `items` 里,由客户端自己补一项**,数字 = 其余各项之和(一行可落进多项、另给总数的接口取那个总数)。计数端点不接受被计维度自身的参数,其余筛选与对应列表端点一致。用法细节见公共约定「列表页顶部的快捷筛选」。
       required:
         - items
       properties:

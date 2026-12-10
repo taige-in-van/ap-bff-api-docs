@@ -1,20 +1,15 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.4.0
+  version: 2.4.1
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的资金契约：账户余额与退款准备金的充值、取回，结算单与逐笔结算明细，月对账单。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
     **金额**：最小币种单位整数加币种，都是商户的结算币种。
 
-    **幂等 / CSRF 口径**：
-
-    - 两个资金动作（准备金充值、取回）必带 `Idempotency-Key`，缺了 → `400`。同键同内容重发返回首次结果，不会划两次；改了内容要换新键，沿用旧键 → `409`·`908003`。发验证码不挂幂等键。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 当前商户以会话为准、不看请求体；当前商户不可访问时返回 `409`·`208022`。
+    **幂等口径**：两个资金动作（准备金充值、取回）必带 `Idempotency-Key`，同键同内容重发返回首次结果，不会划两次。发验证码不挂幂等键。
 servers:
   - url: /api/merchant/v1
     description: 商户后台 BFF（浏览器经边缘网关 merchant.* 可达；cookieAuth 会话 + CSRF）
@@ -123,9 +118,9 @@ paths:
 
         最低金额低于平台规定的下限 → `400`·204018，当前下限在 `context.floorAmount`；整次提交不生效，验证码已用掉，改正后须重新发码再提交。
 
-        最低金额只是保存设置。准备金低于最低金额时，平台每天从待结算金额（`toSettle`）补一次，不够就补到有多少算多少。
+        最低金额只是保存设置。
 
-        幂等：带 `Idempotency-Key`。比对只看 `topUpAmount` 与 `minimumAmount`，不看 `otp`——验证码输错后重输、网络重试都用原键；同键同内容在验证码核验成功后的回放窗内重发返回首次结果，不会划两次；超出回放窗后按码已用 → `410`·206006，须重新发码再提交。改了金额或设置 → 换新键，沿用旧键 → `409`·908003；同键的上一次提交还在处理 → `409`·908002。
+        幂等：带 `Idempotency-Key`。比对只看 `topUpAmount` 与 `minimumAmount`，不看 `otp`——验证码输错后重输、网络重试都用原键；同键同内容在验证码核验成功后的回放窗内重发返回首次结果，不会划两次；超出回放窗后按码已用 → `410`·206006，须重新发码再提交。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -215,11 +210,11 @@ paths:
       x-required-privilege: account:reserve:create
       summary: 把准备金取回 Account Balance
       description: |
-        把退款准备金里的钱取回 Account Balance，之后随正常结算打到结算账户，不单独出款。不需要验证码。
+        把退款准备金里的钱取回 Account Balance。不需要验证码。
 
         `200` 表示已处理，看 `status`：`POSTED` 已划转；`REJECTED` 是准备金余额不够，没有划转。
 
-        幂等：带 `Idempotency-Key`。同键同金额重发返回首次结果，不会取两次；改了金额 → 换新键，沿用旧键 → `409`·908003；同键的上一次提交还在处理 → `409`·908002。
+        幂等：带 `Idempotency-Key`。同键同金额重发返回首次结果，不会取两次。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -314,7 +309,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 导出结算单列表（xlsx）
       description: |
-        按当前筛选、搜索与排序命中的全部结算单导出 Excel，不只是当前页；同步返回文件流。每张结算单一行，列与列表行的字段相同，另加一列商户名；末尾一行合计。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        按当前筛选、搜索与排序导出结算单 Excel，同步返回文件流。每张结算单一行，列与列表行的字段相同，另加一列商户名；末尾一行合计。
 
         服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小日期范围或增加筛选条件后重试。
       parameters:
@@ -326,11 +321,7 @@ paths:
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |
-            页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
-
-            响应带 `Content-Language` 的接口，实际用的语言以该头为准。
-
-            取不中时依次退到账号界面语言、商户语言；实际用的语言经 `Content-Language` 回。
+            页面当前的语言。取不中时依次退到账号界面语言、商户语言；实际用的语言经 `Content-Language` 回。
       responses:
         '200':
           $ref: '#/components/responses/XlsxFile'
@@ -430,7 +421,7 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 导出一张结算单（xlsx）
       description: |
-        一张结算单的 Excel：一个工作表是概要（商户名、币种、结算单号、结算日、交易期间、收款、退款、净销售额、手续费、出款额、状态、出款账户；还没出过款的结算单不填出款账户；收款（含结算锁定与释放）= `PAYMENT` − `SETTLEMENT_HOLD` + `SETTLEMENT_HOLD_RELEASE`，退款 = `REFUND` − `REFUND_REVERSAL`，收款减退款即净销售额，净销售额与手续费同 `Settlement` 的 `netSales` / `fee`），另一个是全部逐笔明细；同步返回文件流。明细行数超过单个工作表容量时分成多个工作表。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        一张结算单的 Excel：一个工作表是概要（商户名、币种、结算单号、结算日、交易期间、收款、退款、净销售额、手续费、出款额、状态、出款账户；还没出过款的结算单不填出款账户；收款（含结算锁定与释放）= `PAYMENT` − `SETTLEMENT_HOLD` + `SETTLEMENT_HOLD_RELEASE`，退款 = `REFUND` − `REFUND_REVERSAL`，收款减退款即净销售额，净销售额与手续费同 `Settlement` 的 `netSales` / `fee`），另一个是全部逐笔明细；同步返回文件流。明细行数超过单个工作表容量时分成多个工作表。
 
         服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；稍后重试。
 
@@ -443,11 +434,7 @@ paths:
             $ref: '#/components/schemas/SettlementId'
         - $ref: '#/components/parameters/AcceptLanguage'
           description: |
-            页面当前的语言（BCP-47 语言标记，可带权重列表，如 `zh-CN,zh;q=0.9,en;q=0.8`）。服务端在本接口支持的语言里取最接近的一种（如 `fr-CA` → `fr`）；按它渲染什么、取不中时退到哪种语言，见所在面的说明。
-
-            响应带 `Content-Language` 的接口，实际用的语言以该头为准。
-
-            取不中时依次退到账号界面语言、商户语言；实际用的语言经 `Content-Language` 回。
+            页面当前的语言。取不中时依次退到账号界面语言、商户语言；实际用的语言经 `Content-Language` 回。
       responses:
         '200':
           $ref: '#/components/responses/XlsxFile'
@@ -635,7 +622,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -1009,7 +996,7 @@ components:
 
         退款算在原订单所在的那一行，所以上月收款、本月退款的，会出现只有退款、`netSales` 为负的行。
 
-        信用卡交易由收单机构直接结给商户、平台不收手续费，不在对账单里。
+        信用卡交易不在对账单里。
       properties:
         service:
           $ref: '#/components/schemas/StatementService'
@@ -1239,6 +1226,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1246,6 +1235,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -1394,6 +1397,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     PositiveMoney:
       description: 正额金额（amount = 最小币种单位正非零整数字符串、currency 同 Money）；schema 化收口「> 0」。用于「划多少」类输入（资金划转额 / 阈值 / 退款额等），金额方向由具体业务操作表达、不用正负号表示；区别于 Money（可正可负，用于余额 / 分录 / 结算净额 / 回冲等账面值）。
       allOf:

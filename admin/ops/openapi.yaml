@@ -1,16 +1,10 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.6.3
+  version: 2.7.1
   contact:
     name: 管理后台 BFF
-  description: |
-    管理后台 React SPA 消费的运维与审计契约：操作审计查询（全局横查 `/audit-events`、商户详情页签 `/merchants/{merchantId}/audit-events`）、通知投递失败查询与重投（`/notification-deliveries`）、商户回调与平台回写的投递查询与重投（`/outbound-deliveries`）、批任务面板（`/batch-jobs`）。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
-
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
-    - 每个接口要的权限点见 `x-required-privilege`。
-    - 本面只有查询与命令，没有删除或清空操作记录的接口。
+  description: 管理后台 SPA 的运维与审计契约：操作审计、通知投递、对外投递、批任务、列表导出留痕。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -19,7 +13,7 @@ security:
 tags:
   - name: audit-events
     x-displayName: 操作审计
-    description: 全平台人的敏感操作记录，只读。
+    description: 全平台人的敏感操作记录，只读；另有页面生成下载前记一条列表导出的接口。
   - name: notification-deliveries
     x-displayName: 通知投递
     description: 邮件、微信模板消息的投递记录；发送失败的可人工重投。
@@ -38,11 +32,7 @@ paths:
       x-required-privilege: opscon:audit:view
       summary: 操作审计列表（筛选、分页，发生时间从新到旧）
       description: |
-        全平台的操作记录（全局横查），固定按发生时间从新到旧，可叠加下列筛选。商户详情的「本商户操作记录」页签用 `listMerchantAuditEvents`，同一商户、同一时间区间下两处结果相同。
-
-        **记了什么**：人在各端界面上做的敏感操作。权限检查被拒的尝试没有发生操作，不在其中；后台程序自己的动作也不在其中。
-
-        **看得到哪些**：与商户相关的记录（该商户用户的操作、代登期间的操作、后台用户对该商户的操作）只返回本人数据可见范围内的商户，操作主体的商户上下文与对象所属商户不同时，按对象所属商户判；对象所属商户看不到（范围外，或看不到的 KA）就不出；不涉及商户的记录（平台参数、公告、后台账号等）有本权限点即可看到。按一个不在范围内的商户筛选，结果为空。
+        全平台的操作记录（全局横查），固定按发生时间从新到旧。
       parameters:
         - name: from
           in: query
@@ -198,13 +188,11 @@ paths:
       x-required-privilege: opscon:merchant-audit:view
       summary: 一个商户的操作记录（商户详情的操作记录页签，含改动内容）
       description: |
-        商户详情「本商户操作记录」页签用。只返回与该商户相关的记录：该商户用户的操作、代登期间的操作、后台用户对该商户的操作；商户条件固定，不出其他商户与平台级对象的记录。同一时间区间下，结果与 `listAuditEvents` 按该商户筛选的结果相同。
+        只返回与该商户相关的记录，不出其他商户与平台级对象的记录。每条带改动内容（`changes`）。固定按发生时间从新到旧。
 
-        每条带改动内容（`changes`），页签展开单条不用再调详情接口。固定按发生时间从新到旧。
+        日期范围选填：`from` / `to` 两端一起传或都不传，只传一端、`to` 早于 `from` → `400`；都不传时从最新往前分页。不设最长跨度。
 
-        日期范围选填：`from` / `to` 两端一起传或都不传，只传一端、`to` 早于 `from` → `400`；都不传时从最新往前分页，可翻完这家商户的全部历史。本接口不套查询窗口上限，传了日期也不设最长跨度——这是对列表日期范围通用约定（两端必填、各读口设最长跨度）的例外：它只查一家商户。
-
-        商户在本人数据可见范围外或已删除 → `404`；已删除商户的记录照常可在 `listAuditEvents` 里查到。
+        商户在本人数据可见范围外或已删除 → `404`。
       parameters:
         - name: merchantId
           in: path
@@ -299,11 +287,9 @@ paths:
       x-required-privilege: opscon:notification:view
       summary: 通知投递记录列表（筛选、分页，建立时间从新到旧）
       description: |
-        邮件与微信模板消息的投递记录，固定按建立时间从新到旧。查发送失败的，按 `status=FAILED` 筛选。
+        邮件与微信模板消息的投递记录，固定按建立时间从新到旧。
 
         带商户的记录只返回本人数据可见范围内的商户；不带商户的（发给付款人的、入驻申请人的、后台用户本人的、运营内部地址的）有本权限点即可看到。
-
-        每行的 `redeliverable` 表示此刻能否对它重投，页面据此决定是否给出重投入口。
       parameters:
         - name: from
           in: query
@@ -386,18 +372,14 @@ paths:
       x-required-privilege: opscon:notification:create
       summary: 重投一条发送失败的通知
       description: |
-        对一条发送失败的记录重投：产生一条新的投递记录并返回它，新记录的 `redeliveryOfId` 指回原记录；原记录保持发送失败不变，此后带上 `redeliveredTo` 指向新记录。每次重投留下一条操作记录。
-
-        重投产生的记录连成一条链，只有链上最新一条能重投：新记录再发送失败，就对新记录重投，次数不限。
-
-        新记录发出前按当前的模板与接收方重新校验；仍不满足的（如模板还没修好），新记录同样落发送失败、不外发，原因见它的 `failureReason`。发送结果随后更新，重新读取列表可见。
+        对一条发送失败的记录重投：产生一条新的投递记录并返回它，新记录的 `redeliveryOfId` 指回原记录；原记录保持发送失败不变，此后带上 `redeliveredTo` 指向新记录。新记录也可能发送失败，原因见它的 `failureReason`。
 
         **什么时候拒绝**：
 
-        - 这条记录不是发送失败、已经被重投过（不是链上最新一条，含他人同时发起的），或承载一次性凭据（验证码、一次性链接：随通知事件投递、不供人工重投，由用户重新发起），或是礼卡凭证邮件（不供人工重投，由商户在商户后台重发）→ `409`·`308105`，不产生新记录。重读列表；要再重投，对链上最新一条操作。
+        - `409`·`308105` 这条记录此刻不能重投（`redeliverable` 为 `false`，含他人刚重投过）；不产生新记录。
         - 记录不存在，或不在本人数据可见范围内 → `404`。
 
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的记录。同键重发返回首次产生的新记录；同键用于另一条记录 → `409`·`908003`；首次请求还在处理 → `409`·`908002`，稍后同键重发。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的记录。
       parameters:
         - name: deliveryId
           in: path
@@ -439,11 +421,11 @@ paths:
       x-required-privilege: opscon:notification:create
       summary: 按筛选条件批量重投发送失败的通知
       description: |
-        对命中筛选条件、发送失败且是链上最新一条的记录逐条重投，每条各产生一条新的投递记录，规则同 `redeliverNotification`；命中集合里不能重投的记录跳过、不受影响。返回本次产生的新记录条数。整批留下一条操作记录。
+        对命中筛选条件、发送失败且是链上最新一条的记录逐条重投，每条各产生一条新的投递记录，规则同 `redeliverNotification`；命中集合里不能重投的记录跳过。返回本次产生的新记录条数。
 
-        筛选条件与 `listNotificationDeliveries` 相同、状态固定为发送失败；日期范围同列表，两端都要给。数据范围同列表。
+        筛选条件与 `listNotificationDeliveries` 相同、状态固定为发送失败；日期范围与数据范围同列表。
 
-        **幂等**：`Idempotency-Key`。同键同请求体重发返回首次结果、不再重投；同键改请求体 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -604,16 +586,16 @@ paths:
       x-required-privilege: opscon:delivery:create
       summary: 对死信任务人工重投一次
       description: |
-        在原任务上发起一次新的尝试，标为人工触发，不另建任务。报文内容与签名方式与自动尝试相同，商户按事件身份去重。目标地址按与自动尝试相同的规则判定，命中拒投规则的不发出请求，这次尝试记为失败。每次人工重投留下一条操作记录。
+        在原任务上发起一次新的尝试，标为人工触发，不另建任务。目标地址命中拒投规则的不发出请求，这次尝试记为失败。
 
-        受理后返回任务当前状态；尝试结果随后更新，重新读取详情可见。这次尝试成功则任务变为已送达，失败则回到死信。
+        受理后返回任务当前状态。这次尝试成功则任务变为已送达，失败则回到死信。
 
         **什么时候拒绝**：
 
         - 任务不在死信（已送达、仍在自动重试中，或人工重投正在进行）→ `409`·`308106`，不新增尝试。
         - 任务不存在，或不在本人数据可见范围内 → `404`。
 
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的任务。同键重发返回首次受理的结果；同键用于另一个任务 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的任务。
       parameters:
         - name: deliveryId
           in: path
@@ -653,9 +635,7 @@ paths:
       x-required-privilege: opscon:batch:view
       summary: 批任务列表（各带最近一次执行）
       description: |
-        各服务登记的全部批任务，每个带最近一次执行；从没执行过的不带 `latestExecution`。执行状态以所属服务为准，重新读取即为最新。
-
-        批任务的集合、展示名与所属服务取自管理后台在代码里声明的任务目录，从没执行过的任务也在列；最近一次执行取自所属服务。
+        各服务登记的全部批任务，每个带最近一次执行；从没执行过的不带 `latestExecution`。
       responses:
         '200':
           description: OK
@@ -748,17 +728,17 @@ paths:
       x-required-privilege: opscon:batch:manage
       summary: 触发一次执行
       description: |
-        让所属服务立即执行一次该批任务。受理后返回这次执行（通常是启动中）；执行进度以所属服务为准，重新读取可见。每次触发留下一条操作记录。
+        让所属服务立即执行一次该批任务，受理后返回这次执行。
 
-        **参数**：可在请求体 `parameters` 里给这次执行带参数（如日期区间、出款文件）。不带请求体、不带 `parameters` 或 `parameters` 为空对象，都是不带参数。任务接受哪些参数名、各取什么格式由所属服务按任务声明并校验，本面不枚举；不接受参数的任务不带参数照常执行一次。
+        **参数**：不带请求体、不带 `parameters` 或 `parameters` 为空对象，都是不带参数。任务接受哪些参数名、各取什么格式由所属服务按任务声明并校验。
 
         **什么时候拒绝**：
 
-        - 该任务不接受参数却带了参数、参数名未声明、值不合该参数声明的格式，或不满足该任务对参数组合的约束 → `400`·`904001`，`details` 指到 `parameters.<参数名>`，不启动。
-        - 该任务已有一次执行在进行，所属服务不再启动新的 → `409`·`308108`。
+        - `400`·`904001` 参数不合该任务的声明，`details` 指到 `parameters.<参数名>`；不启动。
+        - 该任务已有一次执行在进行 → `409`·`308108`。
         - 批任务不存在 → `404`。
 
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的批任务 + 请求体。同键同请求重发返回首次受理的执行、不再触发；同键用于另一个批任务或参数不同 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的批任务 + 请求体。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -806,15 +786,15 @@ paths:
       x-required-privilege: opscon:batch:manage
       summary: 重启一次失败或已停止的执行
       description: |
-        让所属服务从这次执行上次停下的地方继续跑，产生一次新的执行。受理后返回这次新执行（通常启动中）；原执行保持原状态；执行进度以所属服务为准，重新读取可见。每次重启留下一条操作记录。
+        让所属服务从这次执行上次停下的地方继续跑，产生一次新的执行，受理后返回它；原执行保持原状态。
 
         **什么时候拒绝**：
 
-        - 这次执行不是失败或已停止（如已成功、仍在执行），或已有更晚的执行在续跑它，或它的失败是由所属服务的已放弃 / 状态不明归并来的（见 `BatchExecutionStatus`），所属服务不受理 → `409`·`308107`，状态不变。
-        - 该任务已有一次执行在进行，所属服务不产生新的执行 → `409`·`308108`。
+        - `409`·`308107` 这次执行此刻不能重启（`restartable` 为 `false`）；状态不变。
+        - 该任务已有一次执行在进行 → `409`·`308108`。
         - 批任务或执行不存在 → `404`。
 
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的执行。同键重发返回首次受理的结果；同键用于另一次执行 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的执行。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -854,16 +834,14 @@ paths:
       x-required-privilege: opscon:batch:manage
       summary: 取消一次进行中的执行
       description: |
-        让所属服务停下这次执行。受理后返回这次执行（停止中）；停下后为已停止，重新读取可见。每次取消留下一条操作记录。
+        让所属服务停下这次执行，受理后返回这次执行（停止中）；停下后为已停止。对停止中的执行再提交照常受理、什么都不变。
 
         **什么时候拒绝**：
 
-        - 这次执行不在启动中、执行中或停止中，所属服务不受理 → `409`·`308107`，状态不变。
+        - 这次执行不在启动中、执行中或停止中 → `409`·`308107`，状态不变。
         - 批任务或执行不存在 → `404`。
 
-        对停止中的执行再提交照常受理、什么都不变。
-
-        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的执行。同键重发返回首次受理的结果；同键用于另一次执行 → `409`·`908003`；首次请求还在处理 → `409`·`908002`。
+        **幂等**：`Idempotency-Key`，作用域 = 键 + 路径里的执行。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -883,6 +861,46 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308107
+  /list-export-records:
+    post:
+      tags:
+        - audit-events
+      operationId: createListExportRecord
+      x-required-privilege: session
+      summary: 页面生成下载前记一条列表导出
+      description: |
+        记下这次页面生成下载的操作人、表名、行数与列名，进操作审计。返回 `204` 才可生成文件。
+
+        **什么时候拒绝**：
+
+        - 请求体缺字段或超出长度、个数、取值范围 → `400`，不记。
+        - 本人一小时内的列表导出与下载次数已到上限（与各服务端导出接口共用一个计数）→ `429`·`906004`，不记。
+        - 记不上 → `5xx`。
+
+        **幂等**：不挂 `Idempotency-Key`；重复调一次就多记一条。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListExportRecordRequest'
+            example:
+              list: /institutions/:id
+              rowCount: 12
+              columns:
+                - 商户号
+                - 商户名称
+                - 状态
+                - 签约日期
+                - BD
+      responses:
+        '204':
+          description: 已记，可以生成文件
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
 components:
   securitySchemes:
     cookieAuth:
@@ -1078,7 +1096,7 @@ components:
         redeliveredTo:
           allOf:
             - $ref: '#/components/schemas/NotificationDeliveryId'
-          description: 这条发送失败的记录已被重投时返回，指向重投产生的新记录；有它就不是链上最新一条，不能再对本条重投。
+          description: 这条发送失败的记录已被重投时返回，指向重投产生的新记录。
         redeliverable:
           type: boolean
           description: 此刻能否对本条重投：链上最新一条、发送失败、不承载一次性凭据（验证码、一次性链接）且不是礼卡凭证邮件时为 `true`。为 `false` 时 `redeliverNotification` 会被拒。
@@ -1332,6 +1350,33 @@ components:
           allOf:
             - $ref: '#/components/schemas/BatchExecution'
           description: 最近一次执行。从没执行过时不返回。
+    ListExportRecordRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - list
+        - rowCount
+        - columns
+      properties:
+        list:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: 表名：当前页面的路由（不含查询串），含数字的路径段一律换成 `:id`。同一页面上的几张表用同一个表名。
+        rowCount:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          description: 要生成的文件的行数。
+        columns:
+          type: array
+          minItems: 1
+          maxItems: 60
+          items:
+            type: string
+            minLength: 1
+            maxLength: 40
+          description: 文件的列名：页面上可见列的表头文字，不含操作列。
     LocalDate:
       type: string
       format: date
@@ -1401,6 +1446,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -1408,6 +1455,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     MerchantCode:
       type: string
       minLength: 1
@@ -1549,6 +1610,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     Timestamp:
       type: string
       format: date-time

@@ -1,18 +1,16 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.7.1
+  version: 2.8.1
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的商户与入驻契约：登录者能进的商户（列表、新建关联商户、删除未激活的关联商户）与每个商户的入驻申请（加载、分步保存、上传文档、提交审核）。各步的候选集取系统契约的 `/config/*`；切换当前商户见认证契约的 `switchCurrentMerchant`。
-    浏览器持 httpOnly 会话 cookie，字段类型与校验规则以本 spec 各字段为准。
 
-    **幂等 / CSRF 口径**：
+    **幂等口径**：
 
     - 新建关联商户挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；删除关联商户天然幂等、不挂。
     - 入驻申请的分步保存（PUT）与提交（重放命中已提交态返回相同结果）天然幂等，不挂；文档上传非幂等，每次产生新 `fileId`。
-    - cookieAuth 的非安全方法一律带 `X-CSRF-Token`。
 
     **按路径定位商户**：入驻申请按路径里的 `merchantId` 定位（一个商户一张入驻申请），不看会话的当前商户：首次入驻取 `getCurrentSession` 的 `merchantId`，关联商户取 `createMerchant` 返回或商户列表里的 `merchantId`。商户须是登录者名下的商户（登录者所属的商户，及其所属主商户名下的关联商户，再加登录者登记为 Owner 的商户所在的整组），已删除 → `404`；入驻被拒、已冻结、关户的商户不在商户列表里，但申请仍可读。
 servers:
@@ -36,10 +34,9 @@ paths:
       x-required-privilege: session
       summary: 商户列表（顶栏切换器、启动链路）
       description: |
-        登录者能进的商户：Owner 是自己登记的商户及其所在组的全部商户（同一主商户之下各商户登记的 Owner 都算）；主商户的员工是主商户加它名下的全部关联商户（切过去用同一个角色）；关联商户的员工只有本商户。再排除已删除、已冻结、关户和入驻被拒的。主商户在前，关联商户在后，各按创建时间从早到晚排；Owner 名下可以有不止一个主商户。关联商户用 `parentMerchantId` 指向它的主商户；工作人员代为建档的商户（主商户或关联商户都可能）`assistedOnboarding = true`。
-        被拒的商户不在本列表，但它的入驻申请仍可按 `merchantId` 读。
+        登录者能进的商户：Owner 是自己登记的商户及其所在组的全部商户（同一主商户之下各商户登记的 Owner 都算）；主商户的员工是主商户加它名下的全部关联商户（切过去用同一个角色）；关联商户的员工只有本商户。再排除已删除、已冻结、关户和入驻被拒的。主商户在前，关联商户在后，各按创建时间从早到晚排；Owner 名下可以有不止一个主商户。
 
-        排除之后，主商户、关联商户各按上面的顺序取前 1000 个，入驻中的商户也计在内，排除掉的不占名额。当前商户若未被排除、但排在它那一段的 1000 个之外，另外照样列在它按序的位置，不占这 1000 个；所以列表至多是主商户 1000 个、关联商户 1000 个，再加排在外面的当前商户 1 个。没列出的商户仍可切换（`switchCurrentMerchant` 按会话能进的商户判，不受本列表主商户、关联商户各只列前 1000 个的限制）。
+        排除之后，主商户、关联商户各按上面的顺序取前 1000 个，入驻中的商户也计在内，排除掉的不占名额。当前商户若未被排除、但排在它那一段的 1000 个之外，另外照样列在它按序的位置，不占这 1000 个。没列出的商户仍可切换（`switchCurrentMerchant` 不受这 1000 个的限制）。
 
         - 启用的商户（已激活、未冻结、未关户；冻结与关户的已在上面排除）`status` 为 `ACTIVE`；未激活的返回入驻申请的状态（`DRAFT` / `UNDER_REVIEW` / `MORE_INFO_REQUIRED`）。
         - 主子关系按此刻算：关联商户被运营解绑后即成为主商户、不再带 `parentMerchantId`，主商户的员工随即不再能进入它。
@@ -91,12 +88,12 @@ paths:
 
         - 只有 Owner 能调，其他人 → 403。
         - 以会话当前商户为发起商户：当前商户未激活或不可访问 → `409`·208022。
-        - 新商户一律挂在当前商户所属的主商户下面（当前商户是主商户时就是它自己），Owner 同主商户。
+        - 新商户挂在当前商户所属的主商户下面（当前商户是主商户时就是它自己），Owner 同主商户。
         - 所属主商户已冻结 → `409`·208054，不建商户也不建申请。
         - `BRANCH` 按主商户的资料预填，`NEW_LEGAL_ENTITY` 只预填 Contact 步（含推荐来源）与本请求里的字段；预填结果在入驻向导读申请时返回。
         - `country` 与 `currency` 须是 `/config/currencies` 里的一条组合，否则 400。
 
-        幂等：必带 `Idempotency-Key`。同键 + 同请求体重发返首次结果、不会重复建商户；改了请求体就必须换新键，沿用旧键改内容 → `409`·908003。
+        幂等：必带 `Idempotency-Key`。同键 + 同请求体重发返首次结果、不会重复建商户。
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/CsrfToken'
@@ -446,7 +443,7 @@ paths:
       summary: 提交审核
       description: |
         校验全部步骤与必传文档（营业执照、Owner 证件、Void Cheque；选了线下方式时加门店内照、外照；Country 在 `/config/settlement` 的 `bankAccountTypes` 无条目时不要 Void Cheque、`204002` 不因它触发）后，申请从 `DRAFT` / `MORE_INFO_REQUIRED` 进入 `UNDER_REVIEW`，同时清空待补项。
-        首次提交发「申请已收到」邮件，补料重提不发。提交时先做开通准备（按所选支付方式建签约与费率），成功后申请才进入 `UNDER_REVIEW`；开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。申请已是 `UNDER_REVIEW` 时再次提交返回 `204`、不做任何事、不重发邮件。
+        开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。申请已是 `UNDER_REVIEW` 时再次提交返回 `204`、不做任何事。
 
         错误码：
 
@@ -454,7 +451,8 @@ paths:
         - `204002` 必传文档不全，`details` 指到 `documents.<docKey>`。
         - `204017` 结算周期不在候选内。
         - `208003` 申请状态不可提交。
-        - `208046` 工作人员代为建档的申请（`assistedOnboarding` 为 true）不在这里提交，由 Owner 在确认邮件里的确认页签署。
+        - `208046` 工作人员代为建档的申请（`assistedOnboarding` 为 true）不在这里提交。
+        - `208076` 该申请无法受理（资料校验通过之后判）：申请不变；不带原因与命中内容。
       parameters:
         - $ref: '#/components/parameters/MerchantId'
         - $ref: '#/components/parameters/CsrfToken'
@@ -469,6 +467,7 @@ paths:
         - 204017
         - 208003
         - 208046
+        - 208076
 components:
   securitySchemes:
     cookieAuth:
@@ -476,7 +475,7 @@ components:
       in: cookie
       name: __Host-msession
       description: |
-        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`；`__Host-` 前缀强制 Secure + Path=/ + 无 Domain，杜绝子域注入）。
+        商户后台 BFF 服务端会话 cookie（`httpOnly` + `Secure` + `SameSite=Lax`）。
 
         浏览器只持此会话 cookie、不持后端 token。会话裁决商户 scope（当前商户从会话取、不信请求体）。
 
@@ -714,6 +713,8 @@ components:
       required:
         - category
         - value
+        - subjectName
+        - reasonCategory
       properties:
         category:
           $ref: '#/components/schemas/BlocklistCategory'
@@ -721,6 +722,20 @@ components:
           type: string
           minLength: 1
           description: 命中的那一项的值。
+        subjectName:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 该项所在名单项的主体名称。
+        reasonCategory:
+          type: string
+          enum:
+            - HIGH_RISK
+            - FROZEN
+            - PROHIBITED_RECORD
+            - FRAUD
+            - OTHER
+          description: 该项所在名单项的禁入原因类别（同风控契约 `MerchantBlocklistReason`）：`HIGH_RISK` 高风险 / `FROZEN` 冻结 / `PROHIBITED_RECORD` 违禁记录 / `FRAUD` 欺诈 / `OTHER` 其他。
     LocalDate:
       type: string
       format: date
@@ -869,6 +884,32 @@ components:
               description: 删除员工因名下仍有商户被拒时，挡住删除的商户（含子商户）的商户码（页面据此列出还要改派哪些商户）；操作人看不到的 KA 商户不列，全不可见时不带此键。
               items:
                 $ref: '#/components/schemas/MerchantCode'
+            signatureChangedItems:
+              type: array
+              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              items:
+                type: string
+                enum:
+                  - feeTerms
+                  - settleCurrency
+                  - entity
+            attributionReviewCause:
+              type: string
+              enum:
+                - parent_bd_differs
+                - partner_differs
+              description: 子商户发起确认须先填归属申请原因而没填时，要填的缘由：`parent_bd_differs` 主商户另有归属销售而不是子商户的 / `partner_differs` 所属机构不同。
+            parentMerchantCode:
+              $ref: '#/components/schemas/MerchantCode'
+              description: 子商户发起确认须先填归属申请原因而没填时，主商户的商户码（主商户在不在操作者数据范围内都带）。
+            parentMerchantName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户的名称（在不在范围内都带）。
+            parentBdName:
+              type: string
+              minLength: 1
+              description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     MerchantId:
       type: string
       minLength: 1
@@ -899,14 +940,17 @@ components:
       description: 电话号码，**国际格式整串**（`+` + 国家码 + 正文号，如 `+16045550123`）——**一个字段装完，没有独立的区号字段**。 上界 16 = `+` 加最多 15 位数字（国际号码总长上限）；**服务端只校验这一条通用规则 + 区号在白名单内**， **不按区号分别限长**。前端按所选区号收窄输入位数属输入体验、不是契约约束。 渲染「区号下拉 + 号码框」两个控件时，用前端参考数据里的区号表做**最长前缀匹配**拆分本串。
     ContactStep:
       type: object
-      description: Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料；哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
+      description: |
+        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；代客建档为已有主商户建的子商户，读写的是它自己的联系信息，没填的项回显 Owner 的。
+
+        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
       properties:
         email:
           type: string
           format: email
           readOnly: true
-          description: Owner 登录邮箱，只读、不提交。
+          description: Owner 登录邮箱（新建商户首次签署前为申请上记的联系人邮箱），只读、不提交。
         firstName:
           type: string
           maxLength: 128
@@ -915,7 +959,7 @@ components:
           maxLength: 128
         businessTitle:
           type: string
-          maxLength: 64
+          maxLength: 100
           description: 职务文本。预设 Business Owner / Manager / Employee 可直选；选 Other 时提交用户填写的自定义文本，不提交字面 "Other"。
         phone:
           allOf:
@@ -1324,7 +1368,7 @@ components:
           maxLength: 256
         city:
           type: string
-          maxLength: 64
+          maxLength: 100
         province:
           type:
             - string
@@ -1379,7 +1423,7 @@ components:
       description: |
         Step 4 Settlement。
 
-        - `refundPin` + `confirmRefundPin` / `bankAccount.accountNumber` 均 write-only 输入、绝不在响应回明文；read 走掩码 + 已填标志（`bankAccount.accountNumberMasked` / `accountNumberSet` / `refundPinSet`）供跨设备恢复。
+        - `refundPin` + `confirmRefundPin` / `bankAccount.accountNumber` 均 write-only 输入、绝不在响应回明文；read 走掩码 + 已填标志（`bankAccount.accountNumberMasked` / `accountNumberSet` / `refundPinSet`）。
         - `refundPin` 两者须一致否则 400（格式见 `RefundPin`）。
         - Legal Business Name 的核对回显由前端直接读 `steps.business.legalBusinessName`（不重复为独立字段）。
         - Business 步所填 Country 在 `/config/settlement` 的 `bankAccountTypes` 里无条目（平台不对该国商户出款）时，本步不采集 `bankName` / `bankAccount` / `settlementCycle` / `storeId`，只收 Refund PIN。
@@ -1496,17 +1540,17 @@ components:
 
         | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
         |---|---|---|---|
-        | `onboarding_document` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（含身份与银行资料，仅授权主体可取） |
-        | `void_cheque` | PNG / JPEG / PDF | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `store_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址（仅授权主体可取） |
-        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 每次取用现签一个短时效地址 |
-        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效稳定的公开地址（要展示给外部访客） |
-        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
-        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效稳定的公开地址（渲染给付款人） |
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `store_photo` | PNG / JPEG | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
 
-        **短时效地址不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址可直接放进页面。
+        **短时效地址每次取用现签，不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址稳定，可直接放进页面。
       enum:
         - onboarding_document
         - void_cheque
