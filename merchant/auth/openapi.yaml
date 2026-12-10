@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.14.1
+  version: 2.14.2
   contact:
     name: 商户后台 BFF
   description: |
@@ -795,8 +795,8 @@ paths:
 
         错误码：
 
-        - `206018` 链接无效：令牌不存在、已过期、已被新的确认邮件顶掉、已作废、已提异议，或这份申请已撤回。各情形同一外观、不返回任何申请资料。
-        - `206022` 链接已使用：这次确认 Owner 已签署（不论链接是否已过期）。不返回任何申请资料。
+        - `206018` 链接无效：令牌不存在、已过期、已被新的确认邮件顶掉、没签过就已作废、已提异议，或这份申请已撤回。各情形同一外观、不返回任何申请资料。
+        - `206022` 链接已使用：这次确认 Owner 已签署（不论链接是否已过期，签署后因改了资料作废的也算）。不返回任何申请资料。
       security:
         - onboardingConfirmationToken: []
       responses:
@@ -1305,7 +1305,7 @@ components:
         ownerName:
           type: string
           minLength: 1
-          description: 联系人姓名（新建商户首次签署前为申请上记的联系人），名与姓以一个空格连接，没有名时只给姓。
+          description: 联系人姓名（新建商户首次签署前为申请上记的联系人；子商户逐项取它自己的联系信息，没填的取 Owner 的，与合同上的联系人同一读法），名与姓以一个空格连接，没有名时只给姓。
         ownerEmail:
           type: string
           format: email
@@ -2112,7 +2112,7 @@ components:
     ContactStep:
       type: object
       description: |
-        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；代客建档为已有主商户建的子商户，读写的是它自己的联系信息，没填的项回显 Owner 的。
+        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；代客建档为已有主商户建的子商户，读写的是它自己的联系信息，没填的项回显 Owner 的（管理后台向导里四项必填，回显只对没经向导填过的子商户起作用）。
 
         哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
