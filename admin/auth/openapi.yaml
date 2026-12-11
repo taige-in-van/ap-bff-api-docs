@@ -820,7 +820,7 @@ paths:
       x-required-privilege: session
       summary: 重绑验证器第 1 步（输当前验证器动态码，换发新密钥）
       description: |
-        校验后作废原验证器绑定，生成新密钥，返回二维码内容与手输密钥；再调 `confirmMfa` 完成重绑。重新调用会换发新密钥、覆盖上一份未确认的。
+        校验后生成新密钥，返回二维码内容与手输密钥；原验证器绑定仍有效，再调 `confirmMfa` 确认成功才换成新的，放弃则原绑定不变。重新调用会换发新密钥、覆盖上一份未确认的。
 
         按本人此刻的绑定状态只传一项：
 
@@ -878,7 +878,7 @@ paths:
       x-required-privilege: session
       summary: 重绑验证器第 2 步（输新验证器上的动态码，生效）
       description: |
-        提交新验证器上的一次 6 位动态码，码对即完成重绑。
+        提交新验证器上的一次 6 位动态码，码对即完成重绑，本人全部受信浏览器撤销。
 
         **什么时候拒绝**：
 
@@ -1275,7 +1275,7 @@ components:
         mfaEnrolled:
           type: boolean
           readOnly: true
-          description: 验证器是否已绑定。重绑第 1 步之后、第 2 步之前为 `false`。
+          description: 验证器是否已绑定。重绑第 1 步之后、第 2 步之前仍为 `true`。
         wecom:
           $ref: '#/components/schemas/WechatBindingSummary'
           readOnly: true
@@ -1541,7 +1541,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；签署后又发了确认、商户还没签，或改了又改回原值的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
