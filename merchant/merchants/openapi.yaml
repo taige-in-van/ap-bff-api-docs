@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.8.1
+  version: 2.9.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -272,8 +272,8 @@ paths:
         `mode=next` 校验本步完整后保存；`mode=draft` 只校验已填字段的格式、放宽必填。`settlement` 的银行账户组（银行名、制式与制式全部字段含账号）不齐时不保存该组，`storeId` 随组；账号为只写字段，已保存（`accountNumberSet = true`）且本次未传时沿用已存值、其余字段以本次提交为准。
         请求体恰含一个步骤键，且须与 path 的 `{step}` 一致。完整性按已存值叠加本次提交判定，只写字段（银行账号、Refund PIN）按 `accountNumberSet` / `refundPinSet` 判。Business 步所填 Country 在 `/config/settlement` 的 `bankAccountTypes` 里无条目（平台不对该国商户出款）时，`settlement` 步只收 `refundPin` / `confirmRefundPin`，`bankName` / `bankAccount` / `settlementCycle` / `storeId` 不传（传了 → 400 `204001`），完整性只看 `refundPinSet`。
 
-        - `business`：Currency × Country 须是 `/config/currencies` 里的有效组合；改了币种后 Services 已选方式不在新币种候选内的，在下次保存 Services 时报错。`business` 步改了 `country`，且已存结算银行账户的制式与新国家的制式不同（含新国家无条目）时，该账户整组视为未填：读申请不再返回 `bankAccount` / `bankName` / `storeId`，`settlement` 步要重填。
-        - `services`：所选方式须在 Business 步所选结算币种的候选内；选了线上方式时，Business 的 `typeOfOnlineService` 必填、为 `WEBSITE` 时 `websiteUrl` 必填，缺了在 `details` 里指向 `business.*`。
+        - `business`：未传的字段保持原值。Currency × Country 须是 `/config/currencies` 里的有效组合；改了币种后 Services 已选方式不在新币种候选内的，在下次保存 Services 时报错。`mode=next` 时，Services 已选线上方式的，`typeOfOnlineService` 必填、为 `WEBSITE` 时 `websiteUrl` 必填。`business` 步改了 `country`，且已存结算银行账户的制式与新国家的制式不同（含新国家无条目）时，该账户整组视为未填：读申请不再返回 `bankAccount` / `bankName` / `storeId`，`settlement` 步要重填。
+        - `services`：所选方式须在已存结算币种（`business.currency`）的候选内。
         - `settlement`：两次 Refund PIN 须一致。
         - `documents`：按 docKey 绑定上传得到的 `fileId`，未传的 docKey 保持原绑定，传 `null` 移除。其他材料只收 `docOther1` / `docOther2`，带了 `docOther3`–`docOther5`（含 `null`）→ 400 `204001`，已有的第 3–5 份原样保留。门店内照、外照在 Services 选了线下方式时才必传；Business 步所填 Country 在 `bankAccountTypes` 无条目时 `docVoidCheque` 不必传。
 
@@ -440,17 +440,22 @@ paths:
         - application
       operationId: submitOnboardingApplication
       x-required-privilege: owner
-      summary: 提交审核
+      summary: 提交（发起商户确认；签后未改的补料或同主体关联商户直接进审核）
       description: |
-        校验全部步骤与必传文档（营业执照、Owner 证件、Void Cheque；选了线下方式时加门店内照、外照；Country 在 `/config/settlement` 的 `bankAccountTypes` 无条目时不要 Void Cheque、`204002` 不因它触发）后，申请从 `DRAFT` / `MORE_INFO_REQUIRED` 进入 `UNDER_REVIEW`，同时清空待补项。
-        开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。申请已是 `UNDER_REVIEW` 时再次提交返回 `204`、不做任何事。
+        校验全部步骤与必传文档（营业执照、Owner 证件、Void Cheque；选了线下方式时加门店内照、外照；Country 在 `/config/settlement` 的 `bankAccountTypes` 无条目时不要 Void Cheque、`204002` 不因它触发）后：
+
+        - 待补料的申请，最近一次确认已签署、签后没改过签署关键字段的：申请从 `MORE_INFO_REQUIRED` 进入 `UNDER_REVIEW`，同时清空待补项。开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。
+        - 关联商户与主商户为同一公司主体（法定名相同，主商户有注册号时注册号也相同）、且 Owner 就是主商户的 Owner、提交的人是这张申请所属商户登记的 Owner（同组的其他 Owner 提交的照签）的：不用签署，申请直接进入 `UNDER_REVIEW`，不发确认邮件；开通准备暂时没做成回 `503`，申请不变，重发即可。
+        - 其余（首次提交，或签后改过签署关键字段的补料重提）：生成合同，向 Owner 登录邮箱发确认邮件，申请状态不变；Owner 在确认页签署后申请才进入 `UNDER_REVIEW`。再次提交换发一封新的确认邮件，旧链接失效。
+
+        以上结果都回 `204`，页面重读申请区分：进了审核的 `status` 为 `UNDER_REVIEW`，等签的带 `pendingConfirmation`。申请已是 `UNDER_REVIEW` 时再次提交返回 `204`、不做任何事。
 
         错误码：
 
         - `204001` 字段缺失或格式错，`details` 逐项指到 `<step>.<field>`。
         - `204002` 必传文档不全，`details` 指到 `documents.<docKey>`。
         - `204017` 结算周期不在候选内。
-        - `208003` 申请状态不可提交。
+        - `208003` 申请状态不可提交；或其间资料被改，已不是同一主体。重读申请后再提交。
         - `208046` 工作人员代为建档的申请（`assistedOnboarding` 为 true）不在这里提交。
         - `208076` 该申请无法受理（资料校验通过之后判）：申请不变；不带原因与命中内容。
       parameters:
@@ -458,7 +463,7 @@ paths:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
-          description: 已提交
+          description: 已提交：已发确认邮件，或已进入审核
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
@@ -584,7 +589,7 @@ components:
         - services
         - settlement
         - documents
-      description: 向导步骤标识，按向导顺序排列。
+      description: 向导步骤标识。
     Application:
       type: object
       description: 一个商户的入驻申请。Refund PIN 与银行账号明文只写、不在此出现。
@@ -609,7 +614,7 @@ components:
         assistedOnboarding:
           type: boolean
           readOnly: true
-          description: true = 工作人员代为建档的申请：向导整份只读，不能分步保存或提交（`208046`），签署在确认邮件里的确认页完成。
+          description: true = 工作人员代为建档的申请：向导整份只读，不能分步保存或提交（`208046`）。
         entryMode:
           type: string
           enum:
@@ -632,6 +637,24 @@ components:
             type: string
         steps:
           $ref: '#/components/schemas/ApplicationSteps'
+        terms:
+          $ref: '#/components/schemas/ApplicationTermsStep'
+          description: 申请上的议价条款，只读，按存的整组返回（含未选支付方式上的行）；未录入时不返回本键。
+        pendingConfirmation:
+          type: object
+          additionalProperties: false
+          readOnly: true
+          description: 最近一次确认链接还在等签、未过期时才返回。
+          required:
+            - sentAt
+            - expiresAt
+          properties:
+            sentAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 发出确认链接的时刻。
+            expiresAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 确认链接到期的时刻。
         missingFields:
           type: array
           readOnly: true
@@ -886,7 +909,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；签署后又发了确认、商户还没签，或改了又改回原值的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -986,12 +1009,12 @@ components:
         - wechat_instore
     ServicesStep:
       type: object
-      description: Services 步（向导第 3 步）；至少选 1 个支付方式——该 ≥1 是提交完整性、不是本形状的约束：由服务端在 `mode=next` 校验，草稿态可为空。
+      description: Services 步；至少选 1 个支付方式——该 ≥1 是提交完整性、不是本形状的约束：由服务端在 `mode=next` 校验，草稿态可为空。
       additionalProperties: false
       properties:
         selectedPaymentMethods:
           type: array
-          description: 选中的支付方式目录码，须在 Business 步所选结算币种的候选内。数组整组置换，草稿态允许 `[]`。
+          description: 选中的支付方式目录码，须在已存结算币种（`business.currency`）的候选内。数组整组置换，草稿态允许 `[]`。
           items:
             $ref: '#/components/schemas/PaymentMethod'
     OwnershipType:
@@ -1289,6 +1312,77 @@ components:
           $ref: '#/components/schemas/SettlementStepRead'
         documents:
           $ref: '#/components/schemas/DocumentsStepRead'
+    FeeRateEntryPoint:
+      type: string
+      enum:
+        - plugin_shopify
+        - plugin_allvalue
+      description: 费率专用行所属的插件入口。AllValue 小红书单不设专用费率行，按 AllValue 费率加商户的小红书上浮计费，卡类不加上浮。
+    FeeRateWrite:
+      type: object
+      additionalProperties: false
+      description: 写入商户费率时给出的费率：比例费率、固定单笔费与固定费免收截止日。
+      required:
+        - percentageRate
+        - fixedFee
+      properties:
+        percentageRate:
+          type: string
+          pattern: ^0(\.[0-9]{1,4})?$
+          description: 比例费率，小数、最多四位小数（即百分数两位，`0.0225` = 2.25%）；须大于 0，为 0 → 通用 `400`。
+          examples:
+            - '0.022'
+        fixedFee:
+          type: string
+          pattern: ^[0-9]+$
+          description: 固定单笔费，商户结算币种最小单位整数串；没有为 `0`。
+          examples:
+            - '30'
+        fixedFeeWaivedUntil:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 固定单笔费免收截止日（含）；不带 = 不免。
+    ApplicationFeeTerm:
+      type: object
+      additionalProperties: false
+      required:
+        - paymentMethod
+        - rate
+      properties:
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        entryPoint:
+          allOf:
+            - $ref: '#/components/schemas/FeeRateEntryPoint'
+          description: 专用行所属的插件入口；不带即通用行。
+        rate:
+          $ref: '#/components/schemas/FeeRateWrite'
+    BillingModel:
+      type: string
+      enum:
+        - standard
+        - postpaid
+      description: 手续费结算模式：`standard` 轧差（从结算款里扣）、`postpaid` 月结。
+    ApplicationTermsStep:
+      type: object
+      description: |
+        入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
+
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
+        - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
+        - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
+        - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
+      additionalProperties: false
+      properties:
+        feeTerms:
+          type: array
+          description: 约定费率，一行一个支付方式（或其插件入口专用行）。
+          items:
+            $ref: '#/components/schemas/ApplicationFeeTerm'
+        billingModel:
+          allOf:
+            - $ref: '#/components/schemas/BillingModel'
+          description: 手续费结算模式；不传 = 未约定（效果见上）。
     OnboardingMissingField:
       type: string
       description: |
@@ -1340,7 +1434,7 @@ components:
         - documents.docOther5
     BusinessStep:
       type: object
-      description: Business 步（向导第 2 步）。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在 Services 步保存与提交时校验）。
+      description: Business 步（Currency 与 Country 两项在向导 Services 页页首填写，随本步保存）。Currency × Country 有效组合以后端配置为准；未传的字段保持原值。Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在本步 `mode=next` 保存与提交时校验）。
       additionalProperties: false
       properties:
         currency:

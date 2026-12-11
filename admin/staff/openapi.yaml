@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.12.1
+  version: 2.12.2
   contact:
     name: 管理后台 BFF
   description: |
@@ -1536,7 +1536,7 @@ components:
         数据可见范围（按商户组织的页面里看得到哪些商户）：
 
         - `all`：全部商户。
-        - `own_merchants`：本人是其 BD 的商户，以及本人代客建档建出的商户。
+        - `own_merchants`：本人是其 BD 的商户，以及本人代客建档建出、尚未激活的商户。
         - `partner`：所属机构及其直接下级机构的商户；须有所属机构。
 
         范围宽窄：`all` 最宽；`partner` 窄于 `all`，操作者是 `partner` 的给他人设 `partner` 时，对方所属机构须为操作者所属机构或其直接下级机构；`own_merchants` 最窄，操作者是 `own_merchants` 的只能给人设 `own_merchants`；不满足 → `403`·`306009`。
@@ -2265,7 +2265,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；签署后又发了确认、商户还没签，或改了又改回原值的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:

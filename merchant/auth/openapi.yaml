@@ -1,17 +1,17 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.14.2
+  version: 2.14.3
   contact:
     name: 商户后台 BFF
   description: |
-    商户后台 React SPA 消费的认证契约：登录与会话、忘记密码、注册与邮件链接落地页（含代客建档续填页与确认页）。
+    商户后台 React SPA 消费的认证契约：登录与会话、忘记密码、注册与邮件链接落地页（含入驻确认页与代客建档续填页）。
 
     **幂等与凭据口径**：
 
     - 认证类（登录、登出、MFA、扫码）与多步挑战类（找回密码、激活链接、确认新邮箱、退款 PIN 设置链接）按流程语义不挂 `Idempotency-Key`；注册按注册邮箱去重、不挂。
     - 公开端点（`security: []`）不要求会话、不带 `X-CSRF-Token`。
-    - 代客建档确认页三个接口与续填页四个接口分别凭请求头 `X-Confirmation-Token`、`X-Resume-Token` 里的令牌，不带 cookie 凭据、不要求 CSRF，均不挂 `Idempotency-Key`：签署、提异议与续填提交以令牌去重，续填分步保存是置值写。
+    - 入驻确认页三个接口与续填页四个接口分别凭请求头 `X-Confirmation-Token`、`X-Resume-Token` 里的令牌，不带 cookie 凭据、不要求 CSRF，均不挂 `Idempotency-Key`：签署、提异议与续填提交以令牌去重，续填分步保存是置值写。
 
     **登录类公开端点读会话 cookie**：`login`、`completeMfaChallenge`、`initiateWechatLogin`、`pollWechatLogin`、`establishImpersonationSession` 是公开端点、不要求会话，但会读请求带的会话 cookie 做已登录检查——本浏览器会话仍有效时不处理这次提交、回 `409`·`208042`。
 servers:
@@ -30,8 +30,8 @@ tags:
     x-displayName: 账号开通
     description: 账号开通（公开、无会话）：自助注册与邮箱激活（提交注册建待验证账号并发验证邮件，邮件链接落地页输注册密码后激活，含重发验证邮件；经推荐链接进入时先判推荐码）；受邀员工在邀请链接落地页设密激活；员工在确认链接落地页确认 Owner 改的新登录邮箱。都不建会话。
   - name: onboarding-confirmation
-    x-displayName: 代客建档确认页
-    description: 工作人员代为建档后，Owner 凭确认邮件里的链接免登录核对资料、议价条款与合同，签署提交或提异议。不建会话。
+    x-displayName: 入驻确认页
+    description: 入驻申请提交后，Owner 凭确认邮件里的链接免登录核对资料、议价条款与合同，签署提交或提异议。不建会话。
   - name: onboarding-resume
     x-displayName: 代客建档续填页
     description: 工作人员代为建档后，Owner 凭继续填写邮件里的链接免登录查看并补填入驻资料与文件，提交后收到确认邮件。不建会话。
@@ -787,9 +787,9 @@ paths:
       tags:
         - onboarding-confirmation
       operationId: getOnboardingConfirmation
-      summary: 取代客建档确认页内容（申请资料、议价条款与合同）
+      summary: 取入驻确认页内容（申请资料、议价条款与合同）
       description: |
-        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回运营代填的申请资料、议价条款与待签合同。打开页面、刷新与重复读取都不消费令牌。
+        链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回申请资料、议价条款与待签合同。打开页面、刷新与重复读取都不消费令牌。
 
         资料文件只给文件名、不给访问地址；合同用 `contractUrl` 预览或下载，地址短时有效，过期后重新读取本接口拿新的。
 
@@ -937,7 +937,7 @@ paths:
       tags:
         - onboarding-confirmation
       operationId: disputeOnboardingConfirmation
-      summary: 对代填资料提异议（不签署）
+      summary: 对申请资料提异议（不签署）
       description: |
         Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署。
 
@@ -1033,7 +1033,7 @@ paths:
       operationId: updateOnboardingResumeStep
       summary: 续填页分步保存一个步骤
       description: |
-        字段、完整性、格式与 `mode` 语义同商户后台入驻向导的分步保存（`updateOnboardingStep`），写入同一份草稿申请，工作人员在此期间同样可改；Contact 步不写回任何账号的联系人资料。差别：
+        字段、完整性、格式与 `mode` 语义同商户后台入驻向导的分步保存（`updateOnboardingStep`），写入同一份草稿申请，工作人员在此期间同样可改；Contact 步不写回任何账号的联系人资料。同入驻向导：`business` 步未传的字段保持原值；Services 已选线上方式时，线上服务类型与网址在 `business` 步 `mode=next` 时校验。差别：
 
         - `settlement` 步没有退款密码，完整性不看 `refundPinSet`。
         - 议价条款只读：带议价条款保存 → `400`。
@@ -1314,12 +1314,12 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: 为该商户建档的工作人员（这份草稿的填写人，不一定是发起本次确认的人）姓名；Owner 提异议后，异议通知发给此人，页面提示异议已发给他。该工作人员账号已删除或没有设姓名时不返回本键，页面改用通用说法、不点名。
+          description: 工作人员代为建档的申请上，为该商户建档的工作人员（这份草稿的填写人，不一定是发起本次确认的人）姓名；Owner 提异议后，异议通知发给此人，页面提示异议已发给他。商户自助入驻的申请不返回本键；该工作人员账号已删除或没有设姓名时同样不返回。不返回时页面改用通用说法、不点名。
         steps:
           $ref: '#/components/schemas/OnboardingConfirmationSteps'
         terms:
           $ref: '#/components/schemas/OnboardingConfirmationTerms'
-          description: 运营录入的议价条款，只读，与合同所列一致，总返回：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行不返回，没有时为空数组；`billingModel` 总带，未设即 `standard`（轧差）。所选支付方式没有条款行的按标准费率开通。
+          description: 申请上的议价条款，只读，与合同所列一致，总返回：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行不返回，没有时为空数组；`billingModel` 总带，未设即 `standard`（轧差）。所选支付方式没有条款行的按标准费率开通。
         contractUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 待签合同的短时效访问地址，不要持久化、不要分享。
@@ -1336,7 +1336,7 @@ components:
     OnboardingConfirmationSteps:
       type: object
       additionalProperties: false
-      description: 运营代填的入驻资料，按入驻五步聚合；字段同入驻向导的读侧形态，未填字段不返回本键。资料文件只给文件名。
+      description: 申请上的入驻资料，按入驻五步聚合；字段同入驻向导的读侧形态，未填字段不返回本键。资料文件只给文件名。
       properties:
         contact:
           $ref: '#/components/schemas/ContactStep'
@@ -1956,7 +1956,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；签署后又发了确认、商户还没签，或改了又改回原值的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -2157,12 +2157,12 @@ components:
         - wechat_instore
     ServicesStep:
       type: object
-      description: Services 步（向导第 3 步）；至少选 1 个支付方式——该 ≥1 是提交完整性、不是本形状的约束：由服务端在 `mode=next` 校验，草稿态可为空。
+      description: Services 步；至少选 1 个支付方式——该 ≥1 是提交完整性、不是本形状的约束：由服务端在 `mode=next` 校验，草稿态可为空。
       additionalProperties: false
       properties:
         selectedPaymentMethods:
           type: array
-          description: 选中的支付方式目录码，须在 Business 步所选结算币种的候选内。数组整组置换，草稿态允许 `[]`。
+          description: 选中的支付方式目录码，须在已存结算币种（`business.currency`）的候选内。数组整组置换，草稿态允许 `[]`。
           items:
             $ref: '#/components/schemas/PaymentMethod'
     OwnershipType:
@@ -2402,12 +2402,12 @@ components:
     ApplicationTermsStep:
       type: object
       description: |
-        议价条款步，只用于代客建档的入驻申请。
+        入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
         - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
-        - `billingModel` 不传即轧差。
+        - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
       additionalProperties: false
       properties:
         feeTerms:
@@ -2418,7 +2418,7 @@ components:
         billingModel:
           allOf:
             - $ref: '#/components/schemas/BillingModel'
-          description: 手续费结算模式；不传即轧差。
+          description: 手续费结算模式；不传 = 未约定（效果见上）。
     WebUrl:
       type: string
       pattern: ^https?://\S+$
@@ -2508,7 +2508,7 @@ components:
           $ref: '#/components/schemas/DocumentsStepRead'
     BusinessStep:
       type: object
-      description: Business 步（向导第 2 步）。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在 Services 步保存与提交时校验）。
+      description: Business 步（Currency 与 Country 两项在向导 Services 页页首填写，随本步保存）。Currency × Country 有效组合以后端配置为准；未传的字段保持原值。Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在本步 `mode=next` 保存与提交时校验）。
       additionalProperties: false
       properties:
         currency:

@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.19.2
+  version: 2.20.1
   contact:
     name: 管理后台 BFF
-  description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料与代提交、线上平台标识补录待办。
+  description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -229,7 +229,7 @@ paths:
       description: |
         一张申请的全部审核资料，按申请类型只返回对应部分（各键何时返回见字段说明）。`blocklistHits` 是本次读取时比对的结果，草稿也比对。
 
-        代客建档的子商户 `steps.contact` 的名、姓、职务、电话是它自己的联系信息（没填的取主商户 Owner 的），邮箱与推荐来源随主商户；代客建档新建的商户在客户首次签署前，`steps.contact` 是申请上记的联系人。
+        代客建档的子商户 `steps.contact` 的名、姓、职务、电话是它自己的联系信息（没填的取主商户 Owner 的），邮箱随主商户；推荐来源建档时取主商户的，之后是它自己的、可改；代客建档新建的商户在客户首次签署前，`steps.contact` 是申请上记的联系人。
 
         代客建档的草稿只有看得到它的人能读，其余人与申请不存在相同、回 `404`。
       responses:
@@ -541,6 +541,7 @@ paths:
                       tradeName: Maple Coffee
                       legalName: Maple Coffee Inc.
                       bdName: Bob BD
+                      ownerEmail: owner@maplecoffee.example
                       viaChildMerchant: true
                       attributionReviewRequired: false
                     ownerIdentity: existing
@@ -567,11 +568,11 @@ paths:
         保存一步资料，申请须为草稿或待补料。请求体恰含一个步骤键，须与路径的 `{step}` 一致；各步字段同商户入驻向导的那一步。只校验已填字段的格式、不要求本步填齐。
 
         - `contact`：新建商户改了邮箱的，保存成功即使已发的继续填写链接失效。
-        - `business`：改了 `country` 而已存结算账户的制式不再适用时，该账户整组视为未填，读申请不再返回 `bankAccount` / `bankName` / `storeId`。
+        - `business`：未传的字段保持原值。改了 `country` 而已存结算账户的制式不再适用时，该账户整组视为未填，读申请不再返回 `bankAccount` / `bankName` / `storeId`。
         - `merchantType`：只代客建档的草稿可用；`parentMerchantCode` 带商户码 = 改为为该主商户建子商户，`null` = 改为新建商户（须同带 `contactEmail`）；与现状相同不做事。改了即使已发的继续填写链接失效。
         - `documents`：未传的文档位保持原绑定，传 `null` 移除。
         - `terms`：整组置换。比例费率是小数字符串（`"0.022"` = 2.2%），大于 0、至多 4 位小数；固定单笔费是结算币种的最小单位整数串。
-        - 本次改动使确认请求作废时响应 `signatureInvalidated = true`，须重新发起确认；自助入驻的申请恒为 `false`。
+        - 本次改动使确认请求作废时响应 `signatureInvalidated = true`，须重新发起确认（签署前资料有变化即作废，签署后改了签署关键字段才作废；自助入驻待补料的申请同此）。
 
         置值写，不挂幂等键。
 
@@ -579,7 +580,7 @@ paths:
 
         - `308201` 申请不在草稿或待补料；或 `merchantType` 用在不是草稿的申请上。
         - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
-        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻从未提交过的草稿；或自助入驻的申请保存 `terms`、`merchantType` 步。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
+        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿；或自助入驻的申请保存 `merchantType` 步。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 字段格式或长度不对、不在候选内（含自助入驻的申请带第 3–5 份其他材料），`details[].field` 是字段路径。
         - `304204` 结算周期不在当前候选档位内。
         - `308206` 文档位引用的文件不可用，`details` 指到 `documents.<docKey>`。
@@ -697,7 +698,7 @@ paths:
         - `304205` 文件格式或大小不合。
         - `308201` 申请不在上述状态。
         - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
-        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻从未提交过的草稿。
+        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -787,11 +788,11 @@ paths:
       x-required-privilege: mrev:assisted-onboarding:manage
       summary: 代客建档：生成合同并给 Owner 发确认链接
       description: |
-        生成合同并向联系人邮箱发一个免登录的确认链接，返回 `signatureExempt = false` 与链接到期时刻。
+        生成合同并向 Owner（新建商户首次签署前为联系人邮箱）发一个免登录的确认链接，返回 `signatureExempt = false` 与链接到期时刻。
 
-        为已有主商户建的子商户与主商户为同一主体时免签：不生成合同、不发链接，申请直接进入审核中，返回 `signatureExempt = true` 与 `status = UNDER_REVIEW`。
+        子商户与主商户为同一主体、且 Owner 就是主商户的 Owner 时免签：不生成合同、不发链接，申请直接进入审核中，返回 `signatureExempt = true` 与 `status = UNDER_REVIEW`。
 
-        再次发起会使之前未签的链接失效。申请须为草稿或待补料。
+        再次发起会使之前未签的链接失效。申请须为草稿或待补料；自助入驻的申请须为待补料。
 
         子商户申请须过归属把关、请求体带了 `attributionReviewReason` 时：记下原因，回 `200` `attributionReviewPending = true`，不生成合同、不发链接，已发未签的确认与继续填写链接失效。资料不齐也可记下原因。不须把关时带了原因也不记。
 
@@ -800,9 +801,9 @@ paths:
         **什么时候拒绝**（都不生成合同、不发链接，申请不变）：
 
         - `503` 免签时开通准备暂时没做成，或记原因时继续填写链接没能失效；原有确认链接仍有效、原因不记，可原样重试。
-        - `308201` 申请不在草稿或待补料，或免签进审核前已不再是同一主体。
+        - `308201` 申请不在草稿或待补料，或免签进审核前已不再满足免签。
         - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
-        - `308204` 不是代客建档的申请。
+        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全；`details` 逐项指到缺项（字段路径同 `updateAssistedApplicationStep`）。
         - `308202` 申请资料或联系人命中禁入名单，`context.blocklistHits` 列出命中项。
         - `308205` 新建商户的联系人邮箱已不能成为 Owner。
@@ -940,12 +941,14 @@ paths:
       description: |
         由运营代为提交，申请从待补料进入审核中，待补项与补料说明清空。带状态前置，不挂幂等键。
 
+        最近一次确认不是已签署时，先按发起确认的同一判据判免签（子商户与主商户为同一主体、且 Owner 就是主商户的 Owner）：满足的不用签署，直接进入审核中。
+
         **什么时候拒绝**（申请都不变）：
 
         - `503` 开通准备暂时没做成；可原样重试。
-        - `308201` 申请不在待补料。
-        - `308203` 代客建档的申请从未签署，或签署后改过签署关键字段（自助入驻的申请不回本码）。签署后改过的（之后又发了没签成的确认也算）带 `context.signatureChangedItems`（改过的类别：议价条款、结算币种、公司主体）；改了又改回原值的为空数组；从未签署的不带。
-        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻从未提交过的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
+        - `308201` 申请不在待补料，或免签进审核前已不再满足免签。
+        - `308203` 申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签；可发起确认、商户签署后进入审核。有过签署的带 `context.signatureChangedItems`（现值与签署时相比改过的类别：议价条款、结算币种、公司主体），没有差异为空数组；从未签署的不带。
+        - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全；`details` 逐项指到缺项（字段路径同 `updateAssistedApplicationStep`）。
         - `308202` 申请资料或联系人命中禁入名单，`context.blocklistHits` 列出命中项。
       parameters:
@@ -1090,7 +1093,7 @@ components:
         - documents
         - terms
         - merchantType
-      description: 入驻资料的步骤标识；`terms` 议价条款、`merchantType` 商户类型与主商户只代客建档有。向导页面上的步骤划分与顺序由页面定，不按本枚举的排列。
+      description: 入驻资料的步骤标识；`terms` 议价条款；`merchantType` 商户类型与主商户只代客建档有。向导页面上的步骤划分与顺序由页面定，不按本枚举的排列。
     OwnerIdentityStatus:
       type: string
       enum:
@@ -1165,13 +1168,13 @@ components:
               description: 「通过」是否须带结算账户核验（`decideApplication` 的 `settlementAccountVerification`）。仅入驻申请与结算信息变更返回。
             signedSettlementAccount:
               $ref: '#/components/schemas/SignedSettlementAccount'
-              description: 最近一次签署时的结算账户（同主体免签进审核的取首次免签时的账户），通过时核验框据此列原账户、与 `steps.settlement` 的新账户对照；仅代客建档的入驻申请、`settlementVerificationRequired = true` 且签署时有结算账户时返回。
+              description: 最近一次签署时的结算账户（同主体免签进审核的取首次免签时的账户），通过时核验框据此列原账户、与 `steps.settlement` 的新账户对照；仅入驻申请、`settlementVerificationRequired = true` 且签署时有结算账户时返回。
             sameEntityAsParent:
               type: boolean
-              description: 申请此刻是否与主商户为同一主体（为 `true` 时发起确认会免签）。仅代客建档的入驻申请、商户是子商户、申请为草稿或待补料时返回。只作预告，发起确认时服务端重新判定。
+              description: 申请此刻是否与主商户为同一主体、且 Owner 就是主商户的 Owner（为 `true` 时发起确认或代提交会免签）。仅入驻申请、商户是子商户、申请为草稿或待补料时返回。只作预告，提交时服务端重新判定。
             parentMerchant:
               $ref: '#/components/schemas/ApplicationParentMerchant'
-              description: 商户的主商户；仅入驻申请、且商户是子商户时返回。代客建档的申请带本键时 `contact` 步只读；`restricted = false` 时可调 `copyParentMerchantProfile`。
+              description: 商户的主商户；仅入驻申请、且商户是子商户时返回。代客建档的申请带本键时 `contact` 步的 `email` 只读，其余项可改；`restricted = false` 时可调 `copyParentMerchantProfile`。
             missingFields:
               type: array
               description: 审核标记的待补项，取值见 `OnboardingMissingField`；仅待补料时可有值，待补料时也可为空。
@@ -1210,17 +1213,17 @@ components:
               description: 店铺网址；仅插件入口开通返回。
             signatureRequests:
               type: array
-              description: 每次发起确认的记录，从新到旧；仅代客建档的入驻申请返回。
+              description: 每次发起确认的记录，从新到旧；仅入驻申请返回。
               items:
                 $ref: '#/components/schemas/SignatureRequest'
             confirmationFailure:
               $ref: '#/components/schemas/ConfirmationFailure'
-              description: Owner 最近一次在确认页签署或提异议失败；仅代客建档的入驻申请、最近一次确认为 `PENDING`、且失败时刻晚于这次确认的发出时刻时返回。重新发起确认、作废或签署成功后条件不再成立，不返回。
+              description: Owner 最近一次在确认页签署或提异议失败；仅入驻申请、最近一次确认为 `PENDING`、且失败时刻晚于这次确认的发出时刻时返回。重新发起确认、作废或签署成功后条件不再成立，不返回。
             complianceGate:
               $ref: '#/components/schemas/ComplianceGate'
             complianceDeclaration:
               $ref: '#/components/schemas/ComplianceDeclaration'
-              description: 最近一次签署时 Owner 在签字页填的合规声明与确认项；仅代客建档的入驻申请、且 Owner 签署过时返回。
+              description: 最近一次签署时 Owner 在签字页填的合规声明与确认项；仅入驻申请、且 Owner 签署过时返回。
             blocklistHits:
               type: array
               description: 与禁入名单比对的命中项；仅入驻申请比对，其余类型与无命中均为空数组。只列法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
@@ -1259,12 +1262,12 @@ components:
     ApplicationReviewSteps:
       type: object
       additionalProperties: false
-      description: 审核读的入驻五步资料：字段同商户入驻向导的读侧形态，结算步不含退款密码，文档位只给文件引用，不给访问地址（要看文件调 `createApplicationFileAccessUrl`）。代客建档的另带议价条款 `terms`。未填的不返回本键。
+      description: 审核读的入驻五步资料：字段同商户入驻向导的读侧形态，结算步不含退款密码，文档位只给文件引用，不给访问地址（要看文件调 `createApplicationFileAccessUrl`）。录了议价条款的另带 `terms`。未填的不返回本键。
       properties:
         contact:
           $ref: '#/components/schemas/ContactStep'
         services:
-          $ref: '#/components/schemas/AssistedServicesStep'
+          $ref: '#/components/schemas/ApplicationServicesRead'
         business:
           $ref: '#/components/schemas/ApplicationBusinessRead'
         settlement:
@@ -1273,10 +1276,27 @@ components:
           $ref: '#/components/schemas/ApplicationDocumentsRead'
         terms:
           $ref: '#/components/schemas/ApplicationTermsStep'
-          description: 议价条款（`feeTerms` 与 `billingModel`）；只代客建档的入驻申请有，还没录入不返回本键。
+          description: 议价条款（`feeTerms` 与 `billingModel`）；入驻申请录了才有，还没录入不返回本键。
+    ApplicationServicesRead:
+      type: object
+      description: 审核读的 Services 步：同商户入驻向导的读侧形态，另多门店受理方式与 `appId`；未填的不返回本键、不返 `null`。
+      additionalProperties: false
+      properties:
+        selectedPaymentMethods:
+          type: array
+          description: 选中的支付方式目录码，规则同商户入驻向导的 Services 步。
+          items:
+            $ref: '#/components/schemas/PaymentMethod'
+        storeAcceptance:
+          $ref: '#/components/schemas/StoreAcceptance'
+        appId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 商户自有应用的标识（AppID）；录了才返回，未填不返回本键。
     ApplicationBusinessRead:
       type: object
-      description: 审核读的 Business 步：同商户入驻向导的读侧形态，另多一项 `appId`；未填的不返回本键、不返 `null`。
+      description: 审核读的 Business 步：同商户入驻向导的读侧形态；未填的不返回本键、不返 `null`。
       additionalProperties: false
       properties:
         currency:
@@ -1330,11 +1350,6 @@ components:
           description: 经营网址（http / https）。typeOfOnlineService = WEBSITE 且选了线上支付方式时必填。
         note:
           type: string
-        appId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 商户自有应用的标识（AppID）；只代客建档的入驻申请、录了才返回。
     ApplicationDocumentsRead:
       type: object
       additionalProperties: false
@@ -1771,7 +1786,7 @@ components:
       properties:
         restricted:
           type: boolean
-          description: '`true` = 主商户不在本人数据范围内、按例外可挂靠（只放开挂靠与认出它的几项：商户码、名称、归属销售姓名）；`false` = 在本人数据范围内，其余键照常返回。'
+          description: '`true` = 主商户不在本人数据范围内、按例外可挂靠（只放开挂靠与认出它的几项：商户码、名称、归属销售姓名、Owner 登录邮箱）；`false` = 在本人数据范围内，其余键照常返回。'
         merchantId:
           $ref: '#/components/schemas/MerchantId'
           description: '`restricted = true` 时不返回本键。'
@@ -1789,6 +1804,10 @@ components:
           type: string
           minLength: 1
           description: 主商户此刻归属销售的姓名；没有归属销售、该账号已删除或没设姓名时不返回本键。
+        ownerEmail:
+          type: string
+          format: email
+          description: 主商户 Owner 的登录邮箱（子商户的 Owner 即它）；`restricted` 为 `true` 时同样返回。
         viaChildMerchant:
           type: boolean
           description: 录入的是子商户的商户码、已上溯到它的主商户时为 `true`。
@@ -1889,7 +1908,7 @@ components:
         代客建档逐步保存的 `contact` 步。字段同商户入驻向导的 Step 1 Contact，差别：
 
         - 新建商户、客户首次签署前：`email` 可写，各项写申请上的联系人，不写任何账号。
-        - 为已有主商户建的子商户：`email`、`referredBy` 只读、忽略；其余各项写子商户自己的联系信息。
+        - 为已有主商户建的子商户：`email` 只读、忽略；其余各项（含推荐来源一组，建档时取主商户的作默认）写子商户自己的。
       properties:
         email:
           type: string
@@ -1945,10 +1964,9 @@ components:
       type: object
       additionalProperties: false
       description: |
-        `services` 步：字段同商户入驻向导的 Services 步，另多一项门店受理方式 `storeAcceptance`。
+        `services` 步：字段同商户入驻向导的 Services 步，另多门店受理方式 `storeAcceptance` 与 `appId` 两项。
 
-        - 逐步保存：`storeAcceptance` 只代客建档的申请收，不带不改；自助入驻的待补料申请带了忽略。保存后所选支付方式里没有门店方式的，两项都记为不选。
-        - 申请详情：只代客建档的入驻申请返回 `storeAcceptance`。
+        - 逐步保存：`storeAcceptance` 与 `appId` 不带不改。
       properties:
         selectedPaymentMethods:
           type: array
@@ -1957,23 +1975,26 @@ components:
             $ref: '#/components/schemas/PaymentMethod'
         storeAcceptance:
           $ref: '#/components/schemas/StoreAcceptance'
+        appId:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+          description: 商户自有应用的标识（AppID），选填；记在申请上、不进商户资料。`null` = 清空。
     StoreAcceptance:
       type: object
       additionalProperties: false
-      description: 门店受理方式：二维码恒选、不在这里传；`device` 设备、`posIntegration` 收银系统集成，默认都是 `false`。不属签署关键字段。
+      description: 门店受理方式：二维码恒选、不在这里传；`device` 设备，代客建档默认 `false`，自助入驻默认 `true`。不属签署关键字段。
       required:
         - device
-        - posIntegration
       properties:
         device:
           type: boolean
           description: 设备：选了即 POS 与商户 App 入口开通，没选即关闭。
-        posIntegration:
-          type: boolean
-          description: 收银系统集成：选了即开放 API 入口开通，没选即关闭。
     AssistedBusinessStep:
       type: object
-      description: '`business` 步：代客建档逐步保存用。字段同商户入驻向导的 Business 步，另多一项 `appId`；自助入驻的待补料申请带了 `appId` 忽略。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在发起确认与代提交时校验）。'
+      description: '`business` 步：代客建档逐步保存用。字段同商户入驻向导的 Business 步。Currency × Country 有效组合以后端配置为准；Services 步选了任一线上支付方式时 typeOfOnlineService 必填、为 WEBSITE 时 websiteUrl 必填（在发起确认与代提交时校验）。'
       additionalProperties: false
       properties:
         currency:
@@ -2042,13 +2063,6 @@ components:
             - $ref: '#/components/schemas/WebsiteUrl'
             - type: 'null'
           description: 经营网址（http / https）。typeOfOnlineService = WEBSITE 且选了线上支付方式时必填。`null` = 清空。
-        appId:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 64
-          description: 商户自有应用的标识（AppID），选填；记在申请上、不进商户资料。`null` = 清空。
         note:
           type:
             - string
@@ -2257,7 +2271,7 @@ components:
     ComplianceDeclaration:
       type: object
       additionalProperties: false
-      description: Owner 在代客建档签字页随签署填的合规声明与确认项（一次签署一份，随签署件留存）。六条确认签署时须全部勾选，所以签署过的都为 `true`。
+      description: Owner 在签字页随签署填的合规声明与确认项（一次签署一份，随签署件留存）。六条确认签署时须全部勾选，所以签署过的都为 `true`。
       required:
         - signatureRequestId
         - signedAt
@@ -2600,7 +2614,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 代客建档的申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。只在签署后改过签署关键字段时带，从未签署不带；改了又改回原值的可为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；签署后又发了确认、商户还没签，或改了又改回原值的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -2955,12 +2969,12 @@ components:
     ApplicationTermsStep:
       type: object
       description: |
-        议价条款步，只用于代客建档的入驻申请。
+        入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
         - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
-        - `billingModel` 不传即轧差。
+        - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
       additionalProperties: false
       properties:
         feeTerms:
@@ -2971,7 +2985,7 @@ components:
         billingModel:
           allOf:
             - $ref: '#/components/schemas/BillingModel'
-          description: 手续费结算模式；不传即轧差。
+          description: 手续费结算模式；不传 = 未约定（效果见上）。
     AcceptanceMode:
       type: string
       enum:
