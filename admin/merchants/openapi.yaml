@@ -323,7 +323,7 @@ paths:
         **什么时候拒绝**：
 
         - `308301` 商户未激活。
-        - `308209` 由冻结或关户改到 `ACTIVE` 时合规结论为拦截（`context.complianceGateStatus = BLOCKED`），状态不变；商户已是 `ACTIVE` 时不看合规结论。
+        - `308209` 合规结论为拦截（`context.complianceGateStatus = BLOCKED`）时，不在正常档的商户（冻结、关户，或已标高风险）改到冻结以外的档，状态不变；正常档改往各档、改到冻结、已在目标档的不看合规结论。
         - `308302` 改到 `SUSPENDED` 时名下仍有未删除的子商户，状态不变。
         - `highRisk = true` 而 `status` 不是 `ACTIVE` → `400`，`details` 定位字段。
       parameters:
@@ -2949,7 +2949,7 @@ components:
         - PENDING
         - ALLOWED
         - BLOCKED
-      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；解冻遇 `BLOCKED` 被拒。
+      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档与恢复结算受限，见 `updateMerchantStatus`、`updateMerchantSettlementControls`。
     ComplianceGate:
       type: object
       additionalProperties: false

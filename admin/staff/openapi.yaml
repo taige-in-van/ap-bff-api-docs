@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.15.0
+  version: 2.16.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -199,6 +199,10 @@ paths:
                   partnerId: ptn_0031
                   partnerName: Maple Partners
                 createdAt: '2026-10-16T08:00:00Z'
+                privileges:
+                  - stat:dashboard:view
+                  - mops:merchant:view
+                  - mrev:application:view
                 mfaEnrolled: false
                 loginIpAllowlist: []
         default:
@@ -276,6 +280,10 @@ paths:
                     name: BD
                 status: ACTIVE
                 dataScopeType: own_merchants
+                privileges:
+                  - stat:dashboard:view
+                  - mops:merchant:view
+                  - txadm:payment:view
                 timeZone: America/Toronto
                 invitedBy:
                   userId: usr_a91
@@ -358,6 +366,10 @@ paths:
                 status: ACTIVE
                 dataScopeType: all
                 createdAt: '2026-03-02T10:00:00Z'
+                privileges:
+                  - opacc:user:view
+                  - mops:merchant:view
+                  - clr:settlement:view
                 mfaEnrolled: true
                 loginIpAllowlist: []
         default:
@@ -1709,7 +1721,14 @@ components:
           required:
             - mfaEnrolled
             - loginIpAllowlist
+            - privileges
           properties:
+            privileges:
+              type: array
+              readOnly: true
+              description: 所持、启用中的角色的点集并集，与 `getCurrentSession` 的 `privileges` 同一求法；已删除的账号为空数组。
+              items:
+                $ref: '#/components/schemas/PrivilegeId'
             timeZone:
               allOf:
                 - $ref: '#/components/schemas/StaffTimeZone'

@@ -2141,6 +2141,7 @@ paths:
 
         - 一项都没带、没带 `settlementPaused` 却带了 `note`、`minSettleAmount` 为负或币种不是该商户的结算币种 → `400`。
         - 商户不存在、在本人数据范围外或已删除 → `404`。
+        - 带 `settlementPaused = false`（恢复结算）而商户合规结论为拦截 → `409`·`308209`，`context.complianceGateStatus` 带当前结论，整次不生效、暂停不变；只看请求带了 `false`，不看当前是否已暂停；未核与放行不拦。
 
         按目标值写，重复提交结果不变，不挂幂等键。
       parameters:
@@ -2168,7 +2169,8 @@ paths:
           description: 已生效
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
+      x-error-codes:
+        - 308209
   /merchants/{merchantId}/funds:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
