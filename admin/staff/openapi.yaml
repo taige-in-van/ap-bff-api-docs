@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.12.2
+  version: 2.15.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -25,7 +25,7 @@ tags:
     description: 管理后台的登录尝试与登出记录，只读。
   - name: roles
     x-displayName: 管理后台角色
-    description: 管理后台角色的增删改启停与权限点勾选。
+    description: 管理后台角色的增删改启停、权限点勾选与预置角色恢复默认。
   - name: resources
     x-displayName: 管理后台资源目录
     description: 管理后台的资源目录树（目录 / 操作点），只读。
@@ -131,6 +131,7 @@ paths:
                     avatarKey: cartoon-07
                     roles:
                       - roleId: role_bd
+                        roleCode: 销售
                         name: BD
                     status: ACTIVE
                     dataScopeType: own_merchants
@@ -146,7 +147,7 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 邀请新建后台账号（发邀请邮件，对方设密后激活）
       description: |
-        向登录邮箱发邀请邮件，账号状态为 `INVITED`。
+        向登录邮箱发邀请邮件，账号状态为 `INVITED`。`dataScopeType` 不传 = 按所给角色与所属机构带出（RBAC-FR-06）；传了按传的。
 
         登录邮箱属于已有用户或已删除的后台账号时同样返回 `201`，结果状态见响应 `status`：已激活、邮箱已验证、未停用且尚无管理后台身份的已有用户直接加上管理后台身份，不发邀请邮件，为 `ACTIVE`；已删除的后台账号按新邀请处理、回到列表。
 
@@ -156,7 +157,8 @@ paths:
 
         - `968001` 登录邮箱已被在册的后台账号使用。
         - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户；不发邀请、不改动。
-        - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
+        - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围（传的或带出的）宽于操作者自己的。
+        - `308013` 有所属机构的账号被设成全部商户（传的，或多个角色取最宽后带出的），或给了超级管理员角色。
         - `308010` 登录邮箱属于已删除的后台账号，所给 `partnerId` 与原账号的所属机构不同（含一边是总部）；不改动。
         - `308701` 所给 `partnerId`（登录邮箱属于已删除的后台账号时为原账号的所属机构）不存在或已停用。
         - 数据范围为 `partner` 却没给 `partnerId`、白名单格式不对 → `400`，不建账号。
@@ -189,6 +191,7 @@ paths:
                 displayName: Carol
                 roles:
                   - roleId: role_partner_ops
+                    roleCode: 机构管理员
                     name: 机构运营
                 status: INVITED
                 dataScopeType: partner
@@ -205,6 +208,7 @@ paths:
         - 306009
         - 308007
         - 308010
+        - 308013
         - 308701
         - 968001
   /role-options:
@@ -268,6 +272,7 @@ paths:
                 avatarKey: cartoon-07
                 roles:
                   - roleId: role_bd
+                    roleCode: 销售
                     name: BD
                 status: ACTIVE
                 dataScopeType: own_merchants
@@ -292,7 +297,7 @@ paths:
       x-required-privilege: opacc:user:manage
       summary: 编辑后台账号（姓名、角色、数据范围、时区、登录 IP 白名单、登录邮箱）
       description: |
-        只提交要改的字段，一次提交全部生效或全部不生效。`loginEmail`：已激活账号向新邮箱发确认链接，当事人确认后才切换，再改会顶掉上一笔未确认的；邀请中的账号 = 向新邮箱重发邀请、旧链接作废。
+        只提交要改的字段，一次提交全部生效或全部不生效。改了 `roleIds` 而没传 `dataScopeType` → 按新角色重新带出数据范围（RBAC-FR-06）；传了按传的；两者都没改的，范围不动。`loginEmail`：已激活账号向新邮箱发确认链接，当事人确认后才切换，再改会顶掉上一笔未确认的；邀请中的账号 = 向新邮箱重发邀请、旧链接作废。
 
         幂等基准：`Idempotency-Key`。
 
@@ -300,7 +305,8 @@ paths:
 
         - `308001` 对自己改角色、数据范围或登录邮箱。
         - `308002` 改角色会让系统不再有能管理账号、角色与凭据的在用账号。
-        - `306007` 改成的角色、或该账号现有的角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
+        - `306007` 改成的角色、或该账号现有的角色里有超出操作者权限边界的；`306009` 数据范围（传的或带出的）宽于操作者自己的。
+        - `308013` 有所属机构的账号被设成全部商户（传的，或多个角色取最宽后带出的），或改成了超级管理员角色。
         - `308004` 账号已删除。
         - `968001` 新登录邮箱已被别的账号使用。
         - `966006` 改登录邮箱发确认链接或重发邀请时冷却未过：不发、在途一笔不顶掉，剩余秒数见 `context.cooldownSeconds`。
@@ -344,8 +350,10 @@ paths:
                 displayName: Bob BD
                 roles:
                   - roleId: role_ops
+                    roleCode: ops
                     name: 运营
                   - roleId: role_finance
+                    roleCode: finance
                     name: 财务
                 status: ACTIVE
                 dataScopeType: all
@@ -360,6 +368,7 @@ paths:
         - 308001
         - 308002
         - 308004
+        - 308013
         - 966006
         - 968001
     delete:
@@ -373,8 +382,9 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308009` 名下仍有商户（含只有已排定归属的、代客建档建出的待激活商户）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户与代客建档草稿不列，全不可见时不带此键。
+        - `308009` 总部账号名下仍有商户（含只有已排定归属的、代客建档建出的待激活商户；机构账号不判这条）：`context.merchantCodes` 列出这些商户（含子商户）的商户码，操作人看不到的 KA 商户与代客建档草稿不列，全不可见时不带此键。
         - `308001` 删除自己；`308002` 删除后不再有能管理账号、角色与凭据的在用账号。
+        - `308004` 持超级管理员角色的在职（`ACTIVE`）账号未先停用。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -387,66 +397,50 @@ paths:
         - 306007
         - 308001
         - 308002
+        - 308004
         - 308009
-  /staff/{userId}/restoration:
+  /staff/{userId}/handover-merchants:
     parameters:
       - $ref: '#/components/parameters/StaffUserId'
-    post:
+    get:
       tags:
         - staff
-      operationId: restoreStaff
-      x-required-privilege: opacc:user:manage
-      summary: 加回已删除的后台账号（重新指定角色与数据范围）
+      operationId: listStaffHandoverMerchants
+      x-required-privilege: session
+      summary: 转交名下商户的候选列表
       description: |
-        恢复已删除账号的管理后台身份，所属机构沿用建号时的值；登录密码与验证器绑定沿用。账号此前被停用的，加回后仍是停用。
+        员工详情「转交名下商户」用：该员工名下、未删除的商户（含子商户与代客建档建出的待激活商户），即此刻归他的与已排定、尚未生效转给他的；只列本人能改派的（数据范围内），看不到的不列。机构账号同样可读。按商户码升序，不分页。
 
-        幂等基准：`Idempotency-Key`。
+        谁能调：同时持 `mops:merchant:view` 与 `orgbd:merchant-assignment:manage`，否则 `403`·`906003`。账号不存在 → `404`。
 
-        **什么时候拒绝**：
-
-        - `308004` 账号未被删除，或该账号只用于管理后台、删除后已不能加回。
-        - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围宽于操作者自己的。
-        - `308701` 沿用的所属机构已停用。
-        - 账号没有所属机构却选 `partner` → `400`。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-        - $ref: '#/components/parameters/IdempotencyKey'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/StaffRestoration'
-            example:
-              roleIds:
-                - role_bd
-              dataScopeType: own_merchants
+        转交用 `updateMerchantSalesAssignment` 逐家提交：此刻归他的按所选生效日，其中带 `assistedDraft` 的生效日只能是当天；带 `scheduledEffectiveDate` 的按该日提交，替换他那段尚未生效的归属。
       responses:
         '200':
-          description: 加回后的账号
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/StaffDetail'
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/HandoverMerchant'
               example:
-                userId: usr_d44
-                loginId: dave@example.com
-                displayName: Dave
-                roles:
-                  - roleId: role_bd
-                    name: BD
-                status: ACTIVE
-                dataScopeType: own_merchants
-                createdAt: '2026-01-05T10:00:00Z'
-                mfaEnrolled: true
-                loginIpAllowlist: []
+                items:
+                  - merchantId: mer_c01
+                    merchantCode: M10001
+                    tradeName: Cafe One
+                  - merchantId: mer_c02
+                    merchantCode: M10002
+                    legalBusinessName: Shop Two Ltd.
+                    scheduledEffectiveDate: '2026-12-01'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 306007
-        - 306009
-        - 308004
-        - 308701
+      x-error-codes: []
   /staff/{userId}/status:
     parameters:
       - $ref: '#/components/parameters/StaffUserId'
@@ -932,12 +926,15 @@ paths:
               example:
                 items:
                   - roleId: role_ops
+                    roleCode: ops
+                    preset: false
                     name: 运营
                     enabled: true
                     version: 4
                     privileges:
                       - opacc:user:view
                       - opscon:audit:view
+                    privilegesModified: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -977,10 +974,13 @@ paths:
                 $ref: '#/components/schemas/Role'
               example:
                 roleId: role_risk
+                roleCode: risk
+                preset: false
                 name: 风控
                 enabled: true
                 version: 0
                 privileges: []
+                privilegesModified: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1006,6 +1006,7 @@ paths:
         - `968016` 勾了未登记、已停用或目录节点。
         - `306008` 勾上或取消了操作者自己不持有的权限点，或启用的角色点集不是操作者有效权限点的子集；角色不变。
         - `308002` 停用该角色或去掉某个点后，不再有能管理账号、角色与凭据的在用账号。
+        - `308011` 改超级管理员角色的点集或停用它（改名不受此限）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1037,6 +1038,8 @@ paths:
                 $ref: '#/components/schemas/Role'
               example:
                 roleId: role_ops
+                roleCode: ops
+                preset: false
                 name: 运营
                 enabled: true
                 version: 5
@@ -1044,11 +1047,13 @@ paths:
                   - opacc:user:view
                   - opscon:audit:view
                   - opscon:notification:view
+                privilegesModified: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 306008
         - 308002
+        - 308011
         - 968018
         - 968016
     delete:
@@ -1060,7 +1065,10 @@ paths:
       description: |
         不存在 → `404`。
 
-        **什么时候拒绝**：`968017` 仍有账号持有该角色。
+        **什么时候拒绝**：
+
+        - `308011` 预置角色不能删除。
+        - `968017` 仍有账号持有该角色。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -1069,7 +1077,74 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 308011
         - 968017
+  /roles/{roleId}/privilege-resets:
+    parameters:
+      - name: roleId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/RoleId'
+    post:
+      tags:
+        - roles
+      operationId: resetRolePrivileges
+      x-required-privilege: rbac:role:manage
+      summary: 预置角色恢复默认点集
+      description: |
+        把预置角色的点集回到随版本发布的种子点集，版本加一；本来就是种子点集的同样返回 `200`。受子集约束，按增减的点判。不存在 → `404`。
+
+        **什么时候拒绝**：
+
+        - `308012` 自定义角色，没有种子点集。
+        - `308011` 超级管理员角色，点集不能改。
+        - `306008` 恢复会加上或去掉操作者自己不持有的权限点。
+        - `308002` 恢复后不再有能管理账号、角色与凭据的在用账号。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 恢复后的角色（含新版本）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+              example:
+                roleId: role_sales
+                roleCode: 销售
+                preset: true
+                name: 销售
+                enabled: true
+                version: 6
+                privileges:
+                  - stat:dashboard:view
+                  - stat:dashboard-trade:view
+                  - mops:merchant:view
+                  - mrev:application:view
+                  - mrev:assisted-onboarding:manage
+                  - chcfg:config:view
+                  - txadm:payment:view
+                  - txadm:payment-export:create
+                  - clr:settlement:view
+                  - clr:settlement-export:create
+                  - stat:merchant-overview:view
+                  - opscon:merchant-audit:view
+                  - orgbd:commission-report:view
+                  - hub:workbench:view
+                  - hub:ticket-sales:create
+                  - hub:ticket-cs:create
+                  - hub:ticket-merchant-risk:view
+                  - hub:staff-tools:view
+                  - hub:weekly-report:create
+                privilegesModified: false
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 306008
+        - 308002
+        - 308011
+        - 308012
   /resources:
     get:
       tags:
@@ -1512,6 +1587,12 @@ components:
       minLength: 1
       maxLength: 64
       description: 角色名。
+    RoleCode:
+      type: string
+      minLength: 1
+      maxLength: 64
+      readOnly: true
+      description: 角色码，固定、不随改名变。预置角色的码 = 权限点登记表的角色键（如超级管理员）；自定义角色由服务分配。
     StaffStatus:
       type: string
       enum:
@@ -1539,16 +1620,21 @@ components:
         - `own_merchants`：本人是其 BD 的商户，以及本人代客建档建出、尚未激活的商户。
         - `partner`：所属机构及其直接下级机构的商户；须有所属机构。
 
+        有所属机构的账号不能是 `all`（`308013`）。
+
         范围宽窄：`all` 最宽；`partner` 窄于 `all`，操作者是 `partner` 的给他人设 `partner` 时，对方所属机构须为操作者所属机构或其直接下级机构；`own_merchants` 最窄，操作者是 `own_merchants` 的只能给人设 `own_merchants`；不满足 → `403`·`306009`。
     RoleRef:
       type: object
       additionalProperties: false
       required:
         - roleId
+        - roleCode
         - name
       properties:
         roleId:
           $ref: '#/components/schemas/RoleId'
+        roleCode:
+          $ref: '#/components/schemas/RoleCode'
         name:
           $ref: '#/components/schemas/RoleName'
     StaffTimeZone:
@@ -1651,7 +1737,6 @@ components:
         - loginEmail
         - displayName
         - roleIds
-        - dataScopeType
       properties:
         loginEmail:
           type: string
@@ -1671,6 +1756,7 @@ components:
             $ref: '#/components/schemas/RoleId'
         dataScopeType:
           $ref: '#/components/schemas/DataScopeType'
+          description: 数据范围；不传 = 按角色与所属机构带出。
         partnerId:
           $ref: '#/components/schemas/PartnerId'
           description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。
@@ -1705,24 +1791,10 @@ components:
             $ref: '#/components/schemas/RoleId'
         dataScopeType:
           $ref: '#/components/schemas/DataScopeType'
+          description: 数据范围；改了 `roleIds` 而没传 = 按新角色重新带出。
         loginIpAllowlist:
           $ref: '#/components/schemas/LoginIpAllowlist'
           description: 整组置换；空数组 = 不限。
-    StaffRestoration:
-      type: object
-      additionalProperties: false
-      description: 加回时重新指定的角色与数据范围。
-      required:
-        - roleIds
-        - dataScopeType
-      properties:
-        roleIds:
-          type: array
-          minItems: 1
-          items:
-            $ref: '#/components/schemas/RoleId'
-        dataScopeType:
-          $ref: '#/components/schemas/DataScopeType'
     StaffRoleOption:
       type: object
       additionalProperties: false
@@ -1741,6 +1813,34 @@ components:
         assignable:
           type: boolean
           description: 操作者能否把它分配给别人：角色启用、且点集是操作者有效权限点的子集。
+    HandoverMerchant:
+      type: object
+      additionalProperties: false
+      description: 转交名下商户的一行候选。
+      required:
+        - merchantId
+        - merchantCode
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/MerchantId'
+          readOnly: true
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+          readOnly: true
+        tradeName:
+          type: string
+          minLength: 1
+          description: 对外经营名；还没填过不返回本键。
+        legalBusinessName:
+          type: string
+          minLength: 1
+          description: 法定名；还没填过不返回本键。
+        assistedDraft:
+          type: boolean
+          description: 代客建档的草稿（申请为草稿、客户从未签署）时为 `true`，改派生效日只能是当天；不是草稿的不返回本键。
+        scheduledEffectiveDate:
+          $ref: '#/components/schemas/LocalDate'
+          description: 该员工此刻不是归属销售、已排定尚未生效转给他时带：他最早一段尚未生效归属的生效日；此刻归他的不返回本键。
     SessionClient:
       type: string
       enum:
@@ -1850,14 +1950,23 @@ components:
       description: 一个管理后台角色。
       required:
         - roleId
+        - roleCode
+        - preset
         - name
         - enabled
         - version
         - privileges
+        - privilegesModified
       properties:
         roleId:
           $ref: '#/components/schemas/RoleId'
           readOnly: true
+        roleCode:
+          $ref: '#/components/schemas/RoleCode'
+        preset:
+          type: boolean
+          readOnly: true
+          description: 是否预置角色（随版本发布的种子角色）：不能删除、角色码固定，点集可恢复默认；超级管理员的点集锁死不能改。
         name:
           $ref: '#/components/schemas/RoleName'
         enabled:
@@ -1873,6 +1982,10 @@ components:
           description: 角色的点集。
           items:
             $ref: '#/components/schemas/PrivilegeId'
+        privilegesModified:
+          type: boolean
+          readOnly: true
+          description: 预置角色当前点集与恢复默认会得到的种子点集不一致时为 true；自定义角色恒为 false。页面只在为 true 时出「恢复默认」。
     RoleUpdate:
       type: object
       additionalProperties: false
@@ -2376,6 +2489,11 @@ components:
           type: string
           minLength: 1
           description: 绑定账号的展示名快照，恒非空；取值与何时刷新随提供方：公众号微信为微信昵称（拿不到时为通用展示名），用户授权微信资料后会更新；企业微信为成员姓名（取不到时为成员账号），绑定时写入、之后不刷新。
+    MerchantId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 商户标识（平台内部 id，不是对外商户码）。
     ResendCooldown:
       type: object
       description: 只回重发冷却秒数。
@@ -2396,11 +2514,6 @@ components:
         **邮箱验证码与 authenticator 动态码同形状**,故接受二者之一的字段共用本类型;具体某个端点收哪一种,看该端点自己的说明。
 
         本形状只约束**码本身**;有效期、重发冷却、错误尝试上限是各端点自己的业务参数(取值随部署),由对应端点的响应与错误上下文告知,不在这里表达。
-    MerchantId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 商户标识（平台内部 id，不是对外商户码）。
     MerchantBrief:
       type: object
       additionalProperties: false

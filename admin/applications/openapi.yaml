@@ -579,7 +579,7 @@ paths:
         **什么时候拒绝**：
 
         - `308201` 申请不在草稿或待补料；或 `merchantType` 用在不是草稿的申请上。
-        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
+        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`；或申请待补料、当前用户不是填写人、不是此刻的归属销售，也不持该点。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿；或自助入驻的申请保存 `merchantType` 步。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 字段格式或长度不对、不在候选内（含自助入驻的申请带第 3–5 份其他材料），`details[].field` 是字段路径。
         - `304204` 结算周期不在当前候选档位内。
@@ -661,7 +661,7 @@ paths:
 
         - `503` 结算周期暂未写成功；资料已复制，可原样重试。
         - `308201` 申请不在草稿或待补料。
-        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
+        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`；或申请待补料、当前用户不是填写人、不是此刻的归属销售，也不持该点。
         - `308204` 不是代客建档的申请。
         - `400` 申请所属商户没有主商户。
         - `404` 主商户不在本人数据范围内（`parentMerchant.restricted = true`）。
@@ -697,7 +697,7 @@ paths:
 
         - `304205` 文件格式或大小不合。
         - `308201` 申请不在上述状态。
-        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
+        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`；或申请待补料、当前用户不是填写人、不是此刻的归属销售，也不持该点。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -802,7 +802,7 @@ paths:
 
         - `503` 免签时开通准备暂时没做成，或记原因时继续填写链接没能失效；原有确认链接仍有效、原因不记，可原样重试。
         - `308201` 申请不在草稿或待补料，或免签进审核前已不再满足免签。
-        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`。
+        - `403`·`906003` 申请为草稿、当前用户不是填写人也不持 `mrev:assisted-onboarding-others:manage`；或申请待补料、当前用户不是填写人、不是此刻的归属销售，也不持该点。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全；`details` 逐项指到缺项（字段路径同 `updateAssistedApplicationStep`）。
         - `308202` 申请资料或联系人命中禁入名单，`context.blocklistHits` 列出命中项。
@@ -947,6 +947,7 @@ paths:
 
         - `503` 开通准备暂时没做成；可原样重试。
         - `308201` 申请不在待补料，或免签进审核前已不再满足免签。
+        - `403`·`906003` 当前用户不是填写人、不是此刻的归属销售，也不持 `mrev:assisted-onboarding-others:manage`。
         - `308203` 申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签；可发起确认、商户签署后进入审核。有过签署的带 `context.signatureChangedItems`（现值与签署时相比改过的类别：议价条款、结算币种、公司主体），没有差异为空数组；从未签署的不带。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全；`details` 逐项指到缺项（字段路径同 `updateAssistedApplicationStep`）。
@@ -1134,7 +1135,7 @@ components:
           description: 最近一次决定的时刻；还没决定过不返回本键。
         editable:
           type: boolean
-          description: 当前用户能否改这份草稿：是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`；仅代客建档的草稿返回。
+          description: 当前用户能否改这份申请：代客建档的草稿，是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`；待补料的入驻申请（代客建档与自助入驻都算），是填写人、此刻的归属销售或持该点时为 `true`。仅这两种申请返回。
     ApplicationDetail:
       type: object
       description: 申请详情 = 队列行 + 下列字段。按申请类型只返回对应部分，其余键不返回。
@@ -1930,7 +1931,7 @@ components:
         referredBy:
           type: string
           maxLength: 128
-          description: 来源；新建商户的 `contact` 步不收。
+          description: 来源。只有代客建档的新建商户（没有主商户）在 `contact` 步不收；子商户写本商户；给自助入驻代补时原样转商户端，已有值即只读。
         monerisMid:
           type: string
           maxLength: 64

@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.3.6
+  version: 2.4.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 SPA 消费的平台设置契约：平台参数与各业务的平台级参数、商户公告、通知邮件模板的预览与测试发送。
+    管理后台 SPA 消费的平台设置契约：平台参数与各业务的平台级参数、商户公告、通知邮件模板的预览、测试发送与按场景启停。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -32,10 +32,10 @@ tags:
     description: 各支付方式的单笔上限：逐个改值、可恢复未设。
   - name: announcements
     x-displayName: 公告
-    description: 发给全体商户的公告：草稿、发布、撤回。
+    description: 发给全体商户的公告：草稿、发布、撤回，可排除商户、可另发邮件。
   - name: email-templates
     x-displayName: 通知邮件模板
-    description: 随版本发布的通知邮件模板：按场景与语言预览，向本人登录邮箱发测试邮件；不编辑、不启停。
+    description: 随版本发布的通知邮件模板：按场景与语言预览，向本人登录邮箱发测试邮件，按场景启停；不编辑。
 paths:
   /settings/parameters:
     get:
@@ -795,7 +795,7 @@ paths:
         - announcements
       operationId: listAnnouncements
       x-required-privilege: syscfg:announcement:view
-      summary: 公告列表（搜索、按状态筛选、排序、分页）
+      summary: 公告列表（搜索、按状态与创建日期筛选、排序、分页）
       description: 全部公告，不含已弃用的草稿。
       parameters:
         - name: keyword
@@ -810,6 +810,18 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/AnnouncementStatus'
+        - name: createdFrom
+          in: query
+          required: false
+          description: 创建日期起（含当日）；与 `createdTo` 可只给一端。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: createdTo
+          in: query
+          required: false
+          description: 创建日期止（含当日）。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
         - name: sortField
           in: query
           required: false
@@ -847,7 +859,11 @@ paths:
                   - announcementId: ann_02h7
                     title: 系统维护通知
                     status: PUBLISHED
+                    emailEnabled: true
                     createdAt: '2026-10-12T08:00:00Z'
+                    createdBy:
+                      userId: usr_a91
+                      displayName: Alice Ops
                     publishedAt: '2026-10-12T09:30:00Z'
                     publishedBy:
                       userId: usr_a91
@@ -855,7 +871,11 @@ paths:
                   - announcementId: ann_02h9
                     title: 结算时间调整
                     status: DRAFT
+                    emailEnabled: false
                     createdAt: '2026-10-15T03:10:00Z'
+                    createdBy:
+                      userId: usr_a91
+                      displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -866,7 +886,7 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 新建公告草稿
       description: |
-        新建一条草稿。
+        新建一条草稿。可同时给 `emailEnabled` 与 `excludedMerchantIds`；不给时不另发邮件、不排除商户。
 
         - 标题或正文为空 → `400`。
 
@@ -896,6 +916,10 @@ paths:
                 status: DRAFT
                 createdAt: '2026-10-15T03:10:00Z'
                 body: <p>自 11 月起，结算到账时间调整为 T+2。</p>
+                emailEnabled: false
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -934,6 +958,12 @@ paths:
                   userId: usr_b07
                   displayName: Bob Ops
                 body: <p>10 月 14 日 02:00–04:00 系统维护，期间暂停收款。</p>
+                emailEnabled: true
+                excludedMerchantIds:
+                  - mch_8812
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -944,10 +974,10 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 编辑公告草稿
       description: |
-        改草稿的标题或正文。
+        改草稿的标题、正文、是否另发邮件或不发送的商户；给 `excludedMerchantIds` 即整份替换。
 
         - 公告已经发布或撤回 → `409`·`308104`，内容不变。
-        - 标题或正文传了空串 → `400`。
+        - 标题或正文传了空串，或 `excludedMerchantIds` 超过 2000 个 → `400`。
         - 公告不存在或已弃用 → `404`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -959,6 +989,9 @@ paths:
               $ref: '#/components/schemas/AnnouncementUpdate'
             example:
               body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+              emailEnabled: true
+              excludedMerchantIds:
+                - mch_8812
       responses:
         '200':
           description: 改后的草稿
@@ -972,6 +1005,12 @@ paths:
                 status: DRAFT
                 createdAt: '2026-10-15T03:10:00Z'
                 body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+                emailEnabled: true
+                excludedMerchantIds:
+                  - mch_8812
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1010,7 +1049,7 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 发布公告
       description: |
-        把草稿发给全体商户。商户的站内信随后陆续生成，不随本次响应返回。
+        把草稿发给全体 ACTIVE 商户，按草稿上存的发送方式与排除清单展开（不带请求体）。商户的站内信随后陆续生成，不随本次响应返回；勾了邮件时，邮件随后陆续发出，进度看邮件收件明细（`listAnnouncementEmailDeliveries`）。
 
         - 公告不是草稿（已发布、已撤回）→ `409`·`308104`，商户站内信不新增。
         - 公告不存在或已弃用 → `404`。
@@ -1035,6 +1074,12 @@ paths:
                   userId: usr_a91
                   displayName: Alice Ops
                 body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+                emailEnabled: true
+                excludedMerchantIds:
+                  - mch_8812
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1082,10 +1127,72 @@ paths:
                   userId: usr_b07
                   displayName: Bob Ops
                 body: <p>10 月 14 日 02:00–04:00 系统维护，期间暂停收款。</p>
+                emailEnabled: true
+                excludedMerchantIds:
+                  - mch_8812
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308104
+  /announcements/{announcementId}/email-deliveries:
+    parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/AnnouncementId'
+    get:
+      tags:
+        - announcements
+      operationId: listAnnouncementEmailDeliveries
+      x-required-privilege: syscfg:announcement:view
+      summary: 公告邮件收件明细（分页）
+      description: |
+        该公告邮件腿的投递记录，一行一个收件地址（同一邮箱跨商户只一行，归在商户 id 最小的那家），状态沿用投递记录的状态；发布后邮件陆续发出，刚打开时可能尚无行。失败行的重投走运维与审计的通知投递页。
+
+        明细随投递记录保留期清理，过期后为空。没勾邮件的公告、草稿也返回空。公告不存在或已弃用 → `404`。
+      parameters:
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AnnouncementEmailDelivery'
+              example:
+                total: 2
+                data:
+                  - merchant:
+                      merchantId: mch_8813
+                      merchantName: Maple Coffee
+                    recipientAddress: finance@maplecoffee.example
+                    status: SENT
+                    sentAt: '2026-10-12T09:31:00Z'
+                  - merchant:
+                      merchantId: mch_8814
+                      merchantName: Birch Bakery
+                    status: SUPPRESSED
+                    failureReason: recipient_empty
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /email-templates:
     get:
       tags:
@@ -1094,7 +1201,7 @@ paths:
       x-required-privilege: syscfg:template:view
       summary: 通知邮件模板目录（场景与已有语言）
       description: |
-        通知邮件模板目录，每个场景一项。顺序即展示顺序。
+        通知邮件模板目录，每个场景一项，带启停状态、是否锁定与写入用的版本。顺序即展示顺序。
       responses:
         '200':
           description: OK
@@ -1118,6 +1225,16 @@ paths:
                       - en
                       - fr
                       - zh
+                    enabled: true
+                    locked: true
+                    version: 0
+                  - sceneKey: bd-merchant-report
+                    sceneName: 达标商户月报
+                    locales:
+                      - en
+                    enabled: false
+                    locked: false
+                    version: 2
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1198,6 +1315,63 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /email-templates/{sceneKey}/enablement:
+    parameters:
+      - name: sceneKey
+        in: path
+        required: true
+        description: 场景标识，取目录里的 `sceneKey`。
+        schema:
+          $ref: '#/components/schemas/EmailTemplateSceneKey'
+    put:
+      tags:
+        - email-templates
+      operationId: updateEmailTemplateEnablement
+      x-required-privilege: syscfg:template:manage
+      summary: 启用或停发一个场景的邮件
+      description: |
+        把该场景设为启用或停发，成功后返回写入后的场景。停发对此后触发该场景的通知生效，已生成的投递任务、预览与测试发送不受影响。
+
+        **全量覆盖**：`enabled` 与 `version` 都要传。
+
+        **什么时候拒绝**：
+
+        - 该场景锁定、不能停发 → `409`·`308109`，状态不变。
+        - `version` 不是读到时的那个（别人已经改过）→ `409`·`308103`。
+        - 场景不存在 → `404`。
+
+        **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308103`。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailTemplateEnablementWrite'
+            example:
+              enabled: false
+              version: 2
+      responses:
+        '200':
+          description: 写入后的场景
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailTemplateScene'
+              example:
+                sceneKey: bd-merchant-report
+                sceneName: 达标商户月报
+                locales:
+                  - en
+                enabled: false
+                locked: false
+                version: 3
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308103
+        - 308109
 components:
   securitySchemes:
     cookieAuth:
@@ -1354,6 +1528,15 @@ components:
           $ref: '#/components/schemas/AnnouncementTitle'
         body:
           $ref: '#/components/schemas/AnnouncementBody'
+        emailEnabled:
+          type: boolean
+          description: 是否在站内信之外另发邮件；建草稿不给时为 `false`。随草稿保存，发布时照此展开。
+        excludedMerchantIds:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/MerchantId'
+          description: 不发送（站内信与邮件都不发）的商户，至多 2000 家，各商户不重复；给了即整份替换，给空数组即清空。传了不存在或非 ACTIVE 的商户不报错、不影响结果。
     AnnouncementCreate:
       required:
         - title
@@ -1367,6 +1550,7 @@ components:
         - announcementId
         - title
         - status
+        - emailEnabled
         - createdAt
       properties:
         announcementId:
@@ -1375,8 +1559,15 @@ components:
           $ref: '#/components/schemas/AnnouncementTitle'
         status:
           $ref: '#/components/schemas/AnnouncementStatus'
+        emailEnabled:
+          type: boolean
+          description: 是否在站内信之外另发邮件。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
+        createdBy:
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
+          description: 创建人。
         publishedAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -1394,7 +1585,7 @@ components:
             - $ref: '#/components/schemas/UserRef'
           description: 撤回人。未撤回时不返回。
     Announcement:
-      description: 列表行的字段加正文。
+      description: 列表行的字段加正文与不发送的商户。
       allOf:
         - $ref: '#/components/schemas/AnnouncementSummary'
         - type: object
@@ -1403,6 +1594,42 @@ components:
           properties:
             body:
               $ref: '#/components/schemas/AnnouncementBody'
+            excludedMerchantIds:
+              type: array
+              maxItems: 2000
+              items:
+                $ref: '#/components/schemas/MerchantId'
+              description: 不发送的商户；没设置时不返回。
+    AnnouncementEmailDelivery:
+      type: object
+      additionalProperties: false
+      required:
+        - merchant
+        - status
+      description: 公告邮件的一条投递记录：一个商户的一个收件地址。
+      properties:
+        merchant:
+          $ref: '#/components/schemas/MerchantBrief'
+        recipientAddress:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: 收件邮箱；状态为 `SUPPRESSED`（跳过）时没有地址、不返回。
+        status:
+          type: string
+          enum:
+            - QUEUED
+            - SENT
+            - FAILED
+            - SUPPRESSED
+          description: '`QUEUED` 排队中 / `SENT` 已发 / `FAILED` 失败 / `SUPPRESSED` 跳过（商户关了邮件通道或没有接收邮箱）。'
+        sentAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 发出时刻。未发出时不返回。
+        failureReason:
+          type: string
+          description: 失败时为服务商原文、不本地化；跳过时为原因码 `channel_disabled`（通道关闭）/ `recipient_empty`（没有接收邮箱）。没有时不返回。
     EmailTemplateSceneKey:
       type: string
       minLength: 1
@@ -1415,6 +1642,9 @@ components:
         - sceneKey
         - sceneName
         - locales
+        - enabled
+        - locked
+        - version
       properties:
         sceneKey:
           $ref: '#/components/schemas/EmailTemplateSceneKey'
@@ -1428,6 +1658,30 @@ components:
           items:
             $ref: '#/components/schemas/Language'
           description: 该场景已有模板的语言；各语言不重复，顺序没有业务含义。
+        enabled:
+          type: boolean
+          description: 是否启用；没设置过时为 `true`。`false` 时此后该场景的邮件不外发。
+        locked:
+          type: boolean
+          description: 是否锁定；锁定的场景不能停发。
+        version:
+          type: integer
+          minimum: 0
+          description: 写入用的版本，启停时原样带回；没设置过时为 0。
+    EmailTemplateEnablementWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - enabled
+        - version
+      properties:
+        enabled:
+          type: boolean
+          description: 目标状态：`true` 启用，`false` 停发。
+        version:
+          type: integer
+          minimum: 0
+          description: 读到的版本，取目录里该场景的 `version`。
     EmailTemplatePreview:
       type: object
       additionalProperties: false
@@ -1764,6 +2018,24 @@ components:
         userId:
           $ref: '#/components/schemas/UserId'
         displayName:
+          type: string
+          minLength: 1
+    MerchantId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 商户标识（平台内部 id，不是对外商户码）。
+    MerchantBrief:
+      type: object
+      additionalProperties: false
+      description: 一个商户的标识与名称（列表与记录上展示「哪个商户」）。
+      required:
+        - merchantId
+        - merchantName
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/MerchantId'
+        merchantName:
           type: string
           minLength: 1
     Language:

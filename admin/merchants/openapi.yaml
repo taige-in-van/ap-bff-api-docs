@@ -1133,6 +1133,10 @@ paths:
       description: |
         替 Owner 发起改登录邮箱：向新邮箱发确认链接，Owner 确认后才切换；再提交会顶掉上一笔未确认的。待确认的新邮箱见成员列表上 Owner 行的 `pendingLoginEmail`。
 
+        Owner 还在邀请中（未设密码）时不发确认链接：直接改登录邮箱，原邀请链接作废，向新邮箱重发开户设密邀请；凭链接设密即算新邮箱已验证。冷却同重发邀请，冷却内回 `966006`。
+
+        Owner 已设密码但登录邮箱从未验证（自助注册未激活）时照常发确认链接，确认即切换并算新邮箱已验证。
+
         **全量覆盖**：请求体就是目标本身。置值写，不挂幂等键。
 
         **什么时候拒绝**：
@@ -1162,7 +1166,7 @@ paths:
               newLoginEmail: jane.new@example.com
       responses:
         '202':
-          description: 已向新邮箱发出确认链接，确认后生效
+          description: 已向新邮箱发出确认链接，确认后生效；Owner 邀请中时为已改登录邮箱并向新邮箱重发邀请
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
