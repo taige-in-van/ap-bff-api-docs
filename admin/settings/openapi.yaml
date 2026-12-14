@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.5.0
+  version: 2.6.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -32,7 +32,7 @@ tags:
     description: 各支付方式的单笔上限：逐个改值、可恢复未设。
   - name: announcements
     x-displayName: 公告
-    description: 发给全体商户的公告：草稿、发布、撤回，可排除商户、可另发邮件。
+    description: 发给全体商户的公告：草稿、发布、撤回，可排除商户，站内信与邮件各自勾选。
   - name: email-templates
     x-displayName: 通知邮件模板
     description: 随版本发布的通知邮件模板：按场景与语言预览，向本人登录邮箱发测试邮件，按场景启停；不编辑。
@@ -865,11 +865,14 @@ paths:
                   - announcementId: ann_02h7
                     title: 系统维护通知
                     status: PUBLISHED
+                    noticeEnabled: true
                     emailEnabled: true
                     excludedMerchantCount: 1
+                    noticeMerchantCount: 119
                     emailTotalCount: 36
                     emailSentCount: 33
                     emailFailedCount: 2
+                    emailQueuedCount: 0
                     createdAt: '2026-10-12T08:00:00Z'
                     createdBy:
                       userId: usr_a91
@@ -881,6 +884,7 @@ paths:
                   - announcementId: ann_02h9
                     title: 结算时间调整
                     status: DRAFT
+                    noticeEnabled: true
                     emailEnabled: false
                     excludedMerchantCount: 0
                     createdAt: '2026-10-15T03:10:00Z'
@@ -897,9 +901,10 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 新建公告草稿
       description: |
-        新建一条草稿。可同时给 `emailEnabled` 与 `excludedMerchantIds`；不给时不另发邮件、不排除商户。
+        新建一条草稿。可同时给 `noticeEnabled`、`emailEnabled` 与 `excludedMerchantIds`；不给时发站内信、不发邮件、不排除商户。
 
         - 标题或正文为空 → `400`。
+        - 站内信与邮件都不发（`noticeEnabled` 与 `emailEnabled` 都为 `false`）→ `400`。
 
         **幂等**：`Idempotency-Key`。
       parameters:
@@ -927,12 +932,55 @@ paths:
                 status: DRAFT
                 createdAt: '2026-10-15T03:10:00Z'
                 body: <p>自 11 月起，结算到账时间调整为 T+2。</p>
+                noticeEnabled: true
                 emailEnabled: false
                 excludedMerchantCount: 0
                 excludedMerchants: []
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /announcement-audience-estimates:
+    post:
+      tags:
+        - announcements
+      operationId: estimateAnnouncementAudience
+      x-required-privilege: syscfg:announcement:manage
+      summary: 估算公告收件商户数（编辑草稿与发布确认时用）
+      description: |
+        按调用时的商户状态估算：全体 ACTIVE 商户、其中不发送的商户、实际收件商户，以及收件商户里收不到公告邮件的商户数。只读，不落库；实际展开以发布时为准。
+
+        用于编辑草稿时与发布确认时显示收件商户数及其中收不到邮件的商户数；是否显示后者由页面按草稿有没有勾邮件决定。
+
+        - `excludedMerchantIds` 超过 2000 个 → `400`。
+        - 清单里不存在或非 ACTIVE 的商户不计入、不报错。
+
+        **重复提交**：只读，无副作用，不带幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnouncementAudienceEstimateRequest'
+            example:
+              excludedMerchantIds:
+                - mch_8812
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnnouncementAudienceEstimate'
+              example:
+                activeMerchantCount: 120
+                excludedMerchantCount: 1
+                targetMerchantCount: 119
+                noEmailMerchantCount: 4
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -971,6 +1019,7 @@ paths:
                   userId: usr_b07
                   displayName: Bob Ops
                 body: <p>10 月 14 日 02:00–04:00 系统维护，期间暂停收款。</p>
+                noticeEnabled: true
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
@@ -979,9 +1028,11 @@ paths:
                   - merchantId: mch_8812
                     merchantName: Cedar Florist
                     merchantCode: C3BM70
+                noticeMerchantCount: 119
                 emailTotalCount: 36
                 emailSentCount: 33
                 emailFailedCount: 2
+                emailQueuedCount: 0
                 emailSuppressedCount: 1
                 createdBy:
                   userId: usr_a91
@@ -996,10 +1047,11 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 编辑公告草稿
       description: |
-        改草稿的标题、正文、是否另发邮件或不发送的商户；给 `excludedMerchantIds` 即整份替换。
+        改草稿的标题、正文、是否发站内信、是否发邮件或不发送的商户；给 `excludedMerchantIds` 即整份替换。
 
         - 公告已经发布或撤回 → `409`·`308104`，内容不变。
         - 标题或正文传了空串，或 `excludedMerchantIds` 超过 2000 个 → `400`。
+        - 按本次请求应用后，站内信与邮件都不发 → `400`，内容不变。
         - 公告不存在或已弃用 → `404`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1011,6 +1063,7 @@ paths:
               $ref: '#/components/schemas/AnnouncementUpdate'
             example:
               body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+              noticeEnabled: true
               emailEnabled: true
               excludedMerchantIds:
                 - mch_8812
@@ -1027,6 +1080,7 @@ paths:
                 status: DRAFT
                 createdAt: '2026-10-15T03:10:00Z'
                 body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+                noticeEnabled: true
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
@@ -1076,7 +1130,7 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 发布公告
       description: |
-        把草稿发给全体 ACTIVE 商户，按草稿上存的发送方式与排除清单展开（不带请求体）。商户的站内信随后陆续生成，不随本次响应返回；勾了邮件时，邮件随后陆续发出，进度看邮件收件明细（`listAnnouncementEmailDeliveries`）。
+        把草稿发给全体 ACTIVE 商户，按草稿上存的发送方式与排除清单展开（不带请求体）。勾了站内信时，商户的站内信随后陆续生成，不随本次响应返回，收件情况看站内信收件商户（`listAnnouncementNoticeRecipients`）；勾了邮件时，邮件随后陆续发出，进度看邮件收件明细（`listAnnouncementEmailDeliveries`）。
 
         - 公告不是草稿（已发布、已撤回）→ `409`·`308104`，商户站内信不新增。
         - 公告不存在或已弃用 → `404`。
@@ -1101,6 +1155,7 @@ paths:
                   userId: usr_a91
                   displayName: Alice Ops
                 body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+                noticeEnabled: true
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
@@ -1109,9 +1164,11 @@ paths:
                   - merchantId: mch_8812
                     merchantName: Cedar Florist
                     merchantCode: C3BM70
+                noticeMerchantCount: 0
                 emailTotalCount: 0
                 emailSentCount: 0
                 emailFailedCount: 0
+                emailQueuedCount: 0
                 emailSuppressedCount: 0
                 createdBy:
                   userId: usr_a91
@@ -1163,6 +1220,7 @@ paths:
                   userId: usr_b07
                   displayName: Bob Ops
                 body: <p>10 月 14 日 02:00–04:00 系统维护，期间暂停收款。</p>
+                noticeEnabled: true
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
@@ -1171,9 +1229,11 @@ paths:
                   - merchantId: mch_8812
                     merchantName: Cedar Florist
                     merchantCode: C3BM70
+                noticeMerchantCount: 119
                 emailTotalCount: 36
                 emailSentCount: 33
                 emailFailedCount: 2
+                emailQueuedCount: 0
                 emailSuppressedCount: 1
                 createdBy:
                   userId: usr_a91
@@ -1196,7 +1256,7 @@ paths:
       x-required-privilege: syscfg:announcement:view
       summary: 公告邮件收件明细（分页）
       description: |
-        该公告邮件腿的投递记录，一行一个收件地址（同一邮箱跨商户只一行，归在商户 id 最小的那家），状态沿用投递记录的状态；发布后邮件陆续发出，刚打开时可能尚无行。失败行的重投走运维与审计的通知投递页。
+        该公告邮件腿的投递记录，一行一个收件地址（同一邮箱跨商户只一行，归在商户 id 最小的那家），状态取该地址最近一次投递的状态（重投过的取重投那一条）；发布后邮件陆续发出，刚打开时可能尚无行。失败行的重投走运维与审计的通知投递页。
 
         明细随投递记录保留期清理，过期后为空。没勾邮件的公告、草稿也返回空。公告不存在或已弃用 → `404`。
       parameters:
@@ -1255,6 +1315,69 @@ paths:
                     merchantCode: C3BM71
                     status: SUPPRESSED
                     failureReason: recipient_empty
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /announcements/{announcementId}/notice-recipients:
+    parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/AnnouncementId'
+    get:
+      tags:
+        - announcements
+      operationId: listAnnouncementNoticeRecipients
+      x-required-privilege: syscfg:announcement:view
+      summary: 公告站内信收件商户（分页）
+      description: |
+        该公告的站内信收件商户，每个收件商户一行，按送达时间升序、同刻按商户码。已读是商户级：任一成员打开该条或执行全部已读即算已读，`readAt` 为首次记为已读的时刻，未读时不返回。
+
+        发布后站内信陆续生成，刚打开时可能尚无行。草稿、没勾站内信的公告返回空。公告不存在或已弃用 → `404`。
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 按商户名或商户码匹配，二者任一命中即列出。
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AnnouncementNoticeRecipient'
+              example:
+                total: 2
+                data:
+                  - merchant:
+                      merchantId: mch_8813
+                      merchantName: Maple Coffee
+                    merchantCode: C3BM69
+                    deliveredAt: '2026-10-12T09:30:05Z'
+                    readAt: '2026-10-12T10:12:40Z'
+                  - merchant:
+                      merchantId: mch_8814
+                      merchantName: Birch Bakery
+                    merchantCode: C3BM71
+                    deliveredAt: '2026-10-12T09:30:06Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1407,7 +1530,6 @@ paths:
       description: |
         用示例数据把该场景按所选语言渲染后，发一封到当前登录用户本人的登录邮箱。收件人由服务端取。
 
-        - 请求体带了 `locale` 以外的字段（如收件地址）→ `400`，不发送。
         - 场景不存在，或该场景没有所选语言的模板 → `404`，不发送。
 
         **重复提交**：不带幂等键，每次请求发一封。
@@ -1642,9 +1764,12 @@ components:
           $ref: '#/components/schemas/AnnouncementTitle'
         body:
           $ref: '#/components/schemas/AnnouncementBody'
+        noticeEnabled:
+          type: boolean
+          description: 是否发站内信；建草稿不给时为 `true`，改草稿不给时不变。随草稿保存，发布时照此展开。
         emailEnabled:
           type: boolean
-          description: 是否在站内信之外另发邮件；建草稿不给时为 `false`。随草稿保存，发布时照此展开。
+          description: 是否发邮件；建草稿不给时为 `false`，改草稿不给时不变。随草稿保存，发布时照此展开。
         excludedMerchantIds:
           type: array
           maxItems: 2000
@@ -1657,6 +1782,42 @@ components:
         - body
       allOf:
         - $ref: '#/components/schemas/AnnouncementUpdate'
+    AnnouncementAudienceEstimateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        excludedMerchantIds:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/MerchantId'
+          description: 草稿当前设的不发送的商户，至多 2000 家，各商户不重复；不给即不排除。传了不存在或非 ACTIVE 的商户不报错、不计入。
+    AnnouncementAudienceEstimate:
+      type: object
+      additionalProperties: false
+      required:
+        - activeMerchantCount
+        - excludedMerchantCount
+        - targetMerchantCount
+        - noEmailMerchantCount
+      description: 公告收件商户数估算，按调用时的商户状态计算。
+      properties:
+        activeMerchantCount:
+          type: integer
+          minimum: 0
+          description: 全体 ACTIVE 商户数。
+        excludedMerchantCount:
+          type: integer
+          minimum: 0
+          description: 不发送的商户里当前为 ACTIVE 的个数。
+        targetMerchantCount:
+          type: integer
+          minimum: 0
+          description: 收件商户数，等于 `activeMerchantCount` 减 `excludedMerchantCount`。
+        noEmailMerchantCount:
+          type: integer
+          minimum: 0
+          description: 收件商户中收不到公告邮件的个数（邮件通道关闭，或既无 Owner 登录邮箱也无在用的附加邮箱）。不论草稿是否勾了邮件都返回。
     AnnouncementSummary:
       type: object
       x-parent: true
@@ -1664,6 +1825,7 @@ components:
         - announcementId
         - title
         - status
+        - noticeEnabled
         - emailEnabled
         - excludedMerchantCount
         - createdAt
@@ -1674,17 +1836,24 @@ components:
           $ref: '#/components/schemas/AnnouncementTitle'
         status:
           $ref: '#/components/schemas/AnnouncementStatus'
+        noticeEnabled:
+          type: boolean
+          description: 是否发站内信。
         emailEnabled:
           type: boolean
-          description: 是否在站内信之外另发邮件。
+          description: 是否发邮件。
         excludedMerchantCount:
           type: integer
           minimum: 0
           description: 不发送的商户数，即 `excludedMerchantIds` 的个数；没设置时为 0。
+        noticeMerchantCount:
+          type: integer
+          minimum: 0
+          description: 已写入站内信的商户数。只在勾了站内信且已发布或已撤回时返回；发布后站内信陆续生成，刚发布时可能偏小。
         emailTotalCount:
           type: integer
           minimum: 0
-          description: 邮件收件地址总数（每个收件地址一行、重投不重复计）。只在勾了邮件且已发布或已撤回时返回；发布后邮件陆续生成，刚发布时可能偏小。
+          description: 邮件收件地址总数（每个收件地址计一次，重投过的按最近一次投递的状态计入下面各数）。只在勾了邮件且已发布或已撤回时返回；发布后邮件陆续生成，刚发布时可能偏小。
         emailSentCount:
           type: integer
           minimum: 0
@@ -1693,6 +1862,10 @@ components:
           type: integer
           minimum: 0
           description: 其中发送失败的个数。返回条件同 `emailTotalCount`。
+        emailQueuedCount:
+          type: integer
+          minimum: 0
+          description: 其中排队中（尚未发出或在重试中）的个数。返回条件同 `emailTotalCount`。勾了邮件的已发布公告该数大于 0 时，页面显示「发送中」，进度 = (`emailTotalCount` − `emailQueuedCount`) / `emailTotalCount`。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         createdBy:
@@ -1756,6 +1929,27 @@ components:
               type: integer
               minimum: 0
               description: 邮件收件地址里被跳过的个数（商户关了邮件通道或没有接收邮箱）。返回条件同 `emailTotalCount`。
+    AnnouncementNoticeRecipient:
+      type: object
+      additionalProperties: false
+      required:
+        - merchant
+        - merchantCode
+        - deliveredAt
+      description: 公告站内信的一个收件商户。
+      properties:
+        merchant:
+          $ref: '#/components/schemas/MerchantBrief'
+        merchantCode:
+          type: string
+          minLength: 1
+          description: 商户码。
+        deliveredAt:
+          $ref: '#/components/schemas/Timestamp'
+        readAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 首次记为已读的时刻，商户级（任一成员打开该条或执行全部已读即算）。未读时不返回。
     AnnouncementEmailDeliveryStatus:
       type: string
       enum:
