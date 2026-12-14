@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 平台设置与公告 — 前端契约面
-  version: 2.4.0
+  version: 2.5.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -801,15 +801,21 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按标题模糊匹配。
+          description: 按标题模糊匹配，也按公告标识精确匹配。
           schema:
             type: string
             maxLength: 128
         - name: status
           in: query
           required: false
+          description: 按状态，可多选；列出状态在其中任一的公告。
+          style: form
+          explode: true
           schema:
-            $ref: '#/components/schemas/AnnouncementStatus'
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/AnnouncementStatus'
         - name: createdFrom
           in: query
           required: false
@@ -860,6 +866,10 @@ paths:
                     title: 系统维护通知
                     status: PUBLISHED
                     emailEnabled: true
+                    excludedMerchantCount: 1
+                    emailTotalCount: 36
+                    emailSentCount: 33
+                    emailFailedCount: 2
                     createdAt: '2026-10-12T08:00:00Z'
                     createdBy:
                       userId: usr_a91
@@ -872,6 +882,7 @@ paths:
                     title: 结算时间调整
                     status: DRAFT
                     emailEnabled: false
+                    excludedMerchantCount: 0
                     createdAt: '2026-10-15T03:10:00Z'
                     createdBy:
                       userId: usr_a91
@@ -917,6 +928,8 @@ paths:
                 createdAt: '2026-10-15T03:10:00Z'
                 body: <p>自 11 月起，结算到账时间调整为 T+2。</p>
                 emailEnabled: false
+                excludedMerchantCount: 0
+                excludedMerchants: []
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
@@ -961,6 +974,15 @@ paths:
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
+                excludedMerchantCount: 1
+                excludedMerchants:
+                  - merchantId: mch_8812
+                    merchantName: Cedar Florist
+                    merchantCode: C3BM70
+                emailTotalCount: 36
+                emailSentCount: 33
+                emailFailedCount: 2
+                emailSuppressedCount: 1
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
@@ -1008,6 +1030,11 @@ paths:
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
+                excludedMerchantCount: 1
+                excludedMerchants:
+                  - merchantId: mch_8812
+                    merchantName: Cedar Florist
+                    merchantCode: C3BM70
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
@@ -1077,6 +1104,15 @@ paths:
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
+                excludedMerchantCount: 1
+                excludedMerchants:
+                  - merchantId: mch_8812
+                    merchantName: Cedar Florist
+                    merchantCode: C3BM70
+                emailTotalCount: 0
+                emailSentCount: 0
+                emailFailedCount: 0
+                emailSuppressedCount: 0
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
@@ -1130,6 +1166,15 @@ paths:
                 emailEnabled: true
                 excludedMerchantIds:
                   - mch_8812
+                excludedMerchantCount: 1
+                excludedMerchants:
+                  - merchantId: mch_8812
+                    merchantName: Cedar Florist
+                    merchantCode: C3BM70
+                emailTotalCount: 36
+                emailSentCount: 33
+                emailFailedCount: 2
+                emailSuppressedCount: 1
                 createdBy:
                   userId: usr_a91
                   displayName: Alice Ops
@@ -1155,6 +1200,24 @@ paths:
 
         明细随投递记录保留期清理，过期后为空。没勾邮件的公告、草稿也返回空。公告不存在或已弃用 → `404`。
       parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 按商户名、商户码或收件邮箱匹配，三者任一命中即列出。
+          schema:
+            type: string
+            maxLength: 128
+        - name: status
+          in: query
+          required: false
+          description: 按邮件状态，可多选；列出状态在其中任一的行。
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            items:
+              $ref: '#/components/schemas/AnnouncementEmailDeliveryStatus'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1182,17 +1245,61 @@ paths:
                   - merchant:
                       merchantId: mch_8813
                       merchantName: Maple Coffee
+                    merchantCode: C3BM69
                     recipientAddress: finance@maplecoffee.example
                     status: SENT
                     sentAt: '2026-10-12T09:31:00Z'
                   - merchant:
                       merchantId: mch_8814
                       merchantName: Birch Bakery
+                    merchantCode: C3BM71
                     status: SUPPRESSED
                     failureReason: recipient_empty
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /announcements/{announcementId}/email-preview:
+    parameters:
+      - name: announcementId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/AnnouncementId'
+    get:
+      tags:
+        - announcements
+      operationId: getAnnouncementEmailPreview
+      x-required-privilege: syscfg:announcement:view
+      summary: 按草稿内容与语言预览公告邮件
+      description: |
+        用这条草稿当前的标题与正文，按所选语言渲染出公告邮件的主题与正文，只作预览：不外发、不建投递记录。正文的净化与外发时一致。
+
+        - 公告不是草稿（已发布、已撤回）→ `409`·`308104`。
+        - 公告不存在或已弃用，或公告邮件模板没有所选语言 → `404`；不回退到别的语言。
+      parameters:
+        - name: locale
+          in: query
+          required: true
+          description: 预览用的语言。
+          schema:
+            $ref: '#/components/schemas/Language'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailTemplatePreview'
+              example:
+                sceneKey: announcement-published
+                locale: zh
+                subject: 结算时间调整
+                body: <p>自 11 月 3 日起，结算到账时间调整为 T+2。</p>
+                fromAddress: noreply@example.com
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308104
   /email-templates:
     get:
       tags:
@@ -1221,6 +1328,8 @@ paths:
                 items:
                   - sceneKey: billing-statement
                     sceneName: 月对账单
+                    sceneGroup: 对账与结算
+                    sceneDescription: 每月对账单出具后，发给商户的邮件接收方。
                     locales:
                       - en
                       - fr
@@ -1230,6 +1339,8 @@ paths:
                     version: 0
                   - sceneKey: bd-merchant-report
                     sceneName: 达标商户月报
+                    sceneGroup: 销售与机构
+                    sceneDescription: 每月达标商户报表生成后，发给对应的销售与机构。
                     locales:
                       - en
                     enabled: false
@@ -1275,6 +1386,7 @@ paths:
                 locale: zh
                 subject: 月对账单（2026-11）
                 body: <p>您好，2026 年 11 月的月对账单已出具。</p>
+                fromAddress: noreply@example.com
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1362,6 +1474,8 @@ paths:
               example:
                 sceneKey: bd-merchant-report
                 sceneName: 达标商户月报
+                sceneGroup: 销售与机构
+                sceneDescription: 每月达标商户报表生成后，发给对应的销售与机构。
                 locales:
                   - en
                 enabled: false
@@ -1551,6 +1665,7 @@ components:
         - title
         - status
         - emailEnabled
+        - excludedMerchantCount
         - createdAt
       properties:
         announcementId:
@@ -1562,6 +1677,22 @@ components:
         emailEnabled:
           type: boolean
           description: 是否在站内信之外另发邮件。
+        excludedMerchantCount:
+          type: integer
+          minimum: 0
+          description: 不发送的商户数，即 `excludedMerchantIds` 的个数；没设置时为 0。
+        emailTotalCount:
+          type: integer
+          minimum: 0
+          description: 邮件收件地址总数（每个收件地址一行、重投不重复计）。只在勾了邮件且已发布或已撤回时返回；发布后邮件陆续生成，刚发布时可能偏小。
+        emailSentCount:
+          type: integer
+          minimum: 0
+          description: 其中已发出的个数。返回条件同 `emailTotalCount`。
+        emailFailedCount:
+          type: integer
+          minimum: 0
+          description: 其中发送失败的个数。返回条件同 `emailTotalCount`。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         createdBy:
@@ -1585,12 +1716,13 @@ components:
             - $ref: '#/components/schemas/UserRef'
           description: 撤回人。未撤回时不返回。
     Announcement:
-      description: 列表行的字段加正文与不发送的商户。
+      description: 列表行的字段加正文、不发送的商户与邮件跳过数。
       allOf:
         - $ref: '#/components/schemas/AnnouncementSummary'
         - type: object
           required:
             - body
+            - excludedMerchants
           properties:
             body:
               $ref: '#/components/schemas/AnnouncementBody'
@@ -1600,6 +1732,38 @@ components:
               items:
                 $ref: '#/components/schemas/MerchantId'
               description: 不发送的商户；没设置时不返回。
+            excludedMerchants:
+              type: array
+              maxItems: 2000
+              description: 不发送的商户的名称与商户码，顺序同 `excludedMerchantIds`；没设置时为空数组。
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - merchantId
+                properties:
+                  merchantId:
+                    $ref: '#/components/schemas/MerchantId'
+                  merchantName:
+                    type: string
+                    minLength: 1
+                    description: 商户名称；查不到该商户时不返回。
+                  merchantCode:
+                    type: string
+                    minLength: 1
+                    description: 商户码；查不到该商户时不返回。
+            emailSuppressedCount:
+              type: integer
+              minimum: 0
+              description: 邮件收件地址里被跳过的个数（商户关了邮件通道或没有接收邮箱）。返回条件同 `emailTotalCount`。
+    AnnouncementEmailDeliveryStatus:
+      type: string
+      enum:
+        - QUEUED
+        - SENT
+        - FAILED
+        - SUPPRESSED
+      description: '`QUEUED` 排队中 / `SENT` 已发 / `FAILED` 失败 / `SUPPRESSED` 跳过（商户关了邮件通道或没有接收邮箱）。'
     AnnouncementEmailDelivery:
       type: object
       additionalProperties: false
@@ -1610,19 +1774,17 @@ components:
       properties:
         merchant:
           $ref: '#/components/schemas/MerchantBrief'
+        merchantCode:
+          type: string
+          minLength: 1
+          description: 商户码；查不到该商户时不返回。
         recipientAddress:
           type: string
           minLength: 1
           maxLength: 256
           description: 收件邮箱；状态为 `SUPPRESSED`（跳过）时没有地址、不返回。
         status:
-          type: string
-          enum:
-            - QUEUED
-            - SENT
-            - FAILED
-            - SUPPRESSED
-          description: '`QUEUED` 排队中 / `SENT` 已发 / `FAILED` 失败 / `SUPPRESSED` 跳过（商户关了邮件通道或没有接收邮箱）。'
+          $ref: '#/components/schemas/AnnouncementEmailDeliveryStatus'
         sentAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -1641,6 +1803,8 @@ components:
       required:
         - sceneKey
         - sceneName
+        - sceneGroup
+        - sceneDescription
         - locales
         - enabled
         - locked
@@ -1652,6 +1816,14 @@ components:
           type: string
           minLength: 1
           description: 场景的展示名。
+        sceneGroup:
+          type: string
+          minLength: 1
+          description: 场景所属的分组名，页面按它分组展示；只读。
+        sceneDescription:
+          type: string
+          minLength: 1
+          description: 该场景的发送时机说明，一句话；只读。
         locales:
           type: array
           minItems: 1
@@ -1690,6 +1862,7 @@ components:
         - locale
         - subject
         - body
+        - fromAddress
       properties:
         sceneKey:
           $ref: '#/components/schemas/EmailTemplateSceneKey'
@@ -1698,11 +1871,14 @@ components:
         subject:
           type: string
           minLength: 1
-          description: 用示例数据渲染出的邮件主题。
+          description: 渲染出的邮件主题；模板预览用示例数据渲染，公告邮件预览用草稿的标题与正文渲染。
         body:
           type: string
           minLength: 1
-          description: 用示例数据渲染出的邮件正文（HTML），只作预览展示。
+          description: 渲染出的邮件正文（HTML），只作预览展示。
+        fromAddress:
+          type: string
+          description: 外发时的发件人原值，可含显示名，预览时显示。
     EmailTemplateTestEmailCreate:
       type: object
       additionalProperties: false

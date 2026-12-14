@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.16.0
+  version: 2.17.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -92,7 +92,7 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段。不传 = 不排序。按 `lastLoginAt` 排序时从未登录的恒在末尾。`invitedFirst` = 待激活的排在其余之前，两部分内各按创建时间从早到晚，`sortOrder` 对它无效。
+          description: 排序字段。不传 = 不排序。按 `lastLoginAt` 排序时从未登录的恒在末尾。`invitedFirst` = 待激活的排在其余之前；两部分内各按角色分组，组的先后为预置角色的固定次序（超级管理员、销售、风控、开发、客服、会计、合规官、机构销售、机构管理员），其后是自定义角色（之间按角色创建时间）；一人持多个角色的归到所持角色里最靠前的那一组；组内按创建时间从早到晚。`sortOrder` 对它无效。
           schema:
             type: string
             enum:
@@ -223,7 +223,7 @@ paths:
       x-required-privilege: opacc:user:view
       summary: 账号表单用的角色候选
       description: |
-        全部管理后台角色（含停用的），每项带 `assignable`。
+        全部管理后台角色（含停用的），每项带 `assignable` 与 `institutionRole`。
       responses:
         '200':
           description: OK
@@ -245,10 +245,12 @@ paths:
                     name: 运营
                     enabled: true
                     assignable: true
+                    institutionRole: false
                   - roleId: role_admin
                     name: 系统管理员
                     enabled: true
                     assignable: false
+                    institutionRole: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1822,6 +1824,7 @@ components:
         - name
         - enabled
         - assignable
+        - institutionRole
       properties:
         roleId:
           $ref: '#/components/schemas/RoleId'
@@ -1832,6 +1835,10 @@ components:
         assignable:
           type: boolean
           description: 操作者能否把它分配给别人：角色启用、且点集是操作者有效权限点的子集。
+        institutionRole:
+          type: boolean
+          readOnly: true
+          description: '`true` = 机构族角色（预置的机构销售、机构管理员）；其余（含自定义角色）为 `false`。账号表单据此把候选收窄到同一族，服务端不据此拒绝。'
     HandoverMerchant:
       type: object
       additionalProperties: false
