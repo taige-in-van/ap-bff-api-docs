@@ -375,7 +375,7 @@ paths:
         **什么时候拒绝**：
 
         - `version` 不是读到时的那个（别人已经改过）→ `409`·`308103`。
-        - `value` 的类型或取值不合该参数的值域 → `400`，由 `details` 定位到 `value`；参数不变。
+        - `value` 为 `null`，或类型、取值不合该参数的值域 → `400`，由 `details` 定位到 `value`；参数不变。
         - 参数不存在或不在本页 → `404`。
 
         **重复提交**：不带幂等键。上一次其实已经成功、响应丢了再提交，得到 `308103`。
@@ -1046,7 +1046,7 @@ paths:
       description: |
         改草稿的标题、正文、是否发站内信、是否发邮件或不发送的商户；给 `excludedMerchantIds` 即整份替换。
 
-        - 公告已经发布或撤回 → `409`·`308104`，内容不变。
+        - 公告不是草稿（发送中、已发布、已撤回）→ `409`·`308104`，内容不变。
         - 标题或正文传了空串，或 `excludedMerchantIds` 超过 2000 个 → `400`。
         - 按本次请求应用后，站内信与邮件都不发 → `400`，内容不变。
         - 公告不存在或已弃用 → `404`。
@@ -1102,7 +1102,7 @@ paths:
       description: |
         弃用一条草稿。
 
-        - 公告已经发布或撤回 → `409`·`308104`。
+        - 公告不是草稿（发送中、已发布、已撤回）→ `409`·`308104`。
         - 公告不存在或已弃用 → `404`；重复提交拿到 `404` 说明上一次已经弃用成功。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1127,7 +1127,7 @@ paths:
       x-required-privilege: syscfg:announcement:manage
       summary: 发布公告
       description: |
-        把草稿发给全体 ACTIVE 商户，按草稿上存的发送方式与排除清单展开（不带请求体）。勾了邮件的公告返回 `SENDING`，邮件发完后自动转为 `PUBLISHED`；只勾站内信的直接返回 `PUBLISHED`。站内信与邮件随后陆续生成与发出，不随本次响应返回，收件情况看公告收件明细（`listAnnouncementRecipients`），发送进度看公告详情或列表的 `emailProcessedCount` / `emailTotalCount`。
+        把草稿发给全体 ACTIVE 商户，按草稿上存的发送方式与排除清单展开（不带请求体）。勾了邮件的公告返回 `SENDING`，邮件发完后自动转为 `PUBLISHED`；只勾站内信的直接返回 `PUBLISHED`。站内信与邮件随后陆续生成与发出，不随本次响应返回，收件情况看公告收件明细（`listAnnouncementRecipients`），发送进度看公告详情的 `emailProcessedCount` / `emailTotalCount`。
 
         - 公告不是草稿（发送中、已发布、已撤回）→ `409`·`308104`，商户站内信不新增。
         - 公告不存在或已弃用 → `404`。
@@ -1336,7 +1336,7 @@ paths:
       description: |
         用这条草稿当前的标题与正文，按所选语言渲染出公告邮件的主题与正文，只作预览：不外发、不建投递记录。正文的净化与外发时一致。
 
-        - 公告不是草稿（已发布、已撤回）→ `409`·`308104`。
+        - 公告不是草稿（发送中、已发布、已撤回）→ `409`·`308104`。
         - 公告不存在或已弃用，或公告邮件模板没有所选语言 → `404`；不回退到别的语言。
       parameters:
         - name: locale
@@ -1789,11 +1789,11 @@ components:
         noticeMerchantCount:
           type: integer
           minimum: 0
-          description: 已写入站内信的商户数。只在勾了站内信且为发送中、已发布或已撤回时返回；发布后站内信陆续生成，刚发布时可能偏小。
+          description: 站内信收件商户数，取公告上存下的收件商户家数：发布时按当时全体 ACTIVE 商户减不发送的商户记下，勾了邮件的公告在邮件发完后改为实际展开的商户数。只在勾了站内信且为发送中、已发布或已撤回时返回。
         emailTotalCount:
           type: integer
           minimum: 0
-          description: 邮件收件商户总数（每家商户计一次，重投过的按最近一次投递的状态计入下面各数）。只在勾了邮件且为发送中、已发布或已撤回时返回；发布后邮件陆续生成，刚发布时可能偏小。
+          description: 邮件收件商户总数（每家商户计一次，重投过的按最近一次投递的状态计入下面各数）。只在勾了邮件且为发送中、已发布或已撤回时返回；发送中按投递记录实时数，发布后邮件陆续生成、刚发布时可能偏小；已发布、已撤回取公告上存下的数，不随投递记录保留期清理变化。
         emailSentCount:
           type: integer
           minimum: 0
@@ -1805,11 +1805,11 @@ components:
         emailQueuedCount:
           type: integer
           minimum: 0
-          description: 其中排队中（尚未发出或在重试中）的个数。返回条件同 `emailTotalCount`。
+          description: 其中排队中（尚未发出或在重试中）的个数；已发布、已撤回时为 `emailTotalCount` 减已发、失败与跳过数。返回条件同 `emailTotalCount`。
         emailProcessedCount:
           type: integer
           minimum: 0
-          description: 其中已处理的商户数：邮件至少发过一次或已到终态（发出、失败、跳过都算）。页面在发送中状态显示 `emailProcessedCount` / `emailTotalCount`，前端不做运算。返回条件同 `emailTotalCount`。
+          description: 其中已处理的商户数：邮件至少发过一次或已到终态（发出、失败、跳过都算）。详情页在发送中状态显示 `emailProcessedCount` / `emailTotalCount`，前端不做运算；已发布、已撤回时等于 `emailTotalCount`。返回条件同 `emailTotalCount`。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         createdBy:
