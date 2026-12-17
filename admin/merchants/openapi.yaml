@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.19.1
+  version: 2.20.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -320,11 +320,14 @@ paths:
 
         天然幂等的置值写，不挂幂等键：商户已在目标档时同样返回 `204`、不改动，重试不会被拒。
 
+        **可改选的范围**：正常、高风险、冻结三档之间互切；关户（`SUSPENDED`）只能由正常档（`ACTIVE` 且未标高风险）改选，关户档只能改回正常档。由正常档改到 `SUSPENDED` 时须带关户原因 `suspensionReasons`（含 `other` 时另须 `suspensionNote`），记在商户上、商户详情返回，改回正常时清空；其余改选不读这两个字段。
+
         **什么时候拒绝**：
 
-        - `308301` 商户未激活。
+        - `308301` 商户未激活；或改选不在范围内：改到 `SUSPENDED` 而当前不是正常档，或当前为 `SUSPENDED` 而目标不是正常档。状态不变；范围先于合规结论与子商户判。
         - `308209` 合规结论为拦截（`context.complianceGateStatus = BLOCKED`）时，不在正常档的商户（冻结、关户，或已标高风险）改到冻结以外的档，状态不变；正常档改往各档、改到冻结、已在目标档的不看合规结论。
         - `308302` 改到 `SUSPENDED` 时名下仍有未删除的子商户，状态不变。
+        - 由正常档改到 `SUSPENDED` 时没带 `suspensionReasons`，或含 `other` 而没带 `suspensionNote` → `400`，`details` 定位字段。
         - `highRisk = true` 而 `status` 不是 `ACTIVE` → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -350,6 +353,17 @@ paths:
                   type: boolean
                   default: false
                   description: 是否标为高风险；只能与 `status = ACTIVE` 一起为 `true`。不传按 `false`（全量覆盖：`ACTIVE` 不传即改选正常）。
+                suspensionReasons:
+                  type: array
+                  minItems: 1
+                  items:
+                    $ref: '#/components/schemas/MerchantSuspensionReason'
+                  description: 关户原因，可多选；由正常档改到 `SUSPENDED` 时必带，其余改选不读。
+                suspensionNote:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: 关户说明；`suspensionReasons` 含 `other` 时必带，其余选带；由正常档改到 `SUSPENDED` 时才读。
             example:
               status: ACTIVE
               highRisk: true
@@ -579,7 +593,7 @@ paths:
         - `308314` 商户未激活。
         - `308307` 商户有审核中的结算变更申请，或刚通过的申请新周期尚未同步。
         - `308206` 作废支票文件不可用（不是本商户上传的，或用途不符）。
-        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对、换了银行账户却没带 `account.voidChequeFileId` 或 `accountVerification`、带了但两项确认不是 `true`、没带 `account` 却带了 `accountVerification` → `400`，`details` 定位字段。
+        - 结算周期不在候选内、账户制式不是该商户 Country 对应的制式、字段格式不对、换了银行账户却没带 `account.voidChequeFileId` 或 `accountVerification`、没带 `account` 却带了 `accountVerification` → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1743,6 +1757,14 @@ components:
         - frozen
         - suspended
       description: 治理档位（界面档位名，由商户状态与高风险标记派生）：`normal` 正常（`ACTIVE`、未标高风险）/ `high_risk` 高风险（`ACTIVE`、已标高风险）/ `frozen` 冻结（`FROZEN`）/ `suspended` 关户（`SUSPENDED`）。待激活的商户没有档位。
+    MerchantSuspensionReason:
+      type: string
+      enum:
+        - merchant_request
+        - risk
+        - compliance
+        - other
+      description: 关户原因：`merchant_request` 商户主动关闭 / `risk` 风控处置后关闭 / `compliance` 合规终止 / `other` 其他。
     MerchantStatusGroup:
       type: string
       enum:
@@ -1925,6 +1947,17 @@ components:
               minLength: 1
               maxLength: 500
               description: 内部备注，运营写给运营看，商户侧不可见；没有不返回本键。
+            suspensionReasons:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/MerchantSuspensionReason'
+              description: 关户原因；关户档（`governanceTier = suspended`）返回，其余不返回本键。
+            suspensionNote:
+              type: string
+              minLength: 1
+              maxLength: 500
+              description: 关户说明；关户档且填过时返回，其余不返回本键。
             profile:
               $ref: '#/components/schemas/MerchantProfile'
             owner:
@@ -2370,9 +2403,6 @@ components:
           additionalProperties: false
           required:
             - evidenceType
-            - accountHolderConfirmed
-            - contactMethod
-            - merchantContactConfirmed
           description: 结算账户核验；`account` 换了银行账户时必带，只换 Store ID 时可带可不带（带了照记），没带 `account` 时不得带。核验依据的文件即 `account.voidChequeFileId`。
           properties:
             evidenceType:
@@ -2381,18 +2411,6 @@ components:
                 - void_cheque
                 - direct_deposit_form
               description: 核验依据：`void_cheque` 作废支票 / `direct_deposit_form` 直存表。
-            accountHolderConfirmed:
-              type: boolean
-              description: 已确认新账户户名在商户法定名下；须为 `true`。
-            contactMethod:
-              type: string
-              enum:
-                - phone
-                - email
-              description: 向商户确认用的系统里原有的联系方式：`phone` 电话 / `email` 邮箱。
-            merchantContactConfirmed:
-              type: boolean
-              description: 已用该联系方式向商户确认过这次变更；须为 `true`。
         settlementCycle:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'

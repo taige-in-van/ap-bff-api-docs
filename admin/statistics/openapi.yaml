@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.6.2
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1128,6 +1128,14 @@ paths:
       description: |
         本人建的、未删除的任务，按建任务时间从新到旧。
       parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 关键词：任务名或任务编号包含该串的任务；不传不筛。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1161,6 +1169,7 @@ paths:
                       - orderNo
                       - paidAt
                     format: XLSX
+                    lowPriority: false
                     status: DONE
                     rowCount: 250000
                     fileFormat: ZIP
@@ -1221,6 +1230,7 @@ paths:
                   - orderNo
                   - paidAt
                 format: XLSX
+                lowPriority: false
                 status: QUEUED
                 createdAt: '2026-11-30T15:02:00Z'
         default:
@@ -2594,6 +2604,14 @@ components:
         - CANCELED
         - EXPIRED
       description: '`QUEUED` 排队中 / `RUNNING` 生成中 / `DONE` 已完成（可下载）/ `FAILED` 失败 / `CANCELED` 已取消 / `EXPIRED` 已过期（过了保留期，不可下载）。'
+    ExportFailureReason:
+      type: string
+      enum:
+        - CREATOR_NOT_PERMITTED
+        - GENERATION_FAILED
+        - INTERRUPTED
+        - FILE_TOO_LARGE
+      description: 失败原因：`CREATOR_NOT_PERMITTED` 建任务人到生成时已停用、已移除，或已没有下载中心或该数据集要的权限点 / `GENERATION_FAILED` 读数或存文件出错 / `INTERRUPTED` 生成中断后被回收 / `FILE_TOO_LARGE` 产物超过存储的大小上限。前端按码给文案。
     ExportFieldKey:
       type: string
       minLength: 1
@@ -2675,6 +2693,7 @@ components:
         - dataType
         - fieldKeys
         - format
+        - lowPriority
         - status
         - createdAt
       properties:
@@ -2700,8 +2719,15 @@ components:
             $ref: '#/components/schemas/ExportFieldKey'
         format:
           $ref: '#/components/schemas/ExportFormat'
+        lowPriority:
+          type: boolean
+          description: 是否低优先级：交易与清算任务的日期范围跨度超过低优先级阈值（默认 6 个自然月，可配置；跨度按 `from` 所在月到 `to` 所在月计，含两端）为 true，排队时排在其余排队任务之后生成；不选日期的数据集为 false。
         status:
           $ref: '#/components/schemas/ExportTaskStatus'
+        failureReason:
+          allOf:
+            - $ref: '#/components/schemas/ExportFailureReason'
+          description: 失败原因；`FAILED` 时返回。
         rowCount:
           type: integer
           minimum: 0

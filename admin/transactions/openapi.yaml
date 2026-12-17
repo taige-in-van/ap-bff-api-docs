@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.5.1
+  version: 2.6.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -95,6 +95,7 @@ paths:
                     status: PARTIALLY_REFUNDED
                     settled: true
                     customerServiceFeeCharged: false
+                    paymentMethod: alipay_online
                     paymentMethodFamily: alipay
                     source: invoice
                     channelTradeType: WEB
@@ -596,7 +597,7 @@ paths:
           schema:
             type: string
             minLength: 1
-            maxLength: 128
+            maxLength: 200
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1245,6 +1246,10 @@ components:
         customerServiceFeeCharged:
           type: boolean
           description: 这笔是否向付款人加收了用户手续费。
+        paymentMethod:
+          description: 支付方式；没发起过支付（如 `status = REJECTED`）时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/PaymentMethod'
         paymentMethodFamily:
           description: 支付方式（品牌）。`status = REJECTED` 时不返回本键。
           allOf:
@@ -1362,10 +1367,6 @@ components:
               description: 通道回报的付款人人民币实扣金额，只用于展示；通道没回报时不返回本键。
               allOf:
                 - $ref: '#/components/schemas/Money'
-            paymentMethod:
-              description: 支付方式；没发起过支付（如 `status = REJECTED`）时不返回本键。
-              allOf:
-                - $ref: '#/components/schemas/PaymentMethod'
             channelId:
               type: string
               minLength: 1
@@ -1673,7 +1674,7 @@ components:
         reviewNote:
           type: string
           minLength: 1
-          maxLength: 256
+          maxLength: 500
           description: 审批意见，通过与拒绝都可填；可不填。
     RefundReviewResult:
       type: object

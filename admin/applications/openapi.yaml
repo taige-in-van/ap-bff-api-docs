@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.20.1
+  version: 2.21.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
@@ -451,9 +451,6 @@ paths:
                   decision: APPROVED
                   settlementAccountVerification:
                     evidenceType: void_cheque
-                    accountHolderConfirmed: true
-                    contactMethod: phone
-                    merchantContactConfirmed: true
       responses:
         '200':
           description: 已决定，返回申请的新状态
@@ -1621,23 +1618,12 @@ components:
     SettlementAccountVerification:
       type: object
       additionalProperties: false
-      description: 结算账户核验：四项核验项都要。核验依据的文件即新账户随申请提交的作废支票；入驻申请可另附一份新银行文件替换它（`voidChequeFileId`，选填）。
+      description: 结算账户核验：核验依据必选。核验依据的文件即新账户随申请提交的作废支票；入驻申请可另附一份新银行文件替换它（`voidChequeFileId`，选填）。
       required:
         - evidenceType
-        - accountHolderConfirmed
-        - contactMethod
-        - merchantContactConfirmed
       properties:
         evidenceType:
           $ref: '#/components/schemas/SettlementVerificationEvidenceType'
-        accountHolderConfirmed:
-          type: boolean
-          description: 已确认新账户的户名在商户法定名下；须为 `true`。
-        contactMethod:
-          $ref: '#/components/schemas/SettlementVerificationContactMethod'
-        merchantContactConfirmed:
-          type: boolean
-          description: 已用系统里原有的该联系方式向商户确认过这次变更；须为 `true`。
         voidChequeFileId:
           $ref: '#/components/schemas/FileId'
           description: 新账户的银行文件，选填，仅入驻申请可带：先经 `uploadAssistedApplicationFile` 传到该申请上再引用。带了的，随这次通过替换申请的作废支票（`steps.documents.docVoidCheque` 与新结算账户的作废支票都换成它）；不带的沿用申请里的作废支票。
@@ -1647,24 +1633,15 @@ components:
       description: 一次结算账户核验的记录。
       required:
         - evidenceType
-        - contactMethod
       properties:
         evidenceType:
           $ref: '#/components/schemas/SettlementVerificationEvidenceType'
-        contactMethod:
-          $ref: '#/components/schemas/SettlementVerificationContactMethod'
     SettlementVerificationEvidenceType:
       type: string
       enum:
         - void_cheque
         - direct_deposit_form
       description: 核验依据：`void_cheque` 作废支票 / `direct_deposit_form` 直存表。
-    SettlementVerificationContactMethod:
-      type: string
-      enum:
-        - phone
-        - email
-      description: 向商户确认用的系统里原有的联系方式：`phone` 电话 / `email` 邮箱。
     ApplicationDecision:
       type: object
       additionalProperties: false

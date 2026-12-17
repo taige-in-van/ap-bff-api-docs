@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.17.0
+  version: 2.18.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -549,11 +549,10 @@ paths:
       description: |
         把该账号的登录密码设为所给的新密码。不改验证器绑定、不解除登录锁定（解锁另调 `deleteStaffLoginLock`）。
 
-        幂等基准：`Idempotency-Key`，比对不含 `totpCode`：动态码错后改码重提用原键。
+        幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**：
 
-        - `306004` 操作人的动态码错：不重置，会话仍有效。
         - `308001` 对自己的账号。
         - `308004` 账号还在邀请中或已删除。
         - `306007` 该账号现有的角色里有超出操作者权限边界的。
@@ -570,27 +569,20 @@ paths:
               additionalProperties: false
               required:
                 - newPassword
-                - totpCode
               properties:
                 newPassword:
                   type: string
                   format: password
                   minLength: 8
                   description: 新密码。密码规则：≥ 8 字符，含大写、小写、数字、特殊字符；不满足即拒绝（`400`）。
-                totpCode:
-                  allOf:
-                    - $ref: '#/components/schemas/OtpCode'
-                  description: 操作人本人验证器上的当前 6 位动态码。
             example:
               newPassword: Tmp!Pass2026
-              totpCode: '123456'
       responses:
         '204':
           description: 已重置；该账号全部会话失效
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 306004
         - 306007
         - 308001
         - 308004
