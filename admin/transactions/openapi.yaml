@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.6.0
+  version: 2.7.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -32,10 +32,15 @@ paths:
       tags:
         - payments
       operationId: listPayments
-      x-required-privilege: txadm:payment:view
+      x-required-privilege: session
       summary: 交易列表（筛选、搜索、排序、分页）
       description: |
         支付订单，分页。收款过程中的中间状态不进列表。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：
+
+        - 持 `txadm:payment:view`。
+        - 带 `merchantId`（只查一个商户，即商户详情订单页签）且持 `mops:merchant:view`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -98,6 +103,7 @@ paths:
                     paymentMethod: alipay_online
                     paymentMethodFamily: alipay
                     source: invoice
+                    product: invoice
                     channelTradeType: WEB
                     createdAt: '2026-07-19T02:40:00Z'
                     hasReviewingRefund: true
@@ -118,6 +124,7 @@ paths:
                     settled: false
                     customerServiceFeeCharged: false
                     source: product_link
+                    product: product_code
                     createdAt: '2026-07-19T01:05:00Z'
                     hasReviewingRefund: false
                     preauthOrder: false
@@ -130,12 +137,17 @@ paths:
       tags:
         - payments
       operationId: getPaymentSummary
-      x-required-privilege: txadm:payment:view
+      x-required-privilege: session
       summary: 交易列表即时合计（按结算币种分组）
       description: |
         与 `listPayments` 用同一组筛选参数、基于同一批订单的合计，按结算币种每个币种一组。没有计入的订单时 `items` 为空数组。
 
         只算 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种状态；结算额待定的笔计入笔数、不计入金额合计。`refundAmount` 是这批订单至今已退的金额，不按退款发生日。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：
+
+        - 持 `txadm:payment:view`。
+        - 带 `merchantId`（只查一个商户，即商户详情订单页签）且持 `mops:merchant:view`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -193,10 +205,12 @@ paths:
       tags:
         - payments
       operationId: getPayment
-      x-required-privilege: txadm:payment:view
+      x-required-privilege: session
       summary: 订单详情（含同单退款与回调投递）
       description: |
         单张订单的详情，含同单的全部退款与向商户回调的投递任务。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：持 `txadm:payment:view`，或持 `mops:merchant:view`（从商户详情订单页签打开）。
       parameters:
         - $ref: '#/components/parameters/OrderIdPath'
       responses:
@@ -311,6 +325,7 @@ paths:
 
         **什么时候拒绝**：
 
+        - 不带 `merchantId`（跨商户导出，即全局交易查询的导出）且不持 `txadm:payment:view` → `403`·`906003`，不出文件；带 `merchantId`（商户详情订单页签）只需本接口的权限点。
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
         - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
@@ -1201,6 +1216,7 @@ components:
         - settled
         - customerServiceFeeCharged
         - source
+        - product
         - createdAt
         - hasReviewingRefund
         - preauthOrder
@@ -1256,6 +1272,8 @@ components:
             - $ref: '#/components/schemas/PaymentMethodFamily'
         source:
           $ref: '#/components/schemas/PaymentSource'
+        product:
+          $ref: '#/components/schemas/PaymentProduct'
         channelTradeType:
           description: 通道交易类型；没发起过支付时不返回本键。
           allOf:
@@ -1330,7 +1348,6 @@ components:
             - tipAmount
             - totalAmount
             - customerServiceFee
-            - product
             - acceptanceMode
             - refunds
             - callbackDeliveries
@@ -1372,8 +1389,6 @@ components:
               minLength: 1
               maxLength: 32
               description: 承载这笔支付的通道标识；没发起过支付时不返回本键。
-            product:
-              $ref: '#/components/schemas/PaymentProduct'
             acceptanceMode:
               $ref: '#/components/schemas/AcceptanceMode'
             confirmedAt:
@@ -2035,19 +2050,6 @@ components:
         partnerName:
           type: string
           minLength: 1
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     PaymentProduct:
       type: string
       description: 订单的产品形态：店铺码、动态码、原生码（商户自行展示的钱包二维码）、付款码、账单、商品、票务、礼卡、PC 网页、移动网页、JSAPI、原生 JSAPI（商户自有应用内调起）、小程序、App SDK、委托代扣。
@@ -2067,6 +2069,19 @@ components:
         - mini_program
         - app_sdk
         - auto_debit
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     AcceptanceMode:
       type: string
       enum:
