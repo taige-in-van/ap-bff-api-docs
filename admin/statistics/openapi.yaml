@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.9.0
+  version: 2.10.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -47,7 +47,7 @@ tags:
     description: 报表的支付方式与通道筛选候选。
   - name: export-tasks
     x-displayName: 下载中心
-    description: 按数据集建异步导出任务，看本人的任务，取消、重试、删除与下载。
+    description: 按数据集建异步导出任务，看全部任务，取消、重试、删除与下载本人的任务。
 paths:
   /dashboard/trade-overview:
     get:
@@ -1138,9 +1138,9 @@ paths:
         - export-tasks
       operationId: listExportTasks
       x-required-privilege: stat:export-task:create
-      summary: 本人的导出任务（分页）
+      summary: 导出任务（分页）
       description: |
-        本人建的、未删除的任务，按建任务时间从新到旧。
+        全部未删除的任务（不限建任务人），按建任务时间从新到旧。`createdBy.userId` 不是当前会话 `userId` 的是他人的任务：取消、重试、删除与下载都回 `404`。
       parameters:
         - name: keyword
           in: query
@@ -1188,6 +1188,9 @@ paths:
                     rowCount: 250000
                     fileFormat: ZIP
                     fileSize: 18350112
+                    createdBy:
+                      userId: usr_a91
+                      displayName: Alice Ops
                     createdAt: '2026-11-30T15:02:00Z'
                     finishedAt: '2026-11-30T15:09:40Z'
                     expiresAt: '2026-12-07T15:09:40Z'
@@ -1247,6 +1250,9 @@ paths:
                 format: XLSX
                 lowPriority: false
                 status: QUEUED
+                createdBy:
+                  userId: usr_a91
+                  displayName: Alice Ops
                 createdAt: '2026-11-30T15:02:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -2718,6 +2724,7 @@ components:
         - format
         - lowPriority
         - status
+        - createdBy
         - createdAt
       properties:
         exportTaskId:
@@ -2766,6 +2773,10 @@ components:
           type: integer
           minimum: 0
           description: 产物字节数；`DONE` / `EXPIRED` 时返回。
+        createdBy:
+          description: 建任务人。
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         finishedAt:
