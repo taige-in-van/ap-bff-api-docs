@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.8.0
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1105,16 +1105,30 @@ paths:
                     fields:
                       - fieldKey: orderNo
                         displayName: 订单号
+                        sensitive: false
                       - fieldKey: paidAt
                         displayName: 支付时间
+                        sensitive: false
+                  - dataType: SERVICES
+                    displayName: 商户服务开通
+                    dateRangeRequired: false
+                    fields:
+                      - fieldKey: merchantCode
+                        displayName: 商户码
+                        sensitive: false
+                      - fieldKey: storeFeeRateCard
+                        displayName: 门店费率（银行卡）
+                        sensitive: true
                   - dataType: SUMMARY
                     displayName: 商户经营汇总
                     dateRangeRequired: false
                     fields:
                       - fieldKey: merchantCode
                         displayName: 商户码
+                        sensitive: false
                       - fieldKey: netAmount
                         displayName: 净额
+                        sensitive: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1194,6 +1208,7 @@ paths:
         - 没有该数据集要的权限点 → `403`。
         - 交易与清算缺 `from` 或 `to`、`to` 早于 `from`、跨度超过上限（默认 12 个自然月；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
         - `fieldKeys` 为空、有目录外的字段码或重复 → `400`。
+        - `fieldKeys` 含字段目录里标敏感的字段，而 `sensitive` 不为 `true` → `400`。
 
         幂等基准：`Idempotency-Key`。
       parameters:
@@ -2645,6 +2660,7 @@ components:
             required:
               - fieldKey
               - displayName
+              - sensitive
             properties:
               fieldKey:
                 $ref: '#/components/schemas/ExportFieldKey'
@@ -2652,6 +2668,9 @@ components:
                 type: string
                 minLength: 1
                 description: 字段展示名。
+              sensitive:
+                type: boolean
+                description: '是否敏感字段；选它要在建任务时带 `sensitive: true`。'
     ExportTaskCreate:
       type: object
       additionalProperties: false
@@ -2682,6 +2701,10 @@ components:
           items:
             $ref: '#/components/schemas/ExportFieldKey'
           description: 选中的字段，顺序即列序；至少一个。
+        sensitive:
+          type: boolean
+          default: false
+          description: 是否包含敏感字段；`fieldKeys` 含字段目录里标敏感的字段时须为 `true`。
         format:
           $ref: '#/components/schemas/ExportFormat'
     ExportTask:

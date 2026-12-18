@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.7.0
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -140,9 +140,9 @@ paths:
       x-required-privilege: session
       summary: 交易列表即时合计（按结算币种分组）
       description: |
-        与 `listPayments` 用同一组筛选参数、基于同一批订单的合计，按结算币种每个币种一组。没有计入的订单时 `items` 为空数组。
+        与 `listPayments` 用同一组筛选参数、基于同一批订单的合计，按结算币种每个币种一组，一个结算币种只要有命中订单就有一组；没有命中的订单时 `items` 为空数组。
 
-        只算 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种状态；结算额待定的笔计入笔数、不计入金额合计。`refundAmount` 是这批订单至今已退的金额，不按退款发生日。
+        金额三项（`grossSales`、`refundAmount`、`netSales`）与 `transactions` 只算 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种状态；结算额待定的笔计入笔数、不计入金额合计。`refundAmount` 是这批订单至今已退的金额，不按退款发生日。`orders` 计命中的全部订单；`refundedOrders` 计 `PARTIALLY_REFUNDED` 与 `REFUNDED`；`failedOrders` 计 `FAILED`。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
@@ -177,7 +177,10 @@ paths:
                       $ref: '#/components/schemas/PaymentTotals'
               example:
                 items:
-                  - transactions: 42
+                  - orders: 50
+                    transactions: 42
+                    refundedOrders: 3
+                    failedOrders: 5
                     grossSales:
                       amount: '700000'
                       currency: CAD
@@ -187,7 +190,10 @@ paths:
                     netSales:
                       amount: '688000'
                       currency: CAD
-                  - transactions: 5
+                  - orders: 6
+                    transactions: 5
+                    refundedOrders: 0
+                    failedOrders: 1
                     grossSales:
                       amount: '86000'
                       currency: USD
@@ -595,7 +601,7 @@ paths:
         - name: createdFrom
           in: query
           required: false
-          description: 申请起始日期（含当日），按退款单创建日期，三档都生效。与 `createdTo` 成对传或都不传；只传一端、`createdTo` 早于 `createdFrom` 或跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
+          description: 申请起始日期（含当日），按退款单创建日期，三档都生效。与 `createdTo` 成对传或都不传；只传一端、`createdTo` 早于 `createdFrom` → `400`；`reviewState` 为 `APPROVED` / `REJECTED` 时跨度超过 90 天（含起止两端）也 → `400`，`PENDING` 不限跨度。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: createdTo
@@ -608,7 +614,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 商户码、商户名、退款原因（退款备注）、平台订单号、申请人显示名模糊匹配。
+          description: 商户码、商户名、平台订单号、申请人显示名模糊匹配。
           schema:
             type: string
             minLength: 1
@@ -839,7 +845,7 @@ components:
       name: keyword
       in: query
       required: false
-      description: 订单编号（平台订单号）、商户订单号、通道流水号、订单描述与备注、商户码、商户名模糊匹配；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时另按行上的 `amount` 精确匹配，不分币种。
+      description: 订单编号（平台订单号）、商户订单号、通道流水号、商户码、商户名模糊匹配；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时另按行上的 `amount` 精确匹配，不分币种。
       schema:
         type: string
         minLength: 1
@@ -1292,17 +1298,32 @@ components:
     PaymentTotals:
       type: object
       additionalProperties: false
-      description: 一个结算币种的合计，四项金额都是这个币种。口径见 `getPaymentSummary`。
+      description: 一个结算币种的合计；`grossSales`、`refundAmount`、`netSales` 三项金额都是这个币种。口径见 `getPaymentSummary`。
       required:
+        - orders
         - transactions
+        - refundedOrders
+        - failedOrders
         - grossSales
         - refundAmount
         - netSales
       properties:
+        orders:
+          type: integer
+          minimum: 0
+          description: 订单总数：命中筛选的全部订单，任何状态都算。
         transactions:
           type: integer
           minimum: 0
           description: 交易笔数：计入合计的订单数。
+        refundedOrders:
+          type: integer
+          minimum: 0
+          description: 退款笔数：状态为 `PARTIALLY_REFUNDED` 或 `REFUNDED` 的订单数。
+        failedOrders:
+          type: integer
+          minimum: 0
+          description: 失败笔数：状态为 `FAILED` 的订单数。
         grossSales:
           description: 交易金额：计入订单的成交金额合计。
           allOf:
