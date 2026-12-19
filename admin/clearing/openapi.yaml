@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.13.0
+  version: 2.14.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -2108,7 +2108,7 @@ paths:
       description: |
         一个商户当前是否暂停结算与起结门槛。商户不存在、已删除或在本人数据范围外 → `404`；待激活、还没有结算币种的商户同样 → `404`。
 
-        冻结与高风险商户的停出款不反映在 `settlementPaused` 上。
+        冻结、高风险与合规结论为拦截的停出款不反映在 `settlementPaused` 上。
       responses:
         '200':
           description: OK
@@ -2141,7 +2141,6 @@ paths:
 
         - 一项都没带、没带 `settlementPaused` 却带了 `note`、`minSettleAmount` 为负或币种不是该商户的结算币种 → `400`。
         - 商户不存在、在本人数据范围外或已删除 → `404`。
-        - 带 `settlementPaused = false`（恢复结算）而商户合规结论为拦截 → `409`·`308209`，`context.complianceGateStatus` 带当前结论，整次不生效、暂停不变；只看请求带了 `false`，不看当前是否已暂停；未核与放行不拦。
 
         按目标值写，重复提交结果不变，不挂幂等键。
       parameters:
@@ -2169,8 +2168,7 @@ paths:
           description: 已生效
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308209
+      x-error-codes: []
   /merchants/{merchantId}/funds:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -6072,13 +6070,14 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
                   - feeTerms
                   - settleCurrency
                   - entity
+                  - primaryPrincipal
             attributionReviewCause:
               type: string
               enum:
@@ -6310,7 +6309,7 @@ components:
           readOnly: true
           description: 是否已填 accountNumber（跨设备恢复 / 草稿完整性判定用）。
     BankAccountView:
-      description: 结算银行账户的读侧形态：账号只给末 4 位掩码与已填标志，不回明文。
+      description: 结算银行账户的读侧形态：账号只给末 4 位掩码与已填标志，不回明文（入驻确认页另用整号形状、不经本 schema）。
       required:
         - accountNumberMasked
         - accountNumberSet

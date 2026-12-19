@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.9.0
+  version: 2.10.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -283,7 +283,7 @@ paths:
 
         - `204001` 字段缺失或格式错，`details` 逐项指到 `<step>.<field>`。
         - `204017` 结算周期不在候选内。
-        - `208003` 申请不在 `DRAFT` / `MORE_INFO_REQUIRED`，不能保存。
+        - `208003` 申请不在 `DRAFT` / `MORE_INFO_REQUIRED`，或 Owner 已提交（申请返回 `submittedAt`），不能保存。
         - `208046` 工作人员代为建档的申请（`assistedOnboarding` 为 true），向导里只读。
         - `208040` `documents` 步引用的文件不存在、不是本商户上传的或用途不符，`details` 逐项指到 `documents.<docKey>`。
       parameters:
@@ -440,19 +440,20 @@ paths:
         - application
       operationId: submitOnboardingApplication
       x-required-privilege: owner
-      summary: 提交（发起商户确认；签后未改的补料或同主体关联商户直接进审核）
+      summary: 提交（首次提交记下、由工作人员跟进；补料重提进审核或重新发起确认）
       description: |
         校验全部步骤与必传文档（营业执照、Owner 证件、Void Cheque；选了线下方式时加门店内照、外照；Country 在 `/config/settlement` 的 `bankAccountTypes` 无条目时不要 Void Cheque、`204002` 不因它触发）后：
 
+        - 首次提交（申请为 `DRAFT`、还没提交过）：记下提交，申请仍为 `DRAFT`，不生成合同、不发确认邮件，由工作人员跟进；此后读申请带 `submittedAt`，向导只读。工作人员补齐资料后发起确认，确认链接发到 Owner 登录邮箱，Owner 在确认页签署后申请才进入 `UNDER_REVIEW`；关联商户与主商户为同一公司主体的，工作人员发起时直接进入审核、不发确认邮件。
         - 待补料的申请，最近一次确认已签署、签后没改过签署关键字段的：申请从 `MORE_INFO_REQUIRED` 进入 `UNDER_REVIEW`，同时清空待补项。开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。
-        - 关联商户与主商户为同一公司主体（法定名相同，主商户有注册号时注册号也相同）、且 Owner 就是主商户的 Owner、提交的人是这张申请所属商户登记的 Owner（同组的其他 Owner 提交的照签）的：不用签署，申请直接进入 `UNDER_REVIEW`，不发确认邮件；开通准备暂时没做成回 `503`，申请不变，重发即可。
-        - 其余（首次提交，或签后改过签署关键字段的补料重提）：生成合同，向 Owner 登录邮箱发确认邮件，申请状态不变；Owner 在确认页签署后申请才进入 `UNDER_REVIEW`。再次提交换发一封新的确认邮件，旧链接失效。
+        - 待补料的申请，关联商户与主商户为同一公司主体（法定名相同，主商户有注册号时注册号也相同）、且 Owner 就是主商户的 Owner、提交的人是这张申请所属商户登记的 Owner（同组的其他 Owner 提交的照签）的：不用签署，申请直接进入 `UNDER_REVIEW`，不发确认邮件；开通准备暂时没做成回 `503`，申请不变，重发即可。
+        - 其余待补料重提（签后改过签署关键字段）：生成合同，向 Owner 登录邮箱发确认邮件，申请状态不变；Owner 在确认页签署后申请才进入 `UNDER_REVIEW`。再次提交换发一封新的确认邮件，旧链接失效。
 
-        以上结果都回 `204`，页面重读申请区分：进了审核的 `status` 为 `UNDER_REVIEW`，等签的带 `pendingConfirmation`。申请已是 `UNDER_REVIEW` 时再次提交返回 `204`、不做任何事。
+        以上结果都回 `204`，页面重读申请区分：进了审核的 `status` 为 `UNDER_REVIEW`，等签的带 `pendingConfirmation`，首次提交后等工作人员跟进的为 `DRAFT` 且带 `submittedAt`。申请已是 `UNDER_REVIEW`，或是已提交的 `DRAFT`（带 `submittedAt`）时再次提交返回 `204`、不做任何事。
 
         错误码：
 
-        - `204001` 字段缺失或格式错，`details` 逐项指到 `<step>.<field>`。
+        - `204001` 字段缺失或格式错，`details` 逐项指到 `<step>.<field>`。重新发起确认时另判工作人员负责补的资料（负责人、公司注册资料、预期交易画像），缺的 `details` 指到这几项；页面上没有对应字段，前端遇到指不到页面字段的 `details`，统一显示「尚有资料待工作人员补齐，请联系您的销售」。
         - `204002` 必传文档不全，`details` 指到 `documents.<docKey>`。
         - `204017` 结算周期不在候选内。
         - `208003` 申请状态不可提交；或其间资料被改，已不是同一主体。重读申请后再提交。
@@ -463,7 +464,7 @@ paths:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
         '204':
-          description: 已提交：已发确认邮件，或已进入审核
+          description: 已提交：首次提交已记下、等工作人员跟进，或已发确认邮件，或已进入审核
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
@@ -655,6 +656,11 @@ components:
             expiresAt:
               $ref: '#/components/schemas/Timestamp'
               description: 确认链接到期的时刻。
+        submittedAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+          description: Owner 已提交、申请仍为 `DRAFT` 时返回：等工作人员跟进，或已发出确认、在等签（此时同时带 `pendingConfirmation`）；有本键时向导只读，页面显示已收到。其余状态不返回本键。前端按 `status = DRAFT` 加有没有本键区分向导与已收到页。
         missingFields:
           type: array
           readOnly: true
@@ -909,13 +915,14 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
                   - feeTerms
                   - settleCurrency
                   - entity
+                  - primaryPrincipal
             attributionReviewCause:
               type: string
               enum:

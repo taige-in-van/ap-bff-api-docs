@@ -950,7 +950,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/DocumentRefFeRead'
           readOnly: true
-          description: 工作人员代为建档时签署的合同；没有时不返回本键。只读，`previewUrl` 短时效、不要持久化。
+          description: 入驻时签署的合同，自助入驻与工作人员代为建档同此；没有时不返回本键。只读，`previewUrl` 短时效、不要持久化。
     BusinessInformationView:
       type: object
       additionalProperties: false
@@ -1119,7 +1119,7 @@ components:
         bankAccount:
           allOf:
             - $ref: '#/components/schemas/BankAccountView'
-          description: 当前生效的结算银行账户；账号只给末 4 位掩码，任何面都不回明文。制式 = `/config/settlement` 的 `bankAccountTypes` 里商户 Country 对应的 `type`。平台不对该商户出款的商户不返回本键。
+          description: 当前生效的结算银行账户；账号只给末 4 位掩码；明文只在入驻确认页与合同里出现。制式 = `/config/settlement` 的 `bankAccountTypes` 里商户 Country 对应的 `type`。平台不对该商户出款的商户不返回本键。
         settlementCycle:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'
@@ -1619,13 +1619,14 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
                   - feeTerms
                   - settleCurrency
                   - entity
+                  - primaryPrincipal
             attributionReviewCause:
               type: string
               enum:
@@ -1727,7 +1728,7 @@ components:
           readOnly: true
           description: 是否已填 accountNumber（跨设备恢复 / 草稿完整性判定用）。
     BankAccountView:
-      description: 结算银行账户的读侧形态：账号只给末 4 位掩码与已填标志，不回明文。
+      description: 结算银行账户的读侧形态：账号只给末 4 位掩码与已填标志，不回明文（入驻确认页另用整号形状、不经本 schema）。
       required:
         - accountNumberMasked
         - accountNumberSet

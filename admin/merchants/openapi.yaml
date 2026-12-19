@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.20.0
+  version: 2.21.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -23,6 +23,9 @@ tags:
   - name: documents
     x-displayName: 商户资料文件
     description: 资料文件的上传、新增、替换、移除与取用。
+  - name: principals
+    x-displayName: 负责人
+    description: 商户负责人（含企业法人）的列表，与已激活商户的新增、修改、移除。
   - name: settings
     x-displayName: 商户级设置
     description: 运营代商户配置的商户级参数。
@@ -428,7 +431,7 @@ paths:
         **什么时候拒绝**：
 
         - `308302` 名下仍有未删除的子商户。
-        - `308316` 出款被挡（跳过清算开着、已冻结或已标高风险）或授信额度不为零。
+        - `308316` 出款被挡（跳过清算开着、已冻结、已标高风险，或已激活且合规结论为拦截）或授信额度不为零。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -544,10 +547,11 @@ paths:
       x-required-privilege: mops:profile:edit
       summary: 改运营资料（含锁定字段、家庭办公、别名商户码）
       description: |
-        只提交要改的字段，一次提交全部生效或全部不生效。置值写，不挂幂等键。
+        只提交要改的字段，一次提交全部生效或全部不生效。置值写，不挂幂等键。`companyRegistration` 是公司注册资料，里面未传的键保持原值；带了这个键的另须持 `mrev:compliance-gate:manage`。
 
         **什么时候拒绝**：
 
+        - `403`·`906003` 带了 `companyRegistration` 而不持 `mrev:compliance-gate:manage`。
         - `308314` 商户未激活。
         - `308309` 别名商户码已被某商户的商户码或别名占用。
         - `308310` 家庭办公改为否、而商户还没有办公室照片。
@@ -1428,6 +1432,192 @@ paths:
       x-error-codes:
         - 308310
         - 308314
+  /merchants/{merchantId}/principals:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    get:
+      tags:
+        - principals
+      operationId: listMerchantPrincipals
+      x-required-privilege: mops:merchant:view
+      x-error-codes: []
+      summary: 负责人列表
+      description: |
+        在册的负责人（已移除的不出），主要负责人（企业法人）排第一，其余按录入先后。没有负责人时 `items` 为空数组。
+
+        敏感项按是否持 `mrev:compliance-gate:manage` 裁：
+
+        - 持的：每位都返回全部字段。
+        - 不持的：主要负责人不返回 `nationality`、`phone`；其他负责人不返回 `birthDate`、`idType`、`idNumber`、`residentialAddress`、`residenceCountry`、`nationality`、`phone`。姓名、职务、角色、持股比例、是否主要负责人每位都返回。
+      responses:
+        '200':
+          description: 负责人列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/MerchantPrincipal'
+              example:
+                items:
+                  - principalId: prn_7701
+                    role: DIRECTOR
+                    isPrimaryPrincipal: true
+                    firstName: Ava
+                    lastName: Chen
+                    position: President
+                    ownershipPercent: 60
+                    birthDate: '1980-04-12'
+                    idType: PASSPORT
+                    idNumber: AB123456
+                    residentialAddress:
+                      street: 100 King St W
+                      city: Toronto
+                      province: 'ON'
+                      postalCode: M5X 1A9
+                    residenceCountry: CA
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+    post:
+      tags:
+        - principals
+      operationId: createMerchantPrincipal
+      x-required-privilege: mrev:compliance-gate:manage
+      summary: 新增一位负责人
+      description: |
+        给已激活的商户新增一位负责人；待激活的商户在代客建档的负责人步里录。带 `isPrimaryPrincipal: true` 的即换企业法人：原主要负责人在同一次保存里改为非主要、资料不动、留在册中。要换成的人已在册的，改用 `updateMerchantPrincipal` 把那位改为主要，不新增。不触发重签。带 `isPrimaryPrincipal: true` 的另须持 `mops:profile:edit`。
+
+        幂等基准：`Idempotency-Key`。
+
+        **什么时候拒绝**：
+
+        - `403`·`906003` 带了 `isPrimaryPrincipal: true` 而不持 `mops:profile:edit`。
+        - `308314` 商户未激活。
+        - `308321` 加上后在册持股合计超过 100.01%。
+        - `308322` 在册已有同名同出生日期的负责人。
+        - `400`·`904001` 字段格式或取值不对（含标为受益所有人而持股不满 25%、居住街道是邮政信箱、出生日期不合规、居住国不是 `CA`、该商户在册负责人已满 100 位），`details` 定位字段。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantPrincipalCreate'
+            example:
+              role: BENEFICIAL_OWNER
+              isPrimaryPrincipal: false
+              firstName: Liam
+              lastName: Wong
+              ownershipPercent: 40
+      responses:
+        '201':
+          description: 已新增
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - principalId
+                properties:
+                  principalId:
+                    $ref: '#/components/schemas/MerchantPrincipalId'
+              example:
+                principalId: prn_7712
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
+        - 308321
+        - 308322
+  /merchants/{merchantId}/principals/{principalId}:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+      - $ref: '#/components/parameters/PrincipalIdPath'
+    patch:
+      tags:
+        - principals
+      operationId: updateMerchantPrincipal
+      x-required-privilege: mrev:compliance-gate:manage
+      summary: 改一位负责人
+      description: |
+        原地改：只提交要改的字段，`null` 清空。置值写，不挂幂等键。不触发重签。
+
+        - 换企业法人：在册的那位改为主要（`isPrimaryPrincipal: true`，可同时改其他字段），否则新增一位并标为主要（`createMerchantPrincipal`）。原主要负责人在同一次保存里改为非主要、资料不动、留在册中。
+        - 改主要负责人自己的资料时，改后按同一人判据（姓名规整后相同，且出生日期相同或有一方为空）仍是同一人的原地改；不是同一人的按上一条换人：在册另有同一人的把那位改为主要并按本次提交改其资料，没有的以本次提交的资料新增一位并标为主要（本次没提交的字段不沿用原主要负责人，必填同 `createMerchantPrincipal`），原主要负责人在同一次保存里改为非主要、资料不动、留在册中。
+
+        改主要负责人（含把某位改为主要、按上一条换人）另须持 `mops:profile:edit`。
+
+        **什么时候拒绝**：
+
+        - `403`·`906003` 改主要负责人而不持 `mops:profile:edit`。
+        - `308314` 商户未激活。
+        - `308321` 改后在册持股合计超过 100.01%。
+        - `308322` 改后与在册另一位同名同出生日期。
+        - `400`·`904001` 给主要负责人传 `isPrimaryPrincipal: false`，或字段格式或取值不对（同 `createMerchantPrincipal`）。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantPrincipalInput'
+            example:
+              isPrimaryPrincipal: true
+              position: Director
+      responses:
+        '204':
+          description: 已保存
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
+        - 308321
+        - 308322
+  /merchants/{merchantId}/principals/{principalId}/removal:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+      - $ref: '#/components/parameters/PrincipalIdPath'
+    post:
+      tags:
+        - principals
+      operationId: removeMerchantPrincipal
+      x-required-privilege: mrev:compliance-gate:manage
+      summary: 移除一位负责人
+      description: |
+        须填移除原因；记录不删除，列表里不再出现。已移除的再移除回 `204`、不改动，不挂幂等键。
+
+        **什么时候拒绝**：
+
+        - `308314` 商户未激活。
+        - `400`·`904001` 要移除的是主要负责人（先把另一位改为主要）。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantPrincipalRemoval'
+            example:
+              removedReason: Shares transferred
+      responses:
+        '204':
+          description: 已移除
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
   /merchants/{merchantId}/settings:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1652,6 +1842,13 @@ components:
       description: 成员的用户标识。不是该商户的在册成员 → `404`。
       schema:
         $ref: '#/components/schemas/UserId'
+    PrincipalIdPath:
+      name: principalId
+      in: path
+      required: true
+      description: 负责人标识。不是该商户的负责人 → `404`；已移除的只有 `removeMerchantPrincipal` 认（回 `204`），其余 → `404`。
+      schema:
+        $ref: '#/components/schemas/MerchantPrincipalId'
     KeyAccountFilter:
       name: keyAccount
       in: query
@@ -2071,6 +2268,8 @@ components:
           allOf:
             - $ref: '#/components/schemas/Currency'
           description: 结算币种。
+        companyRegistration:
+          $ref: '#/components/schemas/CompanyRegistration'
     MerchantOwnerContact:
       type: object
       additionalProperties: false
@@ -2286,6 +2485,26 @@ components:
           minLength: 1
           maxLength: 64
           description: 商户 IANA 时区（如 `America/Toronto`），须在商户所在国与省州（本次同时改省州的按新值）的时区候选内，候选取 `getReferenceOptions` 的 `countries[].provinces[].timeZones`（无省州的国家取国家项）。自保存起生效，已固化的营业日不重算。
+        companyRegistration:
+          $ref: '#/components/schemas/CompanyRegistrationInput'
+          description: 公司注册资料，里面未传的键保持原值；带本键另须持 `mrev:compliance-gate:manage`。
+    MerchantPrincipalCreate:
+      description: 新增一位负责人：须带角色，其余同 `MerchantPrincipalInput`。
+      required:
+        - role
+      allOf:
+        - $ref: '#/components/schemas/MerchantPrincipalInput'
+    MerchantPrincipalRemoval:
+      type: object
+      additionalProperties: false
+      required:
+        - removedReason
+      properties:
+        removedReason:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: 移除原因。
     MerchantOwnerContactUpdate:
       type: object
       additionalProperties: false
@@ -2878,13 +3097,14 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
                   - feeTerms
                   - settleCurrency
                   - entity
+                  - primaryPrincipal
             attributionReviewCause:
               type: string
               enum:
@@ -2967,7 +3187,7 @@ components:
         - PENDING
         - ALLOWED
         - BLOCKED
-      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档与恢复结算受限，见 `updateMerchantStatus`、`updateMerchantSettlementControls`。
+      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档受限（见 `updateMerchantStatus`），且尚未装入出款文件的结算单不出款。
     ComplianceGate:
       type: object
       additionalProperties: false
@@ -2979,7 +3199,7 @@ components:
           $ref: '#/components/schemas/ComplianceGateStatus'
         setBy:
           $ref: '#/components/schemas/UserRef'
-          description: 最近一次设置的后台用户；从未设置过不返回本键。
+          description: 最近一次设置的后台用户；从未设置过、或最近一次由 Hub 服务端自动设拦截的不返回本键（后者 `setAt` 照返回）。
         setAt:
           $ref: '#/components/schemas/Timestamp'
           description: 最近一次设置的时刻；从未设置过不返回本键。
@@ -3016,6 +3236,80 @@ components:
         - fr
         - zh
       description: 平台支持的语言。
+    StreetAddress:
+      type: object
+      additionalProperties: false
+      description: 一处地址（街道、城市、省 / 州、邮编），整组收发；没填的项不返回本键。
+      properties:
+        street:
+          type: string
+          minLength: 1
+          maxLength: 256
+        city:
+          type: string
+          minLength: 1
+          maxLength: 100
+        province:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 省 / 州代码，写法同 Business 步 `province`。
+        postalCode:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: 邮编，写法同 Business 步 `postalCode`。
+    IndirectOwnership:
+      type: object
+      additionalProperties: false
+      required:
+        - hasIndirectOwnership
+      description: 间接持股：是否经中间公司持股，及中间公司（名称与注册地）；整组收发，没有中间公司的不返回 `intermediateEntities`。
+      properties:
+        hasIndirectOwnership:
+          type: boolean
+        intermediateEntities:
+          type: array
+          maxItems: 8
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - name
+              - jurisdiction
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 100
+                description: 中间公司名称。
+              jurisdiction:
+                type: string
+                minLength: 1
+                maxLength: 60
+                description: 中间公司注册地，自由文本。
+    CompanyRegistration:
+      type: object
+      additionalProperties: false
+      description: 公司注册资料；没填的不返回本键。
+      properties:
+        incorporationDate:
+          $ref: '#/components/schemas/LocalDate'
+        registrationJurisdiction:
+          type: string
+          description: 注册辖区：`FEDERAL` = 联邦，否则为省 / 州代码（同 `province` 码集）。
+        craBusinessNumber:
+          type: string
+          description: 加拿大税务局 9 位企业号（BN）。
+        registeredAddressSameAsBusiness:
+          type: boolean
+          description: 注册地址是否同营业地址。
+        registeredAddress:
+          $ref: '#/components/schemas/StreetAddress'
+        businessDescription:
+          type: string
+        indirectOwnership:
+          $ref: '#/components/schemas/IndirectOwnership'
     BankAccountScheme:
       type: string
       enum:
@@ -3093,6 +3387,51 @@ components:
       type: string
       pattern: ^https?://\S+$
       description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
+    CompanyRegistrationInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 公司注册资料，只传要改的；能清空的传 `null` 即清空。
+      properties:
+        incorporationDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+          description: 成立日期。
+        registrationJurisdiction:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+          description: 注册辖区：`FEDERAL` = 联邦，否则为省 / 州代码（同 `province` 码集）。
+        craBusinessNumber:
+          type:
+            - string
+            - 'null'
+          pattern: ^\d{9}$
+          description: 加拿大税务局 9 位企业号（BN），9 位数字；不同于注册号。
+        registeredAddressSameAsBusiness:
+          type:
+            - boolean
+            - 'null'
+          description: 注册地址是否同营业地址；为 `true` 时清空 `registeredAddress`。
+        registeredAddress:
+          oneOf:
+            - $ref: '#/components/schemas/StreetAddress'
+            - type: 'null'
+          description: 注册地址，整组置换；只在 `registeredAddressSameAsBusiness` 为 `false` 时有。
+        businessDescription:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+        indirectOwnership:
+          oneOf:
+            - $ref: '#/components/schemas/IndirectOwnership'
+            - type: 'null'
+          description: 间接持股，整组置换。
     BankAccountInput:
       description: 结算银行账户的写侧形态：账号必填（明文 write-only）。
       required:
@@ -3270,6 +3609,147 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           description: 地址到期的时刻。
+    MerchantPrincipalId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 负责人标识。
+    PrincipalRole:
+      type: string
+      enum:
+        - BENEFICIAL_OWNER
+        - DIRECTOR
+        - SIGNATORY
+        - CONTROLLER
+      description: 负责人角色：受益所有人 / 董事 / 签字人 / 控制人。
+    PrincipalIdType:
+      type: string
+      enum:
+        - PASSPORT
+        - DRIVERS_LICENCE
+        - PR_CARD
+        - IDENTITY_CARD
+      description: 负责人证件类型：护照 / 驾照 / 永久居民卡 / 身份证。
+    MerchantPrincipal:
+      type: object
+      additionalProperties: false
+      description: 一位在册负责人；没有的不返回本键。读它的 op 说明要裁敏感项的，裁法是：主要负责人不返回 `nationality`、`phone`；其他负责人不返回 `birthDate`、`idType`、`idNumber`、`residentialAddress`、`residenceCountry`、`nationality`、`phone`。姓名、职务、角色、持股比例、是否主要负责人不裁。
+      required:
+        - principalId
+        - role
+        - isPrimaryPrincipal
+      properties:
+        principalId:
+          $ref: '#/components/schemas/MerchantPrincipalId'
+        role:
+          $ref: '#/components/schemas/PrincipalRole'
+        isPrimaryPrincipal:
+          type: boolean
+          description: 是否主要负责人（企业法人）。
+        firstName:
+          type: string
+        lastName:
+          type: string
+        position:
+          type: string
+        ownershipPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+          multipleOf: 0.01
+          description: 持股比例，百分数（`25` = 25%）。
+        birthDate:
+          $ref: '#/components/schemas/LocalDate'
+        idType:
+          $ref: '#/components/schemas/PrincipalIdType'
+        idNumber:
+          type: string
+        residentialAddress:
+          $ref: '#/components/schemas/StreetAddress'
+        residenceCountry:
+          type: string
+          description: 居住国，ISO 3166-1 alpha-2。
+        nationality:
+          type: string
+          description: 国籍，ISO 3166-1 alpha-2。
+        phone:
+          $ref: '#/components/schemas/Phone'
+    MerchantPrincipalInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 一位负责人的资料，只传要改的；能清空的传 `null` 即清空。
+      properties:
+        role:
+          $ref: '#/components/schemas/PrincipalRole'
+        isPrimaryPrincipal:
+          type: boolean
+          description: 标为主要负责人（企业法人）时，原主要负责人改为非主要、资料不动、留在册中。
+        firstName:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+        lastName:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+        position:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 100
+          description: 职务，自由文本。
+        ownershipPercent:
+          type:
+            - number
+            - 'null'
+          minimum: 0
+          maximum: 100
+          multipleOf: 0.01
+          description: 持股比例，百分数（`25` = 25%）；受益所有人须不低于 25。
+        birthDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+          description: 出生日期：不在将来、年满 19 岁、不超过 120 岁。
+        idType:
+          oneOf:
+            - $ref: '#/components/schemas/PrincipalIdType'
+            - type: 'null'
+        idNumber:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+        residentialAddress:
+          oneOf:
+            - $ref: '#/components/schemas/StreetAddress'
+            - type: 'null'
+          description: 居住地址，整组置换；街道不收邮政信箱。
+        residenceCountry:
+          type:
+            - string
+            - 'null'
+          minLength: 2
+          maxLength: 2
+          description: 居住国，ISO 3166-1 alpha-2；现只收 `CA`，其他值按字段错拒。
+        nationality:
+          type:
+            - string
+            - 'null'
+          minLength: 2
+          maxLength: 2
+          description: 国籍，ISO 3166-1 alpha-2。
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/Phone'
+            - type: 'null'
     ParameterValue:
       type: object
       additionalProperties: false
