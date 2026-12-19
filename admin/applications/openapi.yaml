@@ -245,7 +245,7 @@ paths:
 
         代客建档的子商户 `steps.contact` 的名、姓、职务、电话是它自己的联系信息（没填的取主商户 Owner 的），邮箱随主商户；推荐来源建档时取主商户的，之后是它自己的、可改；代客建档新建的商户在客户首次签署前，`steps.contact` 是申请上记的联系人。
 
-        代客建档的草稿只有看得到它的人能读，其余人与申请不存在相同、回 `404`。
+        代客建档的草稿与自助入驻的草稿只有看得到它的人能读（30-09 RBAC-FR-06 草稿条款），其余人与申请不存在相同、回 `404`。
       responses:
         '200':
           description: OK
@@ -674,7 +674,7 @@ paths:
         - `503` 结算周期暂未写成功；资料已复制，可原样重试。
         - `308201` 申请不在草稿或待补料。
         - `403`·`906003` 当前用户不能改这份申请（谁能改同 `ApplicationSummary.editable`）。
-        - `308204` 不是代客建档的申请、也不是自助入驻商户已提交的草稿。
+        - `308204` 不是代客建档的申请、也不是自助入驻商户已提交的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - `400` 申请所属商户没有主商户。
         - `404` 主商户不在本人数据范围内（`parentMerchant.restricted = true`）。
       parameters:
@@ -891,7 +891,7 @@ paths:
 
         - `308201` 申请不是草稿，或最近一次确认不是 `PENDING`。
         - `403`·`906003` 当前用户不能改这份申请（谁能改同 `ApplicationSummary.editable`）。
-        - `308204` 不是代客建档的申请、也不是自助入驻商户已提交的草稿。
+        - `308204` 不是代客建档的申请、也不是自助入驻商户已提交的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -917,7 +917,7 @@ paths:
         **什么时候拒绝**：
 
         - `308201` 申请不待归属把关。
-        - `308204` 不是代客建档的申请，也不是自助入驻商户已提交的草稿。
+        - `308204` 不是代客建档的申请，也不是自助入驻商户已提交的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`。
         - 拒绝没带原因、原因或处理说明超过 500 字，拒绝时带了 `approveNote`，或通过时带了拒绝原因 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1153,7 +1153,7 @@ components:
           description: 最近一次决定的时刻；还没决定过不返回本键。
         editable:
           type: boolean
-          description: 当前用户能否改这份申请：代客建档的草稿，是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`，Owner 经继续填写链接提交而转为等员工补的另加此刻的归属销售；自助入驻商户已提交的草稿，是此刻的归属销售，或持该点且数据范围为全部商户时为 `true`；待补料的入驻申请（代客建档与自助入驻都算），是填写人、此刻的归属销售或持该点时为 `true`。仅这几种申请返回。
+          description: 当前用户能否改这份申请：代客建档的草稿，是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`，Owner 经继续填写链接提交过的另加此刻的归属销售；自助入驻商户已提交的草稿，是此刻的归属销售，或持该点且数据范围为全部商户时为 `true`；待补料的入驻申请（代客建档与自助入驻都算），是填写人、此刻的归属销售或持该点时为 `true`。仅这几种申请返回。
         bdUserId:
           $ref: '#/components/schemas/UserId'
           description: 商户此刻归属销售的用户 ID；没有归属销售时不返回本键。
@@ -1188,7 +1188,7 @@ components:
               description: 最近一次要求补料时审核员填的补料说明；仅待补料时返回。
             attributionReview:
               $ref: '#/components/schemas/AttributionReview'
-              description: 子商户归属把关：申请人发起确认时填的归属申请原因与归属审核结论；仅代客建档的入驻申请、且记下过原因时返回。只给后台用户看。
+              description: 子商户归属把关：申请人发起确认时填的归属申请原因与归属审核结论；仅入驻申请、且记下过原因时返回。只给后台用户看。
             settlementVerificationRequired:
               type: boolean
               description: 「通过」是否须带结算账户核验（`decideApplication` 的 `settlementAccountVerification`）。仅入驻申请与结算信息变更返回。
