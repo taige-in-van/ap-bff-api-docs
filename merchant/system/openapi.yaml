@@ -1,14 +1,14 @@
 openapi: 3.1.0
 info:
   title: 商户后台 系统 — 前端契约面
-  version: 2.7.3
+  version: 2.8.0
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的系统契约：平台参考数据（`/config/*`）、站内信（`/notices`）、开发者接入（`/developer`）。
 
     - 代客建档续填页（免登录）取入驻候选的几个 `/config/*` 接口凭请求头 `X-Resume-Token` 里的续填令牌代替会话，不带 cookie、不要求 CSRF。
-    - 入驻确认页（免登录）按码显示行业、MCC、省州名与支付方式名、图标时调 `listCountryOptions` / `listIndustryOptions` / `listPaymentMethodCatalog`，凭请求头 `X-Confirmation-Token` 里的确认令牌代替会话，不带 cookie、不要求 CSRF。
+    - 入驻确认页（免登录）按码显示行业、MCC、省州名与支付方式名、图标时调 `listCountryOptions` / `listIndustryOptions` / `listPaymentMethodCatalog`，合同费率表取标准费率时调 `listPaymentMethodOptions`，凭请求头 `X-Confirmation-Token` 里的确认令牌代替会话，不带 cookie、不要求 CSRF。
     - 参考数据与当前商户无关；站内信与开发者接入以会话的当前商户为准、不看请求体，当前商户不可访问时返回 `409`·`208022`。
 servers:
   - url: /api/merchant/v1
@@ -200,12 +200,13 @@ paths:
 
         不含信用卡：卡不按支付方式申请开通，由 Service 页的卡终端连接管。
 
-        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。
+        代客建档续填页（免登录）的 Services 步同样调，凭续填令牌（`onboardingResumeToken`）代替会话；令牌无效（不存在、已过期、已被新链接顶掉、已发起确认或申请已撤回）时回 `206018`。入驻确认页（免登录）同样调，按申请的结算币种取所选支付方式的标准费率，供合同费率表里没录条款的行印比例，凭确认令牌（`onboardingConfirmationToken`）代替会话；令牌无效（`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形）时回 `206018`。
 
         本部署不支持的币种 → `404`。
       security:
         - cookieAuth: []
         - onboardingResumeToken: []
+        - onboardingConfirmationToken: []
       parameters:
         - name: currency
           in: path
@@ -623,7 +624,7 @@ components:
       type: apiKey
       in: header
       name: X-Confirmation-Token
-      description: 入驻确认页的确认令牌（同 `auth.openapi.yaml` 的 `onboardingConfirmationToken`）；只用于确认页按码显示行业、MCC、省州名与支付方式名、图标的 `listCountryOptions`、`listIndustryOptions`、`listPaymentMethodCatalog` 三个接口，令牌无效 → `206018`。
+      description: 入驻确认页的确认令牌（同 `auth.openapi.yaml` 的 `onboardingConfirmationToken`）；只用于确认页按码显示行业、MCC、省州名与支付方式名、图标的 `listCountryOptions`、`listIndustryOptions`、`listPaymentMethodCatalog`，及取合同费率表标准费率的 `listPaymentMethodOptions` 四个接口，令牌无效 → `206018`。
   schemas:
     CatalogPaymentMethod:
       type: object
