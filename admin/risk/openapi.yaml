@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 风控管理 — 前端契约面
-  version: 2.7.0
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1772,6 +1772,8 @@ paths:
         **金额币种**：各金额项用同一币种。商户已有结算币种时须为该币种；还没有结算币种时按所填币种保存。
 
         与当前那组完全相同时照常成功、不新增历次。按目标值写，不挂幂等键。
+
+        商户的入驻申请有待签的确认请求、而这次设置使画像有变化的，该请求随即作废，Owner 手里的确认链接失效；已签的确认不受影响。
 
         **什么时候拒绝**（不变）：
 
@@ -3659,7 +3661,10 @@ components:
         - email
         - email_domain
         - merchant_code
-      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码。
+        - id_number
+        - birth_date
+        - address
+      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址。
     BlocklistHit:
       type: object
       additionalProperties: false
