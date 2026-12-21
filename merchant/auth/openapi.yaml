@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.18.0
+  version: 2.19.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -939,7 +939,7 @@ paths:
       operationId: signOnboardingConfirmation
       summary: 签署合同并提交入驻申请
       description: |
-        Owner 签署：手写签名（`drawn`，带签名图）或键入姓名（`typed`）。返回 `204` 即签署完成、申请已提交审核；之后再打开链接，`getOnboardingConfirmation` 回 `206022`。
+        Owner 签署：手写签名（`drawn`，带签名图）或键入签名（`typed`，带签名文字）。返回 `204` 即签署完成、申请已提交审核；之后再打开链接，`getOnboardingConfirmation` 回 `206022`。
 
         签署没成的（含 `503`、`905001`）不留签名、申请不变、链接仍有效，可凭同一链接再签。
 
@@ -948,7 +948,7 @@ paths:
         错误码：
 
         - `206018` 链接无效：`getOnboardingConfirmation` 回 `206018` 或 `206022` 的情形（已签署的也回本码）。
-        - `drawn` 没带 `signatureImage`、`typed` 带了 `signatureImage`、签名图不是 PNG → `400`，`details` 定位字段。
+        - `drawn` 没带 `signatureImage` 或带了 `signatureText`、`typed` 没带 `signatureText` 或带了 `signatureImage`、签名图不是 PNG、`signatureText` 去首尾空白后为空 → `400`，`details` 定位字段。
         - 没填签署人职位、`agreeVerificationConsent` 不为 `true`，或合规声明不合 `declaration` 的校验（见 `OnboardingDeclaration`）→ `400`·`904001`，`details` 定位字段；签署不生效、令牌不消费。
         - `208077` 联系人邮箱已不能成为 Owner（只在新建商户首次签署时判）：不建账号、不留签名，链接仍有效。
       security:
@@ -961,11 +961,12 @@ paths:
               $ref: '#/components/schemas/OnboardingSignatureRequest'
             examples:
               typed:
-                summary: 键入姓名
+                summary: 键入签名
                 value:
                   signerName: Jane Doe
                   signerJobTitle: Director
                   signatureMethod: typed
+                  signatureText: Jane Doe
                   agreeVerificationConsent: true
                   declaration:
                     pep:
@@ -1670,7 +1671,7 @@ components:
           enum:
             - drawn
             - typed
-          description: 签署方式：`drawn` 手写签名 / `typed` 键入姓名。
+          description: 签署方式：`drawn` 手写签名，带 `signatureImage`；`typed` 键入签名，带 `signatureText`。
         signatureImage:
           type: string
           contentEncoding: base64
@@ -1678,6 +1679,11 @@ components:
           minLength: 1
           maxLength: 1398104
           description: 手写签名图，PNG 的 base64（不带 `data:` 前缀，解码后不超过 1MB）；`drawn` 时必带，`typed` 时不带。
+        signatureText:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: 键入的签名文字，去首尾空白后不为空，原样印在已签合同的签名处；`typed` 时必带，`drawn` 时不带。
     OnboardingDeclaration:
       type: object
       additionalProperties: false
@@ -2862,7 +2868,7 @@ components:
 
         各制式的字段名保留本国叫法、位数为固定契约值、由服务端按 `type` 校验。`type` 由商户 Country 决定，国家 → 制式由所在面的配置接口给出（形状见 `CountryBankAccountType`）。
 
-        账号明文 write-only、读侧走掩码 + 已填标志。本 schema 是基础形：已生效账户的读面用 `BankAccountView`（须带 `accountNumberMasked` + `accountNumberSet`），整组提交的写面用 `BankAccountInput`（账号必填）；入驻草稿这类分步保存的读写面直接用基础形，齐全 / 必填规则见各面自己的说明。
+        账号明文 write-only、读侧走掩码 + 已填标志（整号例外见 `BankAccountView` 说明）。本 schema 是基础形：已生效账户的读面用 `BankAccountView`（须带 `accountNumberMasked` + `accountNumberSet`），整组提交的写面用 `BankAccountInput`（账号必填）；入驻草稿这类分步保存的读写面直接用基础形，齐全 / 必填规则见各面自己的说明。
       required:
         - type
       properties:
