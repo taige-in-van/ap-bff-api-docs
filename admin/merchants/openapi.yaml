@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.23.0
+  version: 2.24.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -749,6 +749,7 @@ paths:
                     displayName: Jane Merchant
                     roles:
                       - roleId: role_owner
+                        roleCode: Owner
                         name: Owner
                     status: ACTIVE
                     isOwner: true
@@ -762,7 +763,8 @@ paths:
                     displayName: Sam Clerk
                     roles:
                       - roleId: role_staff
-                        name: Operator
+                        roleCode: Employee
+                        name: Employee
                     status: INVITED
                     isOwner: false
                     mfaEnrolled: false
@@ -846,9 +848,11 @@ paths:
               example:
                 items:
                   - roleId: role_admin
+                    roleCode: Admin
                     name: Admin
                   - roleId: role_staff
-                    name: Operator
+                    roleCode: Employee
+                    name: Employee
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -2683,10 +2687,16 @@ components:
       additionalProperties: false
       required:
         - roleId
+        - roleCode
         - name
       properties:
         roleId:
           $ref: '#/components/schemas/RoleId'
+        roleCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 角色码，固定、不随改名变；预置角色的码 = 商户后台权限点登记表的角色键（如 `Employee`），管理后台新建的角色由服务分配。
         name:
           type: string
           minLength: 1

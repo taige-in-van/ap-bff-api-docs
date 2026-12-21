@@ -580,7 +580,7 @@ paths:
         - `payInfo` 除 `note` 没有值时不返回本键外都返回，键与 `updatePaymentPageSettings` 收的十个键相同，各键的含义见那个接口。
         - `bankInfo` 在商户还没有结算账户时不返回本键；账号只给末 4 位。
 
-        本接口标的 `account:profile:view` 之外，另须商户后台「收款页设置」的查看权限（`products:checkout:view`）。
+        本接口标的 `account:profile:view` 之外，另须商户后台「收款页设置」的查看权限（`products:checkout:view`）。`bankInfo.prove_url`（作废支票图）另须商户后台「资料页文档」的查看权限（`account:document:view`），没有时不返回该键，银行账户其余各键照常返回。
 
         下列情形返回 `400`：
 
@@ -4910,7 +4910,7 @@ components:
           description: institution 号
         prove_url:
           type: string
-          description: 当前生效结算账户所引用的作废支票（void cheque）文件的预览地址，会过期；没有时不返回本键
+          description: 当前生效结算账户所引用的作废支票（void cheque）文件的预览地址，会过期；没有时，或当前账号没有资料页文档的查看权限（`account:document:view`）时，不返回本键
         bank_verify:
           type: boolean
           description: 是否有一笔审核中的修改
