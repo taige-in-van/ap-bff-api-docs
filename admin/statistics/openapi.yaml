@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.10.0
+  version: 2.11.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -330,6 +330,9 @@ paths:
                 lastTradeDate: '2026-11-07'
                 unsettledAmount:
                   amount: '41200'
+                  currency: CAD
+                disputedAmount:
+                  amount: '0'
                   currency: CAD
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1850,6 +1853,7 @@ components:
         - trend
         - familyDistribution
         - unsettledAmount
+        - disputedAmount
       properties:
         basicInfo:
           $ref: '#/components/schemas/MerchantOverviewBasicInfo'
@@ -1915,6 +1919,9 @@ components:
         unsettledAmount:
           $ref: '#/components/schemas/Money'
           description: 未清算金额 = 当前待结算（现值，同商户资金概览的「待结算」）；从未过账为 0。
+        disputedAmount:
+          $ref: '#/components/schemas/Money'
+          description: 争议额：该商户争议中、仍待出款的结算单的出款额合计（现值，同商户资金概览的争议额）；没有为 0。
     MerchantOverviewBasicInfo:
       type: object
       additionalProperties: false

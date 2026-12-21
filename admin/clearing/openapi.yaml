@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.14.0
+  version: 2.15.0
   contact:
     name: 管理后台 BFF
   description: |
     管理后台 SPA 消费的清算结算契约：对账与差异、待人工确认退款、清算日历与结算单、出款与通道结算、渠道方汇回、清算报告与 T&T 对账文件、商户结算控制与资金、月度对账单、服务费收款与返利。
 
-    **本人动态码确认**：扣款与补偿、设置授信额度的请求体带 `totpCode`（操作人本人验证器上的当前 6 位动态码），码错 → `403`·`306004`，动作不执行。重试沿用同一幂等键时也要带当前有效的动态码。
+    **本人动态码确认**：扣款、补偿与补偿入退款准备金、设置授信额度的请求体带 `totpCode`（操作人本人验证器上的当前 6 位动态码），码错 → `403`·`306004`，动作不执行。重试沿用同一幂等键时也要带当前有效的动态码。
 
     **数据可见范围**：按商户组织的接口按商户求值；通道侧与平台级的接口（通道对账与差异、出款文件、通道结算单、渠道方汇回、T&T 对账文件、税行汇总、返利活动）不按数据可见范围过滤。清算日汇总不出商户行，按数据范围档求值，但照含看不到的 KA 商户。
 servers:
@@ -891,12 +891,17 @@ paths:
       tags:
         - settlement-batches
       operationId: listSettlementBatches
-      x-required-privilege: clr:settlement:view
+      x-required-privilege: session
       summary: 清算记录（结算单列表）
       description: |
         结算单，分页，按清算日从新到旧。日期范围按清算日；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
 
-        `totals` 是筛选范围内全部结算单（不只当前页）按结算币种的出款额与手续费合计，没有命中时为空数组。
+        **谁能调**（满足其一，否则 `403`·`906003`）：
+
+        - 持 `clr:settlement:view`。
+        - 带 `merchantId`（只查一个商户，即商户详情清算记录页签）且持 `mops:merchant:view`。
+
+        `totals` 是筛选范围内全部结算单（不只当前页）按结算币种的交易额（销售净额）、出款额与手续费合计，没有命中时为空数组。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
@@ -938,6 +943,9 @@ paths:
                 total: 1
                 totals:
                   - batchCount: 1
+                    netSalesAmount:
+                      amount: '1256000'
+                      currency: CAD
                     payoutAmount:
                       amount: '1224600'
                       currency: CAD
@@ -968,6 +976,8 @@ paths:
                     payoutFileId: PF261102000003
                     payoutAccount:
                       bankName: Royal Bank of Canada
+                      institutionNumber: '003'
+                      transitNumber: '12345'
                       accountNumberLast4: '4821'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -979,10 +989,12 @@ paths:
       tags:
         - settlement-batches
       operationId: getSettlementBatch
-      x-required-privilege: clr:settlement:view
+      x-required-privilege: session
       summary: 结算单详情（含所在出款文件）
       description: |
         单张结算单。逐笔明细另取 `listSettlementBatchLines`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：持 `clr:settlement:view`，或持 `mops:merchant:view`（从商户详情清算记录页签打开）。
       responses:
         '200':
           description: OK
@@ -1013,6 +1025,8 @@ paths:
                 payoutFileId: PF261102000003
                 payoutAccount:
                   bankName: Royal Bank of Canada
+                  institutionNumber: '003'
+                  transitNumber: '12345'
                   accountNumberLast4: '4821'
                 paymentAmount:
                   amount: '1352000'
@@ -1056,10 +1070,12 @@ paths:
       tags:
         - settlement-batches
       operationId: listSettlementBatchLines
-      x-required-privilege: clr:settlement:view
+      x-required-privilege: session
       summary: 结算单逐笔明细
       description: |
-        一张结算单的逐笔明细，分页，按发生时刻从先到后。不筛类型时各行金额加总等于结算单的汇总。
+        一张结算单的逐笔明细，分页，按发生时刻从先到后。不筛类型时各行金额加总等于结算单的汇总。页面按明细进出方向分「入账」「出账」两档，用 `lineType` 多选筛。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：持 `clr:settlement:view`，或持 `mops:merchant:view`（从商户详情清算记录页签打开）。
       parameters:
         - name: lineType
           in: query
@@ -1132,6 +1148,76 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /settlement-batches/{batchId}/dispute:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    put:
+      tags:
+        - settlement-batches
+      operationId: markSettlementBatchDisputed
+      x-required-privilege: clr:settlement-terms:edit
+      summary: 结算单标争议
+      description: |
+        把这张结算单标为争议中并记下原因；该商户有争议中的结算单期间，出款作业跳过该商户。已在争议中的再标，本次原因覆盖原原因。不要动态码。
+
+        **什么时候拒绝**：
+
+        - `308660` 结算单不是待出款，或已装入出款文件。
+        - `reason` 缺或超过 500 字 → `400`。
+        - 结算单不存在，或所属商户在本人数据范围外 → `404`。
+
+        按目标值写，重复提交结果不变，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchDisputeWrite'
+            example:
+              reason: 商户对本期退款金额有异议，核对前暂不出款
+      responses:
+        '204':
+          description: 已标争议
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308660
+  /settlement-batches/{batchId}/dispute-resolutions:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags:
+        - settlement-batches
+      operationId: resolveSettlementBatchDispute
+      x-required-privilege: clr:settlement-terms:edit
+      summary: 解除结算单争议
+      description: |
+        解除这张结算单的争议并记下解除说明；解除后该商户的待出款结算单由下一次出款作业照常装入。结算单不在争议中时同样返回 `204`、不改结算单。不要动态码。
+
+        **什么时候拒绝**：
+
+        - `resolutionNote` 缺或超过 500 字 → `400`。
+        - 结算单不存在，或所属商户在本人数据范围外 → `404`。
+
+        重复提交结果不变，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettlementBatchDisputeResolve'
+            example:
+              resolutionNote: 已与商户核对一致，恢复出款
+      responses:
+        '204':
+          description: 已解除
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /settlement-exports:
     post:
       tags:
@@ -1144,6 +1230,7 @@ paths:
 
         **什么时候拒绝**：
 
+        - 不带 `merchantId`（跨商户导出）且不持 `clr:settlement:view` → `403`·`906003`，不出文件；带 `merchantId`（商户详情清算记录页签）只需本接口的权限点。
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
         - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
@@ -2103,10 +2190,12 @@ paths:
       tags:
         - settlement-controls
       operationId: getMerchantSettlementControls
-      x-required-privilege: clr:settlement:view
+      x-required-privilege: session
       summary: 商户的暂停结算状态与起结门槛
       description: |
         一个商户当前是否暂停结算与起结门槛。商户不存在、已删除或在本人数据范围外 → `404`；待激活、还没有结算币种的商户同样 → `404`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`）：持 `clr:settlement:view`，或持 `mops:merchant:view`（商户详情支付配置页签随看商户）。
 
         冻结、高风险与合规结论为拦截的停出款不反映在 `settlementPaused` 上。
       responses:
@@ -2194,6 +2283,9 @@ paths:
                 toSettle:
                   amount: '2000'
                   currency: CAD
+                disputedAmount:
+                  amount: '0'
+                  currency: CAD
                 refundReserve:
                   amount: '10000'
                   currency: CAD
@@ -2203,6 +2295,7 @@ paths:
                 creditLimit:
                   amount: '10000'
                   currency: CAD
+                creditRefundEnabled: true
                 creditAvailable:
                   amount: '10000'
                   currency: CAD
@@ -2226,16 +2319,16 @@ paths:
         - merchant-funds
       operationId: createMerchantFundAdjustment
       x-required-privilege: clr:fund-adjustment:create
-      summary: 对商户扣款或补偿
+      summary: 对商户扣款、补偿或补偿入退款准备金
       description: |
-        对该商户提交一笔调账，原因必填、商户可见；成功返回调账单号。`totpCode` 必带，见总说明「本人动态码确认」。
+        对该商户提交一笔调账，原因必填；成功返回调账单号。`totpCode` 必带，见总说明「本人动态码确认」。扣款与补偿的原因商户可见；补偿入退款准备金（`RESERVE_COMPENSATION`，页面叫「退款预留金充值」）整额进退款准备金、不经可结算余额，商户只看到准备金余额变化，看不到原因。
 
         **什么时候拒绝**（不建调账）：
 
         - `306004` 动态码错。
-        - `308650` 扣款额超出商户可扣范围（可结算余额加剩余授信额度不足）。
-        - `308651` 金额超过单笔调账上限，`context.maxAmount` 带当时的上限。
-        - `adjustmentType` 不是两种之一、`amount` 币种不是该商户的结算币种、`reason` 缺或超长 → `400`。
+        - `308650` 扣款额超出商户可扣范围（可结算余额加剩余授信额度不足）；只在扣款时出现。
+        - `308651` 金额超过单笔调账上限（三种类型共用），`context.maxAmount` 带当时的上限。
+        - `adjustmentType` 不是三种之一、`amount` 币种不是该商户的结算币种、`reason` 缺或超长 → `400`。
         - 商户不存在、在本人数据范围外或已删除 → `404`。
 
         资金登记，带 `Idempotency-Key`：比对只看 `adjustmentType`、`amount` 与 `reason`，不看 `totpCode`——动态码错后改码重提、网络重试都用原键；改了类型、金额或原因要换新键。
@@ -2266,6 +2359,15 @@ paths:
                     amount: '3000'
                     currency: CAD
                   reason: 10-12 通道故障导致重复扣费，补偿差额
+                  totpCode: '123456'
+              reserveCompensation:
+                summary: 补偿入退款准备金
+                value:
+                  adjustmentType: RESERVE_COMPENSATION
+                  amount:
+                    amount: '50000'
+                    currency: CAD
+                  reason: 平台为商户垫付退款准备金
                   totpCode: '123456'
       responses:
         '201':
@@ -2327,6 +2429,37 @@ paths:
       x-error-codes:
         - 306004
         - 308651
+  /merchants/{merchantId}/credit-refund-switch:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    put:
+      tags:
+        - merchant-funds
+      operationId: updateMerchantCreditRefundSwitch
+      x-required-privilege: clr:credit-limit:edit
+      summary: 设置商户启用授信退款开关
+      description: |
+        设置该商户的启用授信退款开关，即时生效，默认关。开 = 商户发起的退款在可结算余额与准备金不足时可动用授信额度（授信额度须大于 0 才有授信可动用）；授信额度为 0 时也可开启。扣款与资损追回不看本开关，照授信额度判。不要动态码，不带说明。
+
+        商户不存在、在本人数据范围外或已删除 → `404`。
+
+        按目标值写，重复提交结果不变，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantCreditRefundSwitchWrite'
+            example:
+              creditRefundEnabled: true
+      responses:
+        '204':
+          description: 已生效
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /statements:
     get:
       tags:
@@ -3465,7 +3598,7 @@ components:
     PayoutAccount:
       type: object
       additionalProperties: false
-      description: 出款打入的商户结算账户；账号只给末 4 位。
+      description: 出款打入的商户结算账户；账号只给末 4 位。页面按「机构号-Transit-末 4 位」（加拿大 EFT）或「Routing-末 4 位」（美国 ACH）显示。
       required:
         - bankName
         - accountNumberLast4
@@ -3474,6 +3607,18 @@ components:
           type: string
           minLength: 1
           description: 银行名。
+        institutionNumber:
+          type: string
+          pattern: ^[0-9]{3}$
+          description: Institution Number，3 位数字。只在加拿大 EFT 账户返回。
+        transitNumber:
+          type: string
+          pattern: ^[0-9]{5}$
+          description: Transit Number，5 位数字。只在加拿大 EFT 账户返回。
+        routingNumber:
+          type: string
+          pattern: ^[0-9]{9}$
+          description: ABA Routing Number，9 位数字。只在美国 ACH 账户返回。
         accountNumberLast4:
           type: string
           minLength: 1
@@ -4199,6 +4344,7 @@ components:
       description: 筛选范围内一个结算币种的结算单合计。
       required:
         - batchCount
+        - netSalesAmount
         - payoutAmount
         - feeAmount
       properties:
@@ -4206,6 +4352,10 @@ components:
           type: integer
           minimum: 0
           description: 结算单张数。
+        netSalesAmount:
+          description: 销售净额合计（收款减退款，页面叫「交易额」）。
+          allOf:
+            - $ref: '#/components/schemas/Money'
         payoutAmount:
           description: 出款额合计。
           allOf:
@@ -4304,6 +4454,35 @@ components:
           description: 打入账户：装进出款文件那一刻该商户生效的结算账户；还没装进出款文件或是 0 元结算单时不返回本键。
           allOf:
             - $ref: '#/components/schemas/PayoutAccount'
+        disputeReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 争议原因：这张结算单在争议中时返回；不在争议中不返回本键。
+    SettlementBatchDisputeWrite:
+      type: object
+      additionalProperties: false
+      description: '`markSettlementBatchDisputed` 请求。'
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 争议原因。
+    SettlementBatchDisputeResolve:
+      type: object
+      additionalProperties: false
+      description: '`resolveSettlementBatchDispute` 请求。'
+      required:
+        - resolutionNote
+      properties:
+        resolutionNote:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 解除说明，进操作审计。
     SettlementBatchPayoutFile:
       type: object
       additionalProperties: false
@@ -5031,9 +5210,11 @@ components:
       required:
         - merchantId
         - toSettle
+        - disputedAmount
         - refundReserve
         - merchantReceivable
         - creditLimit
+        - creditRefundEnabled
         - creditAvailable
         - deductibleAmount
         - feeReceivable
@@ -5045,6 +5226,10 @@ components:
           description: 待结算：可结算余额减去在途占用，再减去应收商户款；可为负。
           allOf:
             - $ref: '#/components/schemas/Money'
+        disputedAmount:
+          description: 争议额：该商户争议中、仍待出款的结算单的出款额合计；只读，没有为 0。
+          allOf:
+            - $ref: '#/components/schemas/NonNegativeMoney'
         refundReserve:
           description: 退款准备金余额。
           allOf:
@@ -5057,6 +5242,9 @@ components:
           description: 授信额度；0 = 不授信。
           allOf:
             - $ref: '#/components/schemas/NonNegativeMoney'
+        creditRefundEnabled:
+          type: boolean
+          description: 启用授信退款开关：`true` 时商户发起的退款在可结算余额与准备金不足、且授信额度大于 0 时可动用授信。扣款与资损追回不看本开关。
         creditAvailable:
           description: 剩余授信：授信额度减去已用，不小于 0。
           allOf:
@@ -5078,7 +5266,8 @@ components:
       enum:
         - PENALTY
         - COMPENSATION
-      description: 调账类型：`PENALTY` 扣款 · `COMPENSATION` 补偿。
+        - RESERVE_COMPENSATION
+      description: 调账类型：`PENALTY` 扣款 · `COMPENSATION` 补偿 · `RESERVE_COMPENSATION` 补偿入退款准备金（整额进退款准备金，不经可结算余额，页面叫「退款预留金充值」）。
     MerchantFundAdjustmentCreate:
       type: object
       additionalProperties: false
@@ -5098,7 +5287,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: 调账原因，商户可见。
+          description: 调账原因；扣款与补偿的原因商户可见，补偿入退款准备金的商户看不到。
         totpCode:
           description: 操作人本人验证器上的当前 6 位动态码。
           allOf:
@@ -5137,6 +5326,15 @@ components:
           description: 操作人本人验证器上的当前 6 位动态码。
           allOf:
             - $ref: '#/components/schemas/OtpCode'
+    MerchantCreditRefundSwitchWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - creditRefundEnabled
+      properties:
+        creditRefundEnabled:
+          type: boolean
+          description: '`true` 开启启用授信退款 · `false` 关闭；授信额度为 0 时也可开启。'
     StatementMonth:
       type: string
       pattern: ^\d{4}-(0[1-9]|1[0-2])$
