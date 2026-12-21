@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.25.0
+  version: 2.28.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
@@ -296,6 +296,7 @@ paths:
                       type: ca_local
                       transitNumber: '00123'
                       institutionNumber: '003'
+                      accountNumber: '1234567'
                       accountNumberMasked: •••• 4567
                       accountNumberSet: true
                     settlementCycle: t2
@@ -311,12 +312,6 @@ paths:
                       fileName: owner-id.jpg
                       fileSize: 880640
                       uploadedAt: '2026-10-15T14:08:00Z'
-                complianceGate:
-                  status: ALLOWED
-                  setBy:
-                    userId: usr_a12
-                    displayName: Compliance Officer
-                  setAt: '2026-10-16T07:30:00Z'
                 blocklistHits: []
                 settlementVerificationRequired: false
                 history:
@@ -1169,7 +1164,6 @@ components:
         - type: object
           required:
             - missingFields
-            - complianceGate
             - blocklistHits
             - history
           properties:
@@ -1245,14 +1239,12 @@ components:
             confirmationFailure:
               $ref: '#/components/schemas/ConfirmationFailure'
               description: Owner 最近一次在确认页签署或提异议失败；仅入驻申请、最近一次确认为 `PENDING`、且失败时刻晚于这次确认的发出时刻时返回。重新发起确认、作废或签署成功后条件不再成立，不返回。
-            complianceGate:
-              $ref: '#/components/schemas/ComplianceGate'
             complianceDeclaration:
               $ref: '#/components/schemas/ComplianceDeclaration'
               description: 最近一次签署时 Owner 在签字页填的合规声明与确认项；仅入驻申请、且 Owner 签署过时返回。
             blocklistHits:
               type: array
-              description: 与禁入名单比对的命中项；仅入驻申请比对，其余类型与无命中均为空数组。只列法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
+              description: 与禁入名单比对的命中项；仅入驻申请比对，其余类型与无命中均为空数组。只列公司名称、法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
               items:
                 $ref: '#/components/schemas/BlocklistHit'
             history:
@@ -1288,7 +1280,7 @@ components:
     ApplicationReviewSteps:
       type: object
       additionalProperties: false
-      description: 审核读的入驻五步资料：字段同商户入驻向导的读侧形态，结算步不含退款密码，文档位只给文件引用，不给访问地址（要看文件调 `createApplicationFileAccessUrl`）。录了议价条款的另带 `terms`。未填的不返回本键。
+      description: 审核读的入驻五步资料：字段同商户入驻向导的读侧形态，结算步例外：账号给整号、不含退款密码，文档位只给文件引用，不给访问地址（要看文件调 `createApplicationFileAccessUrl`）。录了议价条款的另带 `terms`。未填的不返回本键。
       properties:
         contact:
           $ref: '#/components/schemas/ContactStep'
@@ -1453,15 +1445,15 @@ components:
     ApplicationSettlementRead:
       type: object
       additionalProperties: false
-      description: 审核读的结算步：账号只给掩码与已填标志；不含退款密码（由商户激活后自己设）。未填的不返回本键。
+      description: 审核读的结算步：账号给整号；不含退款密码（由商户激活后自己设）。未填的不返回本键。
       properties:
         bankName:
           type: string
           minLength: 1
         bankAccount:
           allOf:
-            - $ref: '#/components/schemas/BankAccountIdentification'
-          description: 结算银行账户，账号只给 `accountNumberMasked` 与 `accountNumberSet`。
+            - $ref: '#/components/schemas/BankAccountFullView'
+          description: 结算银行账户，账号给整号（`accountNumber`），另带末 4 位掩码与已填标志。
         settlementCycle:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'
@@ -1582,7 +1574,7 @@ components:
           type: string
           minLength: 1
           maxLength: 300
-          description: 异议理由；仅 `DISPUTED` 返回。
+          description: 异议理由；仅 `DISPUTED`、且 Owner 填了理由时返回。
         disputedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 提异议的时刻；仅 `DISPUTED` 返回。
@@ -1798,7 +1790,7 @@ components:
             $ref: '#/components/schemas/SameNameMerchant'
         blocklistHits:
           type: array
-          description: 禁入名单命中项；无命中为空数组。只列法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
+          description: 禁入名单命中项；无命中为空数组。只列公司名称、法定名、邮箱、邮箱域名或商户码命中的名单项，同一名单项上的其他相同项一并列出。
           items:
             $ref: '#/components/schemas/BlocklistHit'
     ParentMerchantCheck:
@@ -2457,7 +2449,9 @@ components:
         - id_number
         - birth_date
         - address
-      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址。
+        - company_name
+        - owner_name
+      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址 / `company_name` 公司名称 / `owner_name` 企业主姓名。
     BlocklistHit:
       type: object
       additionalProperties: false
@@ -3093,6 +3087,43 @@ components:
               $ref: '#/components/schemas/Timestamp'
               description: 被下一次设置替换的时刻；当前那一组不返回本键。
       unevaluatedProperties: false
+    BankAccountFullView:
+      type: object
+      additionalProperties: false
+      description: 结算银行账户的管理后台读侧形态：账号给整号，另带末 4 位掩码与已填标志；随制式带对应字段，字段与取值同全局共享件 `BankAccountIdentification`。
+      required:
+        - type
+      properties:
+        type:
+          $ref: '#/components/schemas/BankAccountScheme'
+        transitNumber:
+          type: string
+          pattern: ^[0-9]{5}$
+          description: 只属 `type=ca_local`。
+        institutionNumber:
+          type: string
+          pattern: ^[0-9]{3}$
+          description: 只属 `type=ca_local`。
+        routingNumber:
+          type: string
+          pattern: ^[0-9]{9}$
+          description: 只属 `type=us_local`。
+        accountType:
+          type: string
+          enum:
+            - checking
+            - savings
+          description: 只属 `type=us_local`。
+        accountNumber:
+          type: string
+          pattern: ^[0-9]{4,17}$
+          description: 银行账号整号，不要缓存、不要写进日志或埋点；没填时不返回本键。
+        accountNumberMasked:
+          type: string
+          description: 账号末 4 位掩码（如 `•••• 5678`）；没填时不返回本键。
+        accountNumberSet:
+          type: boolean
+          description: 是否已填账号。
     SettlementCycleCode:
       type: string
       minLength: 1
@@ -3290,28 +3321,6 @@ components:
         - plugin_allvalue
         - plugin_allvalue_xhs
         - system
-    ComplianceGateStatus:
-      type: string
-      enum:
-        - PENDING
-        - ALLOWED
-        - BLOCKED
-      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档受限（见 `updateMerchantStatus`），且尚未装入出款文件的结算单不出款。
-    ComplianceGate:
-      type: object
-      additionalProperties: false
-      description: 商户当前的合规结论。新建与迁入的商户为 `PENDING`、没有设置人与设置时刻。
-      required:
-        - status
-      properties:
-        status:
-          $ref: '#/components/schemas/ComplianceGateStatus'
-        setBy:
-          $ref: '#/components/schemas/UserRef'
-          description: 最近一次设置的后台用户；从未设置过、或最近一次由 Hub 服务端自动设拦截的不返回本键（后者 `setAt` 照返回）。
-        setAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: 最近一次设置的时刻；从未设置过不返回本键。
     PepCategory:
       type: string
       enum:

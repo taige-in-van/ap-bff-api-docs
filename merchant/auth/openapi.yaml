@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.17.0
+  version: 2.18.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -916,7 +916,10 @@ paths:
                     - key: eSign
                       text: I agree that this application and the agreements may be signed and delivered electronically.
                     - key: privacy
-                      text: I consent to Platform collecting, using and disclosing the personal information in this application to provide its services and to meet its legal and regulatory obligations. This includes verifying identity through its service providers against Canadian credit bureaus and other data sources, and screening against sanctions and politically exposed person (PEP) lists, as described in the Platform Privacy Policy at https://www.example.com/privacy-policy/
+                      text: I consent to Platform collecting, using and disclosing the personal information in this application to provide its services and to meet its legal and regulatory obligations. This includes verifying identity through its service providers against Canadian credit bureaus and other data sources, and screening against sanctions and politically exposed person (PEP) lists, as described in the Platform Privacy Policy
+                      link:
+                        label: Platform Privacy Policy
+                        url: https://www.example.com/privacy-policy/
                     - key: individualsConsent
                       text: I confirm that I have obtained the consent of each individual named in this application to the collection, use and disclosure of their personal information as described above.
                     - key: pad
@@ -1026,7 +1029,7 @@ paths:
       operationId: disputeOnboardingConfirmation
       summary: 对申请资料提异议（不签署）
       description: |
-        Owner 认为资料有误、不签署时提交异议原因。提交成功即令牌失效，申请不提交、留在待签署。
+        Owner 认为资料有误、不签署时提交异议，原因选填：不传、空串或只有空白都收，按没填原因处理。提交成功即令牌失效，申请不提交、留在待签署。
 
         确认令牌就是这次提交的去重依据：令牌一经提异议即失效，重复提交得到 `206018`。
 
@@ -1042,14 +1045,11 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required:
-                - reason
               properties:
                 reason:
                   type: string
-                  minLength: 1
                   maxLength: 300
-                  description: 异议原因。
+                  description: 异议原因，选填；去掉首尾空白后为空的按没填。
             example:
               reason: 结算账户不是我们的公司账户
       responses:
@@ -1508,6 +1508,21 @@ components:
           type: string
           minLength: 1
           description: 确认文句。
+        link:
+          type: object
+          additionalProperties: false
+          description: 确认文句里显示成链接的一段，只有部分确认项带。`label` 逐字出现在 `text` 里，页面把这一段显示成指向 `url` 的链接。
+          required:
+            - label
+            - url
+          properties:
+            label:
+              type: string
+              minLength: 1
+              description: 链接文字，`text` 里逐字出现的一段。
+            url:
+              $ref: '#/components/schemas/WebUrl'
+              description: 链接地址。
     OnboardingVerificationConsentText:
       type: object
       additionalProperties: false
@@ -1972,7 +1987,9 @@ components:
         - id_number
         - birth_date
         - address
-      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址。
+        - company_name
+        - owner_name
+      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址 / `company_name` 公司名称 / `owner_name` 企业主姓名。
     BlocklistHit:
       type: object
       additionalProperties: false

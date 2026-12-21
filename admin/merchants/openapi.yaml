@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.21.0
+  version: 2.23.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -266,12 +266,6 @@ paths:
                   lastName: Merchant
                   email: jane@example.com
                   phone: '+16045550123'
-                complianceGate:
-                  status: ALLOWED
-                  setBy:
-                    userId: usr_a12
-                    displayName: Compliance Officer
-                  setAt: '2026-03-05T15:30:00Z'
                 settlement:
                   accountHolderName: Maple Coffee Inc.
                   bankName: Royal Bank of Canada
@@ -279,6 +273,7 @@ paths:
                     type: ca_local
                     transitNumber: '00123'
                     institutionNumber: '003'
+                    accountNumber: '1234567'
                     accountNumberMasked: •••• 4567
                     accountNumberSet: true
                   settlementCycle: t2
@@ -2132,13 +2127,10 @@ components:
           required:
             - profile
             - owner
-            - complianceGate
             - documents
             - children
             - pendingSalesAssignments
           properties:
-            complianceGate:
-              $ref: '#/components/schemas/ComplianceGate'
             internalNote:
               type: string
               minLength: 1
@@ -2302,7 +2294,7 @@ components:
     MerchantSettlement:
       type: object
       additionalProperties: false
-      description: 当前生效的结算信息；账号只给末 4 位掩码。
+      description: 当前生效的结算信息；账号给整号。
       required:
         - accountHolderName
         - bankName
@@ -2318,8 +2310,8 @@ components:
           minLength: 1
         bankAccount:
           allOf:
-            - $ref: '#/components/schemas/BankAccountIdentification'
-          description: 结算银行账户，账号只给 `accountNumberMasked`。
+            - $ref: '#/components/schemas/BankAccountFullView'
+          description: 结算银行账户，账号给整号（`accountNumber`），另带末 4 位掩码。
         settlementCycle:
           allOf:
             - $ref: '#/components/schemas/SettlementCycleCode'
@@ -2931,7 +2923,9 @@ components:
         - id_number
         - birth_date
         - address
-      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址。
+        - company_name
+        - owner_name
+      description: 禁入名单的类别：`legal_name` 法定名 / `registration_number` 注册号 / `contact_name` 联系人姓名 / `phone` 电话 / `email` 邮箱 / `email_domain` 邮箱域名 / `merchant_code` 商户码 / `id_number` 证件号码 / `birth_date` 出生日期（`YYYY-MM-DD`）/ `address` 地址 / `company_name` 公司名称 / `owner_name` 企业主姓名。
     BlocklistHit:
       type: object
       additionalProperties: false
@@ -3184,28 +3178,6 @@ components:
             amount:
               type: string
               pattern: ^[0-9]+$
-    ComplianceGateStatus:
-      type: string
-      enum:
-        - PENDING
-        - ALLOWED
-        - BLOCKED
-      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档受限（见 `updateMerchantStatus`），且尚未装入出款文件的结算单不出款。
-    ComplianceGate:
-      type: object
-      additionalProperties: false
-      description: 商户当前的合规结论。新建与迁入的商户为 `PENDING`、没有设置人与设置时刻。
-      required:
-        - status
-      properties:
-        status:
-          $ref: '#/components/schemas/ComplianceGateStatus'
-        setBy:
-          $ref: '#/components/schemas/UserRef'
-          description: 最近一次设置的后台用户；从未设置过、或最近一次由 Hub 服务端自动设拦截的不返回本键（后者 `setAt` 照返回）。
-        setAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: 最近一次设置的时刻；从未设置过不返回本键。
     OwnershipType:
       type: string
       enum:
@@ -3322,6 +3294,113 @@ components:
         结算银行账户制式：`ca_local` 加拿大 EFT / `us_local` 美国 ACH。
 
         封闭枚举：新增国家要在契约里加取值与对应字段、前端加表单组件、加出款适配器，不是纯配置。
+    BankAccountFullView:
+      type: object
+      additionalProperties: false
+      description: 结算银行账户的管理后台读侧形态：账号给整号，另带末 4 位掩码与已填标志；随制式带对应字段，字段与取值同全局共享件 `BankAccountIdentification`。
+      required:
+        - type
+      properties:
+        type:
+          $ref: '#/components/schemas/BankAccountScheme'
+        transitNumber:
+          type: string
+          pattern: ^[0-9]{5}$
+          description: 只属 `type=ca_local`。
+        institutionNumber:
+          type: string
+          pattern: ^[0-9]{3}$
+          description: 只属 `type=ca_local`。
+        routingNumber:
+          type: string
+          pattern: ^[0-9]{9}$
+          description: 只属 `type=us_local`。
+        accountType:
+          type: string
+          enum:
+            - checking
+            - savings
+          description: 只属 `type=us_local`。
+        accountNumber:
+          type: string
+          pattern: ^[0-9]{4,17}$
+          description: 银行账号整号，不要缓存、不要写进日志或埋点；没填时不返回本键。
+        accountNumberMasked:
+          type: string
+          description: 账号末 4 位掩码（如 `•••• 5678`）；没填时不返回本键。
+        accountNumberSet:
+          type: boolean
+          description: 是否已填账号。
+    SettlementCycleCode:
+      type: string
+      minLength: 1
+      description: 结算周期档位的**稳定取值**（`SettlementCycleOption.code`）。**对客户端不透明**——从候选集里取来原样回传， 不要解析、拼接或据其分支；**不要传展示名**（那是展示文案、不是取值）。 服务端按**提交时点**的候选集校验：不在集内 → 拒绝（错误码见所在面，带 `details` 字段级明细），**不静默回落到候选集第一项**；前端应重取候选集让用户重选。 ⚠️ **你当前选中的取值不会凭空失效**——「打开编辑框却选不中自己现在的档位」「草稿存不回去」这类情形不会发生，无需为此写兜底。
+    StoreId:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 店铺编号，商户自设。
+    FileId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 文件引用：上传后返回的稳定标识。
+    ComplianceGateStatus:
+      type: string
+      enum:
+        - PENDING
+        - ALLOWED
+        - BLOCKED
+      description: 合规结论：`PENDING` 未核 / `ALLOWED` 放行 / `BLOCKED` 拦截。入驻申请通过须为 `ALLOWED`；为 `BLOCKED` 时改档受限（见 `updateMerchantStatus`），且尚未装入出款文件的结算单不出款。
+    WebUrl:
+      type: string
+      pattern: ^https?://\S+$
+      description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
+    CompanyRegistrationInput:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      description: 公司注册资料，只传要改的；能清空的传 `null` 即清空。
+      properties:
+        incorporationDate:
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
+          description: 成立日期。
+        registrationJurisdiction:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 64
+          description: 注册辖区：`FEDERAL` = 联邦，否则为省 / 州代码（同 `province` 码集）。
+        craBusinessNumber:
+          type:
+            - string
+            - 'null'
+          pattern: ^\d{9}$
+          description: 加拿大税务局 9 位企业号（BN），9 位数字；不同于注册号。
+        registeredAddressSameAsBusiness:
+          type:
+            - boolean
+            - 'null'
+          description: 注册地址是否同营业地址；为 `true` 时清空 `registeredAddress`。
+        registeredAddress:
+          oneOf:
+            - $ref: '#/components/schemas/StreetAddress'
+            - type: 'null'
+          description: 注册地址，整组置换；只在 `registeredAddressSameAsBusiness` 为 `false` 时有。
+        businessDescription:
+          type:
+            - string
+            - 'null'
+          minLength: 1
+          maxLength: 200
+        indirectOwnership:
+          oneOf:
+            - $ref: '#/components/schemas/IndirectOwnership'
+            - type: 'null'
+          description: 间接持股，整组置换。
     BankAccountIdentification:
       type: object
       additionalProperties: false
@@ -3372,69 +3451,6 @@ components:
           type: boolean
           readOnly: true
           description: 是否已填 accountNumber（跨设备恢复 / 草稿完整性判定用）。
-    SettlementCycleCode:
-      type: string
-      minLength: 1
-      description: 结算周期档位的**稳定取值**（`SettlementCycleOption.code`）。**对客户端不透明**——从候选集里取来原样回传， 不要解析、拼接或据其分支；**不要传展示名**（那是展示文案、不是取值）。 服务端按**提交时点**的候选集校验：不在集内 → 拒绝（错误码见所在面，带 `details` 字段级明细），**不静默回落到候选集第一项**；前端应重取候选集让用户重选。 ⚠️ **你当前选中的取值不会凭空失效**——「打开编辑框却选不中自己现在的档位」「草稿存不回去」这类情形不会发生，无需为此写兜底。
-    StoreId:
-      type: string
-      minLength: 1
-      maxLength: 64
-      description: 店铺编号，商户自设。
-    FileId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 文件引用：上传后返回的稳定标识。
-    WebUrl:
-      type: string
-      pattern: ^https?://\S+$
-      description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
-    CompanyRegistrationInput:
-      type: object
-      additionalProperties: false
-      minProperties: 1
-      description: 公司注册资料，只传要改的；能清空的传 `null` 即清空。
-      properties:
-        incorporationDate:
-          oneOf:
-            - $ref: '#/components/schemas/LocalDate'
-            - type: 'null'
-          description: 成立日期。
-        registrationJurisdiction:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 64
-          description: 注册辖区：`FEDERAL` = 联邦，否则为省 / 州代码（同 `province` 码集）。
-        craBusinessNumber:
-          type:
-            - string
-            - 'null'
-          pattern: ^\d{9}$
-          description: 加拿大税务局 9 位企业号（BN），9 位数字；不同于注册号。
-        registeredAddressSameAsBusiness:
-          type:
-            - boolean
-            - 'null'
-          description: 注册地址是否同营业地址；为 `true` 时清空 `registeredAddress`。
-        registeredAddress:
-          oneOf:
-            - $ref: '#/components/schemas/StreetAddress'
-            - type: 'null'
-          description: 注册地址，整组置换；只在 `registeredAddressSameAsBusiness` 为 `false` 时有。
-        businessDescription:
-          type:
-            - string
-            - 'null'
-          minLength: 1
-          maxLength: 200
-        indirectOwnership:
-          oneOf:
-            - $ref: '#/components/schemas/IndirectOwnership'
-            - type: 'null'
-          description: 间接持股，整组置换。
     BankAccountInput:
       description: 结算银行账户的写侧形态：账号必填（明文 write-only）。
       required:
