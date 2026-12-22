@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.17.2
+  version: 2.18.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -18,7 +18,7 @@ security:
 tags:
   - name: channels
     x-displayName: 通道签约
-    description: 按支付方式的通道签约、子商户号与 MCC、银联 Express、渠道报备与线上平台标识。
+    description: 按支付方式的通道签约、子商户号与 MCC、银联 Express、渠道报备、线上平台标识与信用卡通道。
   - name: entry-points
     x-displayName: 受理入口
     description: 受理入口的开关与入口级支付方式收窄。
@@ -45,7 +45,7 @@ tags:
     description: 平台级：设备产品的新增、编辑与停用，按产品看使用商户。
   - name: plugins
     x-displayName: 插件使用商户
-    description: 按插件入口看开着该入口的商户与其专用费率。
+    description: 按插件入口看使用商户与其专用费率。
 paths:
   /merchants/{merchantId}/channel-contracts:
     parameters:
@@ -167,7 +167,7 @@ paths:
         - `308410` 所选通道不能签给该商户（结算币种不符、与已有签约的出款方式不一致，或通道未就绪）。
         - `308406` 填的比例费率超过平台上限，`context.capPercentage` 是当时的上限（小数）。
         - `308419` 填的子商户号与同一通道商户号下该商户其他签约已有的子商户号不同；签约不建。
-        - 字段格式不对、比例不大于 0 或小数超过 4 位，或给子商户号按规则生成、不需要子商户号的通道填了子商户号 → `400`，`details` 定位字段。
+        - 字段格式不对、比例不大于 0 或小数超过 4 位、支付方式是信用卡（走 `connectMerchantCardAcquirer`），或给子商户号按规则生成、不需要子商户号的通道填了子商户号 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -251,6 +251,46 @@ paths:
         - 308401
         - 308402
         - 308410
+  /merchants/{merchantId}/channel-contracts/{contractId}/registration:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+      - $ref: '#/components/parameters/ContractIdPath'
+    get:
+      tags:
+        - channels
+      operationId: getMerchantChannelRegistration
+      x-required-privilege: chcfg:config:view
+      summary: 子商户在渠道侧登记的资料
+      description: |
+        按该签约当前的子商户号实时向渠道查询，不要求有报备记录。点开通道详情或在其中点刷新时调，不随页面加载调。
+
+        没有子商户号、该通道没有这项查询，或渠道查不到、超时，返回里不带 `channelRegistration`，这一块不显示。
+
+        没有 `chcfg:channel:manage` 的，值等于该签约通道商户号的只含后四位。
+      responses:
+        '200':
+          description: 查询结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                properties:
+                  channelRegistration:
+                    $ref: '#/components/schemas/ChannelRegistration'
+              example:
+                channelRegistration:
+                  fields:
+                    - label: merchant_name
+                      value: Example Store Ltd.
+                    - label: store_address
+                      value: 100 Example St
+                  photos:
+                    - label: store_photo
+                      value: https://img.example.com/store.jpg
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /merchants/{merchantId}/channel-contracts/{contractId}/applications:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -365,8 +405,6 @@ paths:
       summary: 刷新一条报备的状态
       description: |
         向通道查询这条报备的当前状态并返回。在共用子商户号的组内任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。这条报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约）；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。按流程语义不挂幂等键，重复刷新无副作用。
-
-        `channelRegistration` 按组内现号（不按这条报备的号）查；组内没有子商户号，或渠道查不到、超时，就不带这个键，刷新结果照常返回。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -383,15 +421,6 @@ paths:
                 channelStatus: AUDIT_PASS
                 submittedAt: '2026-10-17T02:00:00Z'
                 decidedAt: '2026-10-18T01:30:00Z'
-                channelRegistration:
-                  fields:
-                    - label: merchant_name
-                      value: Example Store Ltd.
-                    - label: store_address
-                      value: 100 Example St
-                  photos:
-                    - label: store_photo
-                      value: https://img.example.com/store.jpg
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -441,6 +470,104 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /merchants/{merchantId}/card-acquirer:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    get:
+      tags:
+        - channels
+      operationId: listMerchantCardAcquirers
+      x-required-privilege: chcfg:config:view
+      summary: 看信用卡通道的连接状态
+      description: |
+        列出商户结算币种下有的信用卡通道（Clover / Moneris），每家一条，至多一家 `connected` 为 `true`。商户自助绑定的同样在这里看到。
+
+        `threeDsEnabled` 与 `credentialSummary` 在这家绑定过（在用，或解绑后保留）才返回；凭据原文不返回。结算币种下没有信用卡通道 → 空数组。
+      responses:
+        '200':
+          description: 各家信用卡通道
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MerchantCardAcquirerList'
+              example:
+                items:
+                  - acquirer: moneris
+                    connected: true
+                    threeDsEnabled: true
+                    credentialSummary: Store ID ••• 4321
+                  - acquirer: clover
+                    connected: false
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+    put:
+      tags:
+        - channels
+      operationId: connectMerchantCardAcquirer
+      x-required-privilege: chcfg:channel:manage
+      summary: 绑定、更换信用卡通道或改 3DS
+      description: |
+        把商户的信用卡落到 `acquirer` 指定的那家，即时生效；两家二选一，绑上一家，另一家即解绑。
+
+        - 首次绑定、更换、解绑后再绑：须带那一家的凭据子对象。
+        - 目标就是当前在用的那家：可不带凭据、只改 `threeDsEnabled`；带了凭据即换成新凭据。
+        - `threeDsEnabled` 每次按本次的值生效。
+
+        置值写，不挂幂等键，重发结果不变。
+
+        **什么时候拒绝**：
+
+        - 缺了必须带的凭据子对象、带了另一家的凭据子对象、凭据格式不合、这家不在读接口返回的列表里 → `400`。
+        - 商户未激活 → `308314`。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantCardAcquirerConnection'
+            examples:
+              bindClover:
+                summary: 绑定 Clover
+                value:
+                  acquirer: clover
+                  clover:
+                    publicToken: <public token>
+                    privateToken: <private token>
+                  threeDsEnabled: false
+              toggle3ds:
+                summary: 当前在用 Moneris，只改 3DS
+                value:
+                  acquirer: moneris
+                  threeDsEnabled: true
+      responses:
+        '204':
+          description: 已生效
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
+    delete:
+      tags:
+        - channels
+      operationId: disconnectMerchantCardAcquirer
+      x-required-privilege: chcfg:channel:manage
+      summary: 解绑信用卡通道
+      description: |
+        解绑商户当前在用的信用卡通道，即时生效；没有在用的同样返回 `204`。解绑后再绑须重新带凭据。
+
+        **什么时候拒绝**：商户未激活 → `308314`。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已解绑
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308314
   /merchants/{merchantId}/entry-points:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -2421,7 +2548,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 插件使用商户
       description: |
-        开着该插件入口的商户：`total` 即商户数，各带该入口的专用费率（按支付方式）。只含本人数据范围内的商户。本接口不出交易。
+        该插件入口开着的，或当前有该入口生效专用费率的商户，按注册时刻倒序；只含本人数据范围内、未删除的商户。本接口不出交易。
+
+        注册日期（`createdFrom` / `createdTo`）只传一端、`createdTo` 早于 `createdFrom` → `400`；不设最长跨度。
       parameters:
         - name: entryPoint
           in: query
@@ -2432,6 +2561,26 @@ paths:
             enum:
               - plugin_shopify
               - plugin_allvalue
+        - name: keyword
+          in: query
+          required: false
+          description: 按商户名称或商户码包含匹配。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: createdFrom
+          in: query
+          required: false
+          description: 注册日期起（含当日）。与 `createdTo` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: createdTo
+          in: query
+          required: false
+          description: 注册日期止（含当日）。与 `createdFrom` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -2449,7 +2598,7 @@ paths:
                   total:
                     type: integer
                     minimum: 0
-                    description: 开着该入口、在本人数据范围内的商户数。
+                    description: 符合收录范围与筛选的商户数；不带筛选即该插件的使用商户数。
                   data:
                     type: array
                     items:
@@ -2460,6 +2609,13 @@ paths:
                   - merchant:
                       merchantId: mch_1000024
                       merchantName: Maple Tea
+                    merchantCode: C3BM68
+                    status: ACTIVE
+                    governanceTier: normal
+                    createdAt: '2026-03-02T10:00:00Z'
+                    bdUser:
+                      userId: usr_b07
+                      displayName: Bob BD
                     merchantSettleCurrency: CAD
                     feeRates:
                       - paymentMethod: wechat_online
@@ -2623,7 +2779,7 @@ components:
         channelMerchantId:
           type: string
           minLength: 1
-          description: 通道商户号（服务商号）。
+          description: 通道商户号（服务商号）；没有 `chcfg:channel:manage` 的只含后四位。
         applicationRequired:
           type: boolean
           description: 该通道是否要报备才能拿到子商户号；为是的才可填子商户号，为否的（子商户号按规则生成或不需要）不能填。
@@ -2682,12 +2838,10 @@ components:
         decidedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 通道给出结果的时刻；审核中不返回本键。
-        channelRegistration:
-          $ref: '#/components/schemas/ChannelRegistration'
     ChannelRegistration:
       type: object
       additionalProperties: false
-      description: 子商户在渠道侧登记的资料，刷新时实时问渠道所得、不保存；只在 `syncMerchantChannelApplication` 刷新 `maintain` 报备且渠道查到时返回，其余不返回本键。
+      description: 子商户在渠道侧登记的资料，实时问渠道所得、不保存。
       required:
         - fields
         - photos
@@ -2753,6 +2907,77 @@ components:
           minLength: 1
           maxLength: 64
           description: 该次提交给通道的商户备注，供在渠道服务商平台核对；只 `outcome_unknown` 且该通道要求商户备注时返回本键。
+    MerchantCardAcquirerList:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MerchantCardAcquirer'
+    MerchantCardAcquirer:
+      type: object
+      additionalProperties: false
+      description: 一家信用卡通道在该商户下的状态。
+      required:
+        - acquirer
+        - connected
+      properties:
+        acquirer:
+          $ref: '#/components/schemas/CardAcquirer'
+        connected:
+          type: boolean
+          description: 是否当前在用。
+        threeDsEnabled:
+          type: boolean
+          description: 这家保存的 3DS 开关；绑定过才返回。
+        credentialSummary:
+          type: string
+          description: 这家凭据的掩码摘要；绑定过才返回。
+    MerchantCardAcquirerConnection:
+      type: object
+      additionalProperties: false
+      required:
+        - acquirer
+        - threeDsEnabled
+      properties:
+        acquirer:
+          $ref: '#/components/schemas/CardAcquirer'
+        threeDsEnabled:
+          type: boolean
+          description: 是否对这家的卡支付启用 3DS 持卡人认证。
+        moneris:
+          type: object
+          additionalProperties: false
+          description: '`acquirer` 为 `moneris` 时的凭据。'
+          required:
+            - storeId
+            - apiToken
+          properties:
+            storeId:
+              type: string
+              minLength: 1
+            apiToken:
+              type: string
+              minLength: 1
+              writeOnly: true
+        clover:
+          type: object
+          additionalProperties: false
+          description: '`acquirer` 为 `clover` 时的凭据。'
+          required:
+            - publicToken
+            - privateToken
+          properties:
+            publicToken:
+              type: string
+              minLength: 1
+            privateToken:
+              type: string
+              minLength: 1
+              writeOnly: true
     SubAppType:
       type: string
       enum:
@@ -2794,6 +3019,7 @@ components:
           $ref: '#/components/schemas/PaymentMethod'
         channel:
           $ref: '#/components/schemas/ChannelBrief'
+          description: 所签的通道；没有 `chcfg:channel:manage` 的，`channelMerchantId` 只含后四位。
         subMerchantId:
           type: string
           minLength: 1
@@ -2860,7 +3086,7 @@ components:
     SignableMethod:
       type: object
       additionalProperties: false
-      description: 一个尚未签约、可以加的支付方式。
+      description: 一个尚未签约、可以加的支付方式；不含信用卡，信用卡走 `connectMerchantCardAcquirer`。
       required:
         - paymentMethod
         - channels
@@ -2870,7 +3096,7 @@ components:
         channels:
           type: array
           minItems: 1
-          description: 可选的通道。
+          description: 可选的通道，已剔除被其他通道接替的；只有一条时直接用它，不必让人选。
           items:
             $ref: '#/components/schemas/SignableChannel'
         standardRate:
@@ -4240,13 +4466,32 @@ components:
     PluginMerchant:
       type: object
       additionalProperties: false
-      description: 开着该插件入口的一个商户。
+      description: 使用该插件的一个商户。
       required:
         - merchant
+        - merchantCode
+        - status
+        - createdAt
         - feeRates
       properties:
         merchant:
           $ref: '#/components/schemas/MerchantBrief'
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+        status:
+          $ref: '#/components/schemas/MerchantStatus'
+        governanceTier:
+          $ref: '#/components/schemas/GovernanceTier'
+          description: 治理档位；待激活的商户不返回本键。
+        onboardingStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+          description: 最新一张入驻申请的状态；只有待激活的商户返回本键。
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 注册时刻。
+        bdUser:
+          $ref: '#/components/schemas/UserRef'
+          description: 归属 BD；没有不返回本键。
         merchantSettleCurrency:
           $ref: '#/components/schemas/Currency'
           description: 该商户当前的结算币种，`feeRates[].fixedFee` 按它的最小单位；该商户还没有结算币种不返回本键。
@@ -4598,6 +4843,12 @@ components:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
           description: 固定单笔费免收截止日（含）；不带 = 不免。
+    CardAcquirer:
+      type: string
+      enum:
+        - moneris
+        - clover
+      description: 卡收单机构（两家互斥）。
     ConfigurableEntryPoint:
       type: string
       description: 可配置、可开关的受理入口，取值与订单的受理入口（`EntryPoint`）同名同义，本处只收可配置的入口。AllValue 小红书单不另设入口，按 `plugin_allvalue` 的开关与收窄受理。
@@ -4734,6 +4985,32 @@ components:
           type: boolean
           default: false
           description: 让旧凭证随重置立即失效（凭证泄露时用）：为 `true` 时重置前仍有效的凭证（现用的与宽限期内的上一份）同时失效，只剩新凭证可用；为 `false` 时原现用凭证进入宽限期。
+    MerchantStatus:
+      type: string
+      enum:
+        - PENDING_ACTIVATION
+        - ACTIVE
+        - SUSPENDED
+        - FROZEN
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 正常或高风险（两者的区别在高风险标记） / `SUSPENDED` 关户档 / `FROZEN` 已冻结。已删除的商户在本后台不出现。
+    GovernanceTier:
+      type: string
+      enum:
+        - normal
+        - high_risk
+        - frozen
+        - suspended
+      description: 治理档位（界面档位名，由商户状态与高风险标记派生）：`normal` 正常（`ACTIVE`、未标高风险）/ `high_risk` 高风险（`ACTIVE`、已标高风险）/ `frozen` 冻结（`FROZEN`）/ `suspended` 关户（`SUSPENDED`）。待激活的商户没有档位。
+    ApplicationStatus:
+      type: string
+      enum:
+        - DRAFT
+        - UNDER_REVIEW
+        - MORE_INFO_REQUIRED
+        - APPROVED
+        - REJECTED
+        - WITHDRAWN
+      description: 申请状态：`DRAFT` 草稿 / `UNDER_REVIEW` 审核中 / `MORE_INFO_REQUIRED` 待补料 / `APPROVED` 已通过 / `REJECTED` 已拒绝 / `WITHDRAWN` 已撤回。
   responses:
     AdminBffDefaultError:
       description: 失败。原因看响应体的 `code`，本接口会返回的业务码见接口说明；怎么读见管理后台约定与 API 基础约定「错误响应体」。
