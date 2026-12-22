@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.16.0
+  version: 2.17.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1233,7 +1233,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - 不带 `merchantId`（跨商户导出）且不持 `clr:settlement:view` → `403`·`906003`，不出文件；带 `merchantId`（商户详情清算记录页签）只需本接口的权限点。
+        - 不带 `merchantId`（跨商户导出）且不持 `clr:settlement:view` → `403`·`906003`，不出文件；带 `merchantId`（只导一个商户）只需本接口的权限点。
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
         - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
@@ -2324,14 +2324,14 @@ paths:
       x-required-privilege: clr:fund-adjustment:create
       summary: 对商户扣款、补偿或补偿入退款准备金
       description: |
-        对该商户提交一笔调账，原因必填；成功返回调账单号。`totpCode` 必带，见总说明「本人动态码确认」。扣款与补偿的原因商户可见；补偿入退款准备金（`RESERVE_COMPENSATION`，页面叫「退款预留金充值」）整额进退款准备金、不经可结算余额，商户只看到准备金余额变化，看不到原因。
+        对该商户提交一笔调账，成功返回调账单号。扣款与补偿必带 `reason`，补偿入退款准备金可不带。`totpCode` 必带，见总说明「本人动态码确认」。扣款与补偿的原因商户可见；补偿入退款准备金（`RESERVE_COMPENSATION`，页面叫「退款预留金充值」）整额进退款准备金、不经可结算余额，商户只看到准备金余额变化，看不到原因。
 
         **什么时候拒绝**（不建调账）：
 
         - `306004` 动态码错。
         - `308650` 扣款额超出商户可扣范围（可结算余额加剩余授信额度不足）；只在扣款时出现。
         - `308651` 金额超过单笔调账上限（三种类型共用），`context.maxAmount` 带当时的上限。
-        - `adjustmentType` 不是三种之一、`amount` 币种不是该商户的结算币种、`reason` 缺或超长 → `400`。
+        - `adjustmentType` 不是三种之一、`amount` 币种不是该商户的结算币种、扣款或补偿没带 `reason`、`reason` 超长 → `400`。
         - 商户不存在、在本人数据范围外或已删除 → `404`。
 
         资金登记，带 `Idempotency-Key`：比对只看 `adjustmentType`、`amount` 与 `reason`，不看 `totpCode`——动态码错后改码重提、网络重试都用原键；改了类型、金额或原因要换新键。
@@ -5305,7 +5305,6 @@ components:
       required:
         - adjustmentType
         - amount
-        - reason
         - totpCode
       properties:
         adjustmentType:
@@ -5318,7 +5317,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: 调账原因；扣款与补偿的原因商户可见，补偿入退款准备金的商户看不到。
+          description: 调账原因。`PENALTY`、`COMPENSATION` 必带，商户可见；`RESERVE_COMPENSATION` 可不带，商户看不到。没填时不带本键，不传空串。
         totpCode:
           description: 操作人本人验证器上的当前 6 位动态码。
           allOf:
