@@ -12,7 +12,7 @@ info:
     - 新建关联商户挂 `Idempotency-Key`，同一次提交的网络重试用同键返回首次结果；删除关联商户天然幂等、不挂。
     - 入驻申请的分步保存（PUT）与提交（重放命中已提交态返回相同结果）天然幂等，不挂；文档上传非幂等，每次产生新 `fileId`。
 
-    **按路径定位商户**：入驻申请按路径里的 `merchantId` 定位（一个商户一张入驻申请），不看会话的当前商户：首次入驻取 `getCurrentSession` 的 `merchantId`，关联商户取 `createMerchant` 返回或商户列表里的 `merchantId`。商户须是登录者名下的商户（登录者所属的商户，及其所属主商户名下的关联商户，再加登录者登记为 Owner 的商户所在的整组），已删除 → `404`；入驻被拒、已冻结、关户的商户不在商户列表里，但申请仍可读。
+    **按路径定位商户**：入驻申请按路径里的 `merchantId` 定位（一个商户一张入驻申请），不看会话的当前商户：首次入驻取 `getCurrentSession` 的 `merchantId`，关联商户取 `createMerchant` 返回或商户列表里的 `merchantId`。商户须是登录者能进的商户（范围同 `listMerchants`，只是不排除入驻被拒、已冻结、关户的），已删除 → `404`；入驻被拒、已冻结、关户的商户不在商户列表里，但申请仍可读。
 servers:
   - url: /api/merchant/v1
     description: 商户后台 BFF（浏览器经边缘网关 merchant.* 可达；cookieAuth 会话 + CSRF）

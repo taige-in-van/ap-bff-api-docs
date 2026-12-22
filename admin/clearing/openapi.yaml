@@ -3360,7 +3360,7 @@ components:
       name: disputed
       in: query
       required: false
-      description: '`true` 只看争议中的结算单，`false` 只看不在争议中的；不传不筛。争议中的结算单都是待出款、尚未装入出款文件的。'
+      description: 只约束待出款（`PENDING`）的结算单：`true` 留争议中的，`false` 留不在争议中的，不传不筛；其他状态的结算单不受它影响。只看争议中的结算单时，传 `status=PENDING` 加 `disputed=true`。争议中的结算单都是待出款、尚未装入出款文件的。
       schema:
         type: boolean
     SettlementBatchFromDate:
@@ -4488,7 +4488,7 @@ components:
           maxLength: 32
           description: 所在出款文件；还没装进出款文件或是 0 元结算单时不返回本键。
         payoutAccount:
-          description: 打入账户：装进出款文件那一刻该商户生效的结算账户；还没装进出款文件或是 0 元结算单时不返回本键。
+          description: 打入账户。已装进出款文件的，是装进那一刻该商户生效的结算账户，之后不随商户换账户而变；待出款、还没装进出款文件的，是该商户当前生效的结算账户，装进文件时以当时生效的为准。商户没有生效的结算账户，或是 0 元结算单时不返回本键。
           allOf:
             - $ref: '#/components/schemas/PayoutAccount'
         disputeReason:
@@ -4583,7 +4583,7 @@ components:
             payoutAccountDetail:
               type: object
               additionalProperties: false
-              description: 打入账户的户名与账户标识（加拿大 EFT 带机构号与 Transit，美国 ACH 带 Routing，账号只给末 4 位）；不返回 `payoutAccount` 时同样不返回本键。
+              description: 打入账户的户名与账户标识（加拿大 EFT 带机构号与 Transit，美国 ACH 带 Routing，账号只给末 4 位）；与 `payoutAccount` 是同一个账户，不返回它时同样不返回本键。
               required:
                 - accountHolderName
                 - bankAccount
