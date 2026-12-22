@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.15.0
+  version: 2.16.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -894,7 +894,7 @@ paths:
       x-required-privilege: session
       summary: 清算记录（结算单列表）
       description: |
-        结算单，分页，按清算日从新到旧。日期范围按清算日；跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
+        结算单，分页，按清算日从新到旧。日期范围按清算日：`from` / `to` 成对，跨度不超过允许的最大查询窗口（最长 90 天，含起止两端），超了 → `400`。`status` 只选 `PENDING` 时两端可都不带，即全部待出款的结算单；其余情况两端必填，缺一端 → `400`。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
@@ -903,11 +903,12 @@ paths:
 
         `totals` 是筛选范围内全部结算单（不只当前页）按结算币种的交易额（销售净额）、出款额与手续费合计，没有命中时为空数组。
       parameters:
-        - $ref: '#/components/parameters/FromDate'
-        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/SettlementBatchFromDate'
+        - $ref: '#/components/parameters/SettlementBatchToDate'
         - $ref: '#/components/parameters/MerchantFilter'
         - $ref: '#/components/parameters/SettlementBatchKeyword'
         - $ref: '#/components/parameters/SettlementBatchStatusFilter'
+        - $ref: '#/components/parameters/SettlementBatchDisputedFilter'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -971,6 +972,8 @@ paths:
                     payoutAmount:
                       amount: '1224600'
                       currency: CAD
+                    paymentCount: 41
+                    refundCount: 2
                     status: PAYING
                     settledAt: '2026-11-03T15:20:00Z'
                     payoutFileId: PF261102000003
@@ -1073,7 +1076,7 @@ paths:
       x-required-privilege: session
       summary: 结算单逐笔明细
       description: |
-        一张结算单的逐笔明细，分页，按发生时刻从先到后。不筛类型时各行金额加总等于结算单的汇总。页面按明细进出方向分「入账」「出账」两档，用 `lineType` 多选筛。
+        一张结算单的逐笔明细，分页，按发生时刻从先到后。页面「入账」「出账」两个页签各按 `SettlementLineType` 说明里的一组类型用 `lineType` 多选筛，页签条数取各自的 `total`。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：持 `clr:settlement:view`，或持 `mops:merchant:view`（从商户详情清算记录页签打开）。
       parameters:
@@ -3353,6 +3356,27 @@ components:
         type: array
         items:
           $ref: '#/components/schemas/SettlementBatchStatus'
+    SettlementBatchDisputedFilter:
+      name: disputed
+      in: query
+      required: false
+      description: '`true` 只看争议中的结算单，`false` 只看不在争议中的；不传不筛。争议中的结算单都是待出款、尚未装入出款文件的。'
+      schema:
+        type: boolean
+    SettlementBatchFromDate:
+      name: from
+      in: query
+      required: false
+      description: 起始清算日（含当日）。与 `to` 成对；何时可都不带见接口说明。`to` 早于 `from` → `400`。
+      schema:
+        $ref: '#/components/schemas/LocalDate'
+    SettlementBatchToDate:
+      name: to
+      in: query
+      required: false
+      description: 截止清算日（含当日）。与 `from` 成对；何时可都不带见接口说明。
+      schema:
+        $ref: '#/components/schemas/LocalDate'
     VerifyStatusFilter:
       name: verifyStatus
       in: query
@@ -4367,7 +4391,7 @@ components:
     SettlementBatchListFilter:
       type: object
       additionalProperties: false
-      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。
+      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。「只看待出款时可不带清算日」只在列表上有，导出仍要 `from` / `to`。
       required:
         - from
         - to
@@ -4388,6 +4412,9 @@ components:
           minLength: 1
           maxLength: 32
           description: 只导出这一张结算单。
+        disputed:
+          type: boolean
+          description: 同 `listSettlementBatches` 的 `disputed`。
         status:
           type: array
           items:
@@ -4405,6 +4432,8 @@ components:
         - feeAmount
         - payoutAmount
         - status
+        - paymentCount
+        - refundCount
       properties:
         batchId:
           type: string
@@ -4441,6 +4470,14 @@ components:
             - $ref: '#/components/schemas/Money'
         status:
           $ref: '#/components/schemas/SettlementBatchStatus'
+        paymentCount:
+          type: integer
+          minimum: 0
+          description: 收款明细条数。
+        refundCount:
+          type: integer
+          minimum: 0
+          description: 退款明细条数。
         settledAt:
           description: 出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批的时刻；待出款时不返回本键。
           allOf:
@@ -4518,33 +4555,23 @@ components:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
     SettlementBatchDetail:
-      description: 结算单详情：列表行的字段，加收款与退款合计、月结手续费、商户法定名称、打入账户详情与所在出款文件。
+      description: 结算单详情：列表行的字段，加收款额与退款额、月结手续费、商户法定名称、打入账户详情与所在出款文件。
       allOf:
         - $ref: '#/components/schemas/SettlementBatch'
         - type: object
           required:
             - paymentAmount
-            - paymentCount
             - refundAmount
-            - refundCount
             - postpaidFeeAmount
           properties:
             paymentAmount:
               description: 收款额：本单收款明细的结算金额合计，结算币种。
               allOf:
                 - $ref: '#/components/schemas/Money'
-            paymentCount:
-              type: integer
-              minimum: 0
-              description: 收款明细条数。
             refundAmount:
               description: 退款额：本单退款明细的结算金额合计，结算币种。
               allOf:
                 - $ref: '#/components/schemas/Money'
-            refundCount:
-              type: integer
-              minimum: 0
-              description: 退款明细条数。
             postpaidFeeAmount:
               description: '`feeAmount` 中月结的部分：手续费结算模式为月结的明细的手续费，不从出款额扣、按月对账单收；没有月结明细时为 0。'
               allOf:
@@ -4586,7 +4613,11 @@ components:
         - PENALTY
         - COMPENSATION
         - PROMOTION_WITHDRAWAL
-      description: 明细类型：`PAYMENT` 收款 · `REFUND` 退款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `SETTLEMENT_HOLD` 订单支付后被加结算锁、冲减该笔收款（出）· `SETTLEMENT_HOLD_RELEASE` 结算锁释放、冲回加锁行（入）· `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `WITHDRAW` 准备金提取 · `PENALTY` 扣款 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现。
+      description: |
+        明细类型与进出方向：
+
+        - 入账 `PAYMENT` 收款 · `RESERVE_DRAWDOWN` 准备金垫付退款 · `REFUND_REVERSAL` 退款失败回冲 · `SETTLEMENT_HOLD_RELEASE` 结算锁释放、冲回加锁行 · `WITHDRAW` 准备金提取 · `COMPENSATION` 补偿 · `PROMOTION_WITHDRAWAL` 营销账户提现；
+        - 出账 `REFUND` 退款 · `SETTLEMENT_HOLD` 订单支付后被加结算锁、冲减该笔收款 · `TOP_UP` 准备金充值 · `AUTO_REPLENISH` 准备金自动补足 · `PENALTY` 扣款。
     SettlementLine:
       type: object
       additionalProperties: false

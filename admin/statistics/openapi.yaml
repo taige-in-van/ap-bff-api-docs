@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.11.0
+  version: 2.12.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1918,9 +1918,9 @@ components:
           description: 最近交易日期（含今天）；从未交易不返回。
         unsettledAmount:
           $ref: '#/components/schemas/Money'
-          description: 未清算金额 = 当前待结算（现值，同商户资金概览的「待结算」）；从未过账为 0。
+          description: 当前待结算（现值，同商户资金概览的 `toSettle`），不含争议额；从未过账为 0。页面「未清算」照 Hub 显示本值与 `disputedAmount` 之和。
         disputedAmount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/NonNegativeMoney'
           description: 争议额：该商户争议中、仍待出款的结算单的出款额合计（现值，同商户资金概览的争议额）；没有为 0。
     MerchantOverviewBasicInfo:
       type: object
@@ -3144,6 +3144,15 @@ components:
         展示由消费方按本地时区换算(浏览器端即浏览器时区)。
 
         需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
+    NonNegativeMoney:
+      description: 不为负的金额（amount = 最小币种单位非负整数字符串、可为 0，currency 同 Money）；schema 化收口「≥ 0」，区别于 PositiveMoney（> 0）与 Money（可正可负）。
+      allOf:
+        - $ref: '#/components/schemas/Money'
+        - type: object
+          properties:
+            amount:
+              type: string
+              pattern: ^[0-9]+$
     PaymentMethod:
       type: string
       minLength: 1

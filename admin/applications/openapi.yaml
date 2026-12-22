@@ -243,7 +243,7 @@ paths:
       description: |
         一张申请的全部审核资料，按申请类型只返回对应部分（各键何时返回见字段说明）。`blocklistHits` 是本次读取时比对的结果，草稿也比对。
 
-        代客建档的子商户 `steps.contact` 的名、姓、职务、电话是它自己的联系信息（没填的取主商户 Owner 的），邮箱随主商户；推荐来源建档时取主商户的，之后是它自己的、可改；代客建档新建的商户在客户首次签署前，`steps.contact` 是申请上记的联系人。
+        子商户（代客建档的，与自助入驻的关联商户）`steps.contact` 的名、姓、职务、电话是它自己的联系信息（没填的取主商户 Owner 的），邮箱随主商户；代客建档的子商户推荐来源建档时取主商户的，之后是它自己的、可改；代客建档新建的商户在客户首次签署前，`steps.contact` 是申请上记的联系人。
 
         代客建档的草稿与自助入驻的草稿只有看得到它的人能读（30-09 RBAC-FR-06 草稿条款），其余人与申请不存在相同、回 `404`。
       responses:
@@ -1194,7 +1194,7 @@ components:
               description: 申请此刻是否与主商户为同一主体、且 Owner 就是主商户的 Owner（为 `true` 时发起确认或代提交会免签）。仅入驻申请、商户是子商户、申请为草稿或待补料时返回。只作预告，提交时服务端重新判定。
             parentMerchant:
               $ref: '#/components/schemas/ApplicationParentMerchant'
-              description: 商户的主商户；仅入驻申请、且商户是子商户时返回。代客建档的申请带本键时 `contact` 步的 `email` 只读，其余项可改；`restricted = false` 时可调 `copyParentMerchantProfile`。
+              description: 商户的主商户；仅入驻申请、且商户是子商户时返回。带本键时 `contact` 步的 `email` 只读，其余项可改（代客建档与自助入驻的申请都是）；`restricted = false` 时可调 `copyParentMerchantProfile`。
             missingFields:
               type: array
               description: 审核标记的待补项，取值见 `OnboardingMissingField`；仅待补料时可有值，待补料时也可为空。
@@ -1927,7 +1927,7 @@ components:
         代客建档逐步保存的 `contact` 步。字段同商户入驻向导的 Step 1 Contact，差别：
 
         - 新建商户、客户首次签署前：`email` 可写，邮箱、名、姓、职务、电话写申请上的联系人，不写任何账号；推荐来源一组写本商户的。
-        - 为已有主商户建的子商户：`email` 只读、忽略；其余各项（含推荐来源一组，建档时取主商户的作默认）写子商户自己的。
+        - 子商户（为已有主商户建的，与自助入驻待补料代补的关联商户）：`email` 只读、忽略；其余各项写子商户自己的（推荐来源一组为已有主商户建的，建档时取主商户的作默认）。
       properties:
         email:
           type: string
@@ -2822,7 +2822,7 @@ components:
     ContactStep:
       type: object
       description: |
-        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；代客建档为已有主商户建的子商户，读写的是它自己的联系信息，没填的项回显 Owner 的（管理后台向导里四项必填，回显只对没经向导填过的子商户起作用）。
+        Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；为已有主商户建的子商户（代客建档的，与自助入驻的关联商户），读写的是它自己的联系信息，没填的项回显 Owner 的（管理后台向导里四项必填，回显只对没经向导填过的子商户起作用）。
 
         哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
