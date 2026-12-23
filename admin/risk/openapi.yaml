@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 风控管理 — 前端契约面
-  version: 2.9.0
+  version: 2.11.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1027,7 +1027,6 @@ paths:
                     mandatory: true
                     enabled: true
                     severity: HIGH
-                    requiresExpectedProfile: false
                     params:
                       - key: windowMinutes
                         value: 120
@@ -1035,7 +1034,6 @@ paths:
                       - key: minTxns
                         value: 5
                         unit: COUNT
-                    version: 3
                     updatedAt: '2026-11-20T02:00:00Z'
                     updatedBy:
                       userId: usr_c31
@@ -1045,12 +1043,10 @@ paths:
                     mandatory: false
                     enabled: true
                     severity: MEDIUM
-                    requiresExpectedProfile: false
                     params:
                       - key: dormantDays
                         value: 90
                         unit: DAYS
-                    version: 0
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1069,13 +1065,12 @@ paths:
       x-required-privilege: risk:monitoring-rule:edit
       summary: 调整监控规则
       description: |
-        **全量覆盖**：请求体就是目标本身，`params` 给该规则的全部参数；带读到的 `version`。
+        **全量覆盖**：请求体就是目标本身，`params` 给该规则的全部参数。
 
         **什么时候拒绝**（规则不变）：
 
-        - `308804` 他人在本人读取后改过这条规则。
         - `308805` 请求停用强制规则。
-        - 参数键不属于这条规则或缺了某个参数、参数值不合规、理由为空白或超长 → `400`，由 `details` 定位。
+        - 缺了某个参数、参数键不属于这条规则、负数、金额 / 笔数 / 天数 / 分钟不是整数、小于下限、理由为空白或超长 → `400`，由 `details` 定位。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1092,7 +1087,6 @@ paths:
                 - key: minTxns
                   value: 5
               reason: 季度复审后收紧窗口
-              version: 3
       responses:
         '200':
           description: 调整后的规则
@@ -1106,7 +1100,6 @@ paths:
                 mandatory: true
                 enabled: true
                 severity: HIGH
-                requiresExpectedProfile: false
                 params:
                   - key: windowMinutes
                     value: 90
@@ -1114,7 +1107,6 @@ paths:
                   - key: minTxns
                     value: 5
                     unit: COUNT
-                version: 4
                 updatedAt: '2026-12-01T02:30:00Z'
                 updatedBy:
                   userId: usr_c31
@@ -1122,7 +1114,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308804
         - 308805
   /monitoring-alerts:
     get:
@@ -1187,7 +1178,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按告警编号、付款人标识（精确）、原因描述、商户码或经营名称（包含）搜索。
+          description: 按告警编号、付款人脱敏标识、命中原因、涉及的商户（商户码或经营名称）搜索，按包含匹配。
           schema:
             type: string
             minLength: 1
@@ -1226,8 +1217,7 @@ paths:
                       tradeName: Maple Coffee
                     payer:
                       paymentMethodFamily: wechat
-                      appId: wx3f2a9c0d1e5b7a44
-                      payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                      payerIdentifier: oAbC····sTu6
                     settleCurrency: CAD
                     amount:
                       amount: '86000'
@@ -1237,12 +1227,11 @@ paths:
                     createdAt: '2026-11-30T21:00:12Z'
                   - alertId: ALT-20261129-0031
                     ruleCode: cross_merchant
-                    severity: HIGH
+                    severity: MEDIUM
                     status: OPEN
                     payer:
                       paymentMethodFamily: wechat
-                      appId: wx3f2a9c0d1e5b7a44
-                      payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                      payerIdentifier: oAbC····sTu6
                     involvedMerchantCount: 3
                     firstInvolvedMerchant:
                       merchantId: mch_8812
@@ -1268,7 +1257,7 @@ paths:
       x-required-privilege: risk:monitoring-alert:view
       summary: 监控告警详情
       description: |
-        列表行的字段，加原因描述、当时的参数、算出的数、关联交易与处置记录；关联交易每条告警有笔数上限（默认 50 笔）。
+        列表行的字段，加命中原因、当时的参数、算出的数、涉及的商户、付款人画像、关联交易与处置记录；关联交易按规则取，至多 200 笔。
       responses:
         '200':
           description: OK
@@ -1287,8 +1276,7 @@ paths:
                   tradeName: Maple Coffee
                 payer:
                   paymentMethodFamily: wechat
-                  appId: wx3f2a9c0d1e5b7a44
-                  payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                  payerIdentifier: oAbC····sTu6
                 settleCurrency: CAD
                 amount:
                   amount: '86000'
@@ -1296,10 +1284,39 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: 同一付款人在 120 分钟内于该商户付款 5 笔
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
                 ruleParams:
                   windowMinutes: 120
                   minTxns: 5
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                      tradeName: Maple Coffee
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
+                payerProfiles:
+                  - payerProfileId: 598c56d02db91ebc56a7f6ddcd0cc4ed72dd9cf2fd33004e2807bf33c67977c8
+                    payer:
+                      paymentMethodFamily: wechat
+                      appId: wx3f2a9c0d1e5b7a44
+                      payerIdentifier: oAbC····sTu6
+                    settleCurrency: CAD
+                    firstPaidAt: '2026-06-02T18:11:00Z'
+                    lastPaidAt: '2026-11-30T20:41:03Z'
+                    txnCount: 42
+                    amount:
+                      amount: '1250000'
+                      currency: CAD
+                    refundRate: 25
+                    merchantCount: 3
+                    riskScore: 45
+                    riskTags:
+                      - HIGH_REFUND
+                      - MULTI_MERCHANT
+                    tier: MEDIUM
                 transactions:
                   - orderId: P100260311
                     merchant:
@@ -1311,10 +1328,11 @@ paths:
                       amount: '18000'
                       currency: CAD
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
+                    channelTxnNo: '4200001234202611300000000001'
                     payer:
                       paymentMethodFamily: wechat
-                      appId: wx3f2a9c0d1e5b7a44
-                      payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                      payerIdentifier: oAbC····sTu6
                     customerIp: 203.0.113.7
                     refundedAmount:
                       amount: '0'
@@ -1337,7 +1355,7 @@ paths:
         **什么时候拒绝**（不变）：
 
         - `308806` 告警当前不是待处理（含被他人先处置）。
-        - 备注超长 → `400`。
+        - 备注缺失、全为空白或超长 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1366,13 +1384,20 @@ paths:
                   tradeName: Maple Coffee
                 payer:
                   paymentMethodFamily: wechat
-                  appId: wx3f2a9c0d1e5b7a44
-                  payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                  payerIdentifier: oAbC····sTu6
                 settleCurrency: CAD
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: 同一付款人在 120 分钟内于该商户付款 5 笔
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
                 transactions:
                   - orderId: P100260311
                     merchant:
@@ -1380,18 +1405,35 @@ paths:
                       merchantCode: C3BM68
                     paidAt: '2026-11-30T20:41:03Z'
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
                     refundedAmount:
                       amount: '0'
                       currency: CAD
+                payerProfiles:
+                  - payerProfileId: 598c56d02db91ebc56a7f6ddcd0cc4ed72dd9cf2fd33004e2807bf33c67977c8
+                    payer:
+                      paymentMethodFamily: wechat
+                      appId: wx3f2a9c0d1e5b7a44
+                      payerIdentifier: oAbC····sTu6
+                    settleCurrency: CAD
+                    firstPaidAt: '2026-06-02T18:11:00Z'
+                    lastPaidAt: '2026-11-30T20:41:03Z'
+                    txnCount: 42
+                    amount:
+                      amount: '1250000'
+                      currency: CAD
+                    refundRate: 25
+                    merchantCount: 3
+                    riskScore: 45
+                    riskTags:
+                      - HIGH_REFUND
+                      - MULTI_MERCHANT
+                    tier: MEDIUM
                 dismissedAt: '2026-12-01T01:15:00Z'
                 dismissedBy:
                   userId: usr_c31
                   displayName: Cathy Compliance
                 dismissNote: 节日促销，商户已提前报备
-                statusChangedAt: '2026-12-01T01:15:00Z'
-                statusChangedBy:
-                  userId: usr_c31
-                  displayName: Cathy Compliance
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1406,7 +1448,7 @@ paths:
       x-required-privilege: risk:monitoring-alert:manage
       summary: 转交（生成报告前）
       description: |
-        待处理 → 已转案件。页面点「生成报告」时先调本接口，再把响应（这条告警与其关联交易的快照）连同生成报告的请求交给 Hub；本接口不记 Hub 的报告。已转案件的告警再生成报告时不调本接口，页面取 `getMonitoringAlert` 的响应作快照。带状态前置，不挂幂等键。
+        待处理 → 处理中。页面点「生成报告」、确认可以生成并取好商户资料后调本接口，再把响应（这条告警与其关联交易的快照）与商户资料连同生成报告的请求交给 Hub；本接口不记 Hub 的报告。处理中的告警再生成报告时不调本接口，页面取 `getMonitoringAlert` 的响应作快照。带状态前置，不挂幂等键。
 
         **什么时候拒绝**（不变）：`308806` 告警当前不是待处理（含被他人先处置）。
       parameters:
@@ -1429,8 +1471,7 @@ paths:
                   tradeName: Maple Coffee
                 payer:
                   paymentMethodFamily: wechat
-                  appId: wx3f2a9c0d1e5b7a44
-                  payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                  payerIdentifier: oAbC····sTu6
                 settleCurrency: CAD
                 amount:
                   amount: '86000'
@@ -1438,10 +1479,19 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: 同一付款人在 120 分钟内于该商户付款 5 笔
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
                 ruleParams:
                   windowMinutes: 120
                   minTxns: 5
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                      tradeName: Maple Coffee
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
                 transactions:
                   - orderId: P100260311
                     merchant:
@@ -1452,15 +1502,32 @@ paths:
                       amount: '18000'
                       currency: CAD
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
                     refundedAmount:
                       amount: '0'
                       currency: CAD
+                payerProfiles:
+                  - payerProfileId: 598c56d02db91ebc56a7f6ddcd0cc4ed72dd9cf2fd33004e2807bf33c67977c8
+                    payer:
+                      paymentMethodFamily: wechat
+                      appId: wx3f2a9c0d1e5b7a44
+                      payerIdentifier: oAbC····sTu6
+                    settleCurrency: CAD
+                    firstPaidAt: '2026-06-02T18:11:00Z'
+                    lastPaidAt: '2026-11-30T20:41:03Z'
+                    txnCount: 42
+                    amount:
+                      amount: '1250000'
+                      currency: CAD
+                    refundRate: 25
+                    merchantCount: 3
+                    riskScore: 45
+                    riskTags:
+                      - HIGH_REFUND
+                      - MULTI_MERCHANT
+                    tier: MEDIUM
                 caseTransferredAt: '2026-12-01T01:20:00Z'
                 caseTransferredBy:
-                  userId: usr_c31
-                  displayName: Cathy Compliance
-                statusChangedAt: '2026-12-01T01:20:00Z'
-                statusChangedBy:
                   userId: usr_c31
                   displayName: Cathy Compliance
         default:
@@ -1477,12 +1544,12 @@ paths:
       x-required-privilege: risk:monitoring-alert:manage
       summary: 判为无需上报
       description: |
-        已转案件 → 已通过。带状态前置，不挂幂等键。
+        处理中 → 已通过。带状态前置，不挂幂等键。
 
         **什么时候拒绝**（不变）：
 
-        - `308806` 告警当前不是已转案件（含被他人先处置）。
-        - 备注超长 → `400`。
+        - `308806` 告警当前不是处理中（含被他人先处置）。
+        - 备注缺失、全为空白或超长 → `400`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1513,7 +1580,15 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: 同一付款人在 120 分钟内于该商户付款 5 笔
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
                 transactions:
                   - orderId: P100260311
                     merchant:
@@ -1521,6 +1596,7 @@ paths:
                       merchantCode: C3BM68
                     paidAt: '2026-11-30T20:41:03Z'
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
                     refundedAmount:
                       amount: '0'
                       currency: CAD
@@ -1528,15 +1604,12 @@ paths:
                 caseTransferredBy:
                   userId: usr_c31
                   displayName: Cathy Compliance
+                payerProfiles: []
                 clearedAt: '2026-12-02T02:00:00Z'
                 clearedBy:
                   userId: usr_c31
                   displayName: Cathy Compliance
                 clearNote: 调查后确认为正常经营波动
-                statusChangedAt: '2026-12-02T02:00:00Z'
-                statusChangedBy:
-                  userId: usr_c31
-                  displayName: Cathy Compliance
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1576,7 +1649,15 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: 同一付款人在 120 分钟内于该商户付款 5 笔
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
                 transactions:
                   - orderId: P100260311
                     merchant:
@@ -1584,13 +1665,86 @@ paths:
                       merchantCode: C3BM68
                     paidAt: '2026-11-30T20:41:03Z'
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
                     refundedAmount:
                       amount: '0'
                       currency: CAD
-                statusChangedAt: '2026-12-03T01:00:00Z'
-                statusChangedBy:
+                payerProfiles: []
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308806
+  /monitoring-alerts/{alertId}/report-submission:
+    parameters:
+      - $ref: '#/components/parameters/MonitoringAlertIdPath'
+    put:
+      tags:
+        - monitoring-alerts
+      operationId: setMonitoringAlertReported
+      x-required-privilege: risk:monitoring-alert:manage
+      summary: 标记或撤销已上报
+      description: |
+        按目标值写：`true` = 处理中 → 已上报（报告已提交）；`false` = 已上报 → 处理中（报告标修订）。已经是目标状态时直接返回现状。带状态前置，不挂幂等键。
+
+        **什么时候拒绝**（不变）：
+
+        - `308806` 告警当前状态不是该动作的前一状态。
+        - 缺 `reported` → `400`。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonitoringAlertReportSubmission'
+            example:
+              reported: true
+      responses:
+        '200':
+          description: 处置后的告警
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MonitoringAlertDetail'
+              example:
+                alertId: ALT-20261130-0042
+                ruleCode: wallet_concentration
+                severity: HIGH
+                status: REPORTED
+                merchant:
+                  merchantId: mch_8812
+                  merchantCode: C3BM68
+                  tradeName: Maple Coffee
+                settleCurrency: CAD
+                txnCount: 5
+                transactionDate: '2026-11-30'
+                createdAt: '2026-11-30T21:00:12Z'
+                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                involvedMerchants:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                    txnCount: 5
+                    amount:
+                      amount: '86000'
+                      currency: CAD
+                transactions:
+                  - orderId: P100260311
+                    merchant:
+                      merchantId: mch_8812
+                      merchantCode: C3BM68
+                    paidAt: '2026-11-30T20:41:03Z'
+                    paymentMethodFamily: wechat
+                    entryPoint: checkout
+                    refundedAmount:
+                      amount: '0'
+                      currency: CAD
+                caseTransferredAt: '2026-12-01T01:20:00Z'
+                caseTransferredBy:
                   userId: usr_c31
                   displayName: Cathy Compliance
+                payerProfiles: []
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1626,13 +1780,9 @@ paths:
                 $ref: '#/components/schemas/MonitoringAlertCounts'
               example:
                 generatedTotal: 5
-                generatedByRule:
-                  - ruleCode: lct_single
-                    count: 3
-                  - ruleCode: cross_merchant
-                    count: 2
                 openCount: 7
                 dismissedCount: 1
+                clearedCount: 2
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1645,6 +1795,8 @@ paths:
       summary: 手动扫描
       description: |
         发起后立即返回本次扫描（`202`），结果按 `scanRunId` 调 `getMonitoringScan` 取。
+
+        手动扫描连按日的商户规则与风险商户一起重算；按日规则判到昨天。
 
         已有扫描进行中（定时或手动）时不另起一次，返回进行中的那次（`200`）。按此收敛重复提交，不挂幂等键。
       parameters:
@@ -1706,7 +1858,6 @@ paths:
                 trigger: MANUAL
                 status: SUCCEEDED
                 createdAlertCount: 2
-                dataAsOf: '2026-12-01T03:00:20Z'
                 startedAt: '2026-12-01T03:10:20Z'
                 finishedAt: '2026-12-01T03:12:41Z'
                 createdAt: '2026-12-01T03:10:00Z'
@@ -1944,7 +2095,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按付款人标识或所属应用搜索。
+          description: 按脱敏付款人标识整串或所属应用相等匹配。
           schema:
             type: string
             minLength: 1
@@ -1952,7 +2103,7 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段；不传 = 风险分降序、同分按交易额降序。
+          description: 排序字段；不传 = 风险分降序。同分按交易额降序。
           schema:
             type: string
             enum:
@@ -1963,6 +2114,7 @@ paths:
               - merchantCount
               - firstPaidAt
               - lastPaidAt
+              - payerIdentifier
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -1977,6 +2129,7 @@ paths:
                 required:
                   - total
                   - tierCounts
+                  - summary
                   - data
                 properties:
                   total:
@@ -1984,6 +2137,8 @@ paths:
                     minimum: 0
                   tierCounts:
                     $ref: '#/components/schemas/RiskTierCounts'
+                  summary:
+                    $ref: '#/components/schemas/PayerProfileSummary'
                   data:
                     type: array
                     items:
@@ -1995,12 +2150,17 @@ paths:
                   high: 1
                   medium: 9
                   low: 110
+                summary:
+                  crossMerchantCount: 8
+                  refundRates:
+                    - settleCurrency: CAD
+                      refundRate: 1.8
                 data:
-                  - payerProfileId: pp_wechat_wx3f2a9c0d1e5b7a44_oAbC1dEfG2hIjK3lMnO4pQr5sTu6_CAD
+                  - payerProfileId: 598c56d02db91ebc56a7f6ddcd0cc4ed72dd9cf2fd33004e2807bf33c67977c8
                     payer:
                       paymentMethodFamily: wechat
                       appId: wx3f2a9c0d1e5b7a44
-                      payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                      payerIdentifier: oAbC····sTu6
                     settleCurrency: CAD
                     firstPaidAt: '2026-06-02T18:11:00Z'
                     lastPaidAt: '2026-11-30T20:41:03Z'
@@ -2037,11 +2197,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/PayerProfileDetail'
               example:
-                payerProfileId: pp_wechat_wx3f2a9c0d1e5b7a44_oAbC1dEfG2hIjK3lMnO4pQr5sTu6_CAD
+                payerProfileId: 598c56d02db91ebc56a7f6ddcd0cc4ed72dd9cf2fd33004e2807bf33c67977c8
                 payer:
                   paymentMethodFamily: wechat
                   appId: wx3f2a9c0d1e5b7a44
-                  payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                  payerIdentifier: oAbC····sTu6
                 settleCurrency: CAD
                 firstPaidAt: '2026-06-02T18:11:00Z'
                 lastPaidAt: '2026-11-30T20:41:03Z'
@@ -2130,15 +2290,16 @@ paths:
                       amount: '18000'
                       currency: CAD
                     paymentMethodFamily: wechat
+                    entryPoint: checkout
+                    channelTxnNo: '4200001234202611300000000001'
                     payer:
                       paymentMethodFamily: wechat
-                      appId: wx3f2a9c0d1e5b7a44
-                      payerIdentifier: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
+                      payerIdentifier: oAbC····sTu6
                     customerIp: 203.0.113.7
                     refundedAmount:
                       amount: '6000'
                       currency: CAD
-                    lastRefundDate: '2026-12-01'
+                    lastRefundedAt: '2026-12-01T17:05:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -2150,7 +2311,7 @@ paths:
       x-required-privilege: risk:payer-profile:view
       summary: 风险商户
       description: |
-        按商户聚合与付款人画像同一统计窗口内的交易，数据截至最近一次扫描；分页。
+        按商户聚合与付款人画像同一统计窗口内的交易；只算有付款人标识的交易，每天更新一次，手动扫描时也更新；分页。
 
         **什么时候拒绝**：字段格式不对 → `400`。
       parameters:
@@ -2171,7 +2332,7 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段；不传 = 风险分降序。
+          description: 排序字段；不传 = 风险分降序。同分按交易额降序。
           schema:
             type: string
             enum:
@@ -2182,6 +2343,7 @@ paths:
               - payerCount
               - highRiskPayerCount
               - topPayerShare
+              - tradeName
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -2196,6 +2358,7 @@ paths:
                 required:
                   - total
                   - tierCounts
+                  - summary
                   - data
                 properties:
                   total:
@@ -2203,6 +2366,8 @@ paths:
                     minimum: 0
                   tierCounts:
                     $ref: '#/components/schemas/RiskTierCounts'
+                  summary:
+                    $ref: '#/components/schemas/RiskMerchantSummary'
                   data:
                     type: array
                     items:
@@ -2214,6 +2379,11 @@ paths:
                   high: 1
                   medium: 4
                   low: 30
+                summary:
+                  payerConcentrationCount: 2
+                  refundRates:
+                    - settleCurrency: CAD
+                      refundRate: 2.1
                 data:
                   - merchant:
                       merchantId: mch_8812
@@ -2345,8 +2515,9 @@ components:
       description: 付款人画像标识，取列表里的 `payerProfileId` 原样带回。统计窗口内没有这个付款人 → `404`。
       schema:
         type: string
-        minLength: 1
-        maxLength: 512
+        minLength: 64
+        maxLength: 64
+        pattern: ^[0-9a-f]{64}$
     PageNum:
       name: pageNum
       in: query
@@ -2972,20 +3143,20 @@ components:
       description: |
         规则码：
 
-        - `daily_volume_30pct_3d` 日交易额连续超预期
-        - `avg_ticket_out_of_band` 均单越界
-        - `txn_count_50pct` 日笔数超预期
-        - `wallet_concentration` 同一付款人短时多笔
-        - `device_ip_splitting` 同设备或同 IP 拆单
-        - `refund_profile` 退款超画像
-        - `channel_mix_shift_20pt` 支付方式占比偏移
+        - `daily_volume_30pct_3d` 日交易额超预期
+        - `avg_ticket_out_of_band` 均单价异常
+        - `txn_count_50pct` 笔数超预期
+        - `wallet_concentration` 同一钱包异常集中
+        - `device_ip_splitting` 同设备 / IP 拆单
+        - `refund_profile` 退款超出画像
+        - `channel_mix_shift_20pt` 渠道占比偏移
         - `off_hours` 营业时间外交易
-        - `dormant_reactivation` 休眠后恢复
-        - `lct_single` 单笔大额
-        - `agg_24h` 单日累计
-        - `refund_freq` 退款频次
-        - `cross_merchant` 跨商户
-        - `high_risk_profile` 高风险付款人
+        - `dormant_reactivation` 休眠商户重新启用
+        - `lct_single` 单笔大额交易
+        - `agg_24h` 钱包同日累计金额
+        - `refund_freq` 7 天内频繁退款
+        - `cross_merchant` 跨商户活动
+        - `high_risk_profile` 高风险付款人评分
 
         规则码里的数字是历史默认值，参数改了码不变。
     MonitoringRuleGroup:
@@ -3041,9 +3212,8 @@ components:
         - group
         - mandatory
         - enabled
-        - requiresExpectedProfile
+        - severity
         - params
-        - version
       properties:
         ruleCode:
           $ref: '#/components/schemas/MonitoringRuleCode'
@@ -3057,19 +3227,12 @@ components:
         severity:
           allOf:
             - $ref: '#/components/schemas/MonitoringAlertSeverity'
-          description: 本规则生成告警的等级；按口径分档的规则（跨商户）不返回本键。
-        requiresExpectedProfile:
-          type: boolean
-          description: 是否依赖商户预期交易画像。
+          description: 本规则的等级；跨商户标为「中」，它的告警按口径分档。
         params:
           type: array
           description: 参数当前值；没有参数的规则为空数组。
           items:
             $ref: '#/components/schemas/MonitoringRuleParam'
-        version:
-          type: integer
-          minimum: 0
-          description: 版本；调整时原样带回。
         updatedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 最近调整时刻；未调整过不返回本键。
@@ -3084,14 +3247,13 @@ components:
         - enabled
         - params
         - reason
-        - version
       properties:
         enabled:
           type: boolean
           description: 强制规则只能为 `true`。
         params:
           type: array
-          description: 该规则的全部参数。
+          description: 该规则的全部参数。下限：跨商户的 `amountFloor`、`escalateAmount`、`escalateMerchants` 可为 0（不启用该档），其余参数最小 1。
           items:
             type: object
             additionalProperties: false
@@ -3113,22 +3275,19 @@ components:
           maxLength: 500
           pattern: ^[\s\S]*\S[\s\S]*$
           description: 调整理由，不能为空白。
-        version:
-          type: integer
-          minimum: 0
-          description: 读到的版本。
     MonitoringAlertStatus:
       type: string
       enum:
         - OPEN
         - DISMISSED
         - IN_CASE
+        - REPORTED
         - CLEARED
-      description: '`OPEN` 待处理 / `DISMISSED` 已忽略 / `IN_CASE` 已转案件 / `CLEARED` 已通过（无需上报）。'
+      description: '`OPEN` 待处理 / `DISMISSED` 已忽略 / `IN_CASE` 处理中 / `REPORTED` 已上报 / `CLEARED` 已通过。'
     MonitoringPayer:
       type: object
       additionalProperties: false
-      description: 付款人 = 支付方式族 + 所属应用 + 通道侧标识（完整标识）。
+      description: 付款人 = 支付方式族 + 通道侧标识。
       required:
         - paymentMethodFamily
         - payerIdentifier
@@ -3138,11 +3297,20 @@ components:
         appId:
           type: string
           minLength: 1
-          description: 所属应用（微信 / 支付宝 appid）；没有时不返回本键。
+          description: 最近一笔交易的所属应用；只在付款人画像上返回，没有时不返回本键。
         payerIdentifier:
           type: string
           minLength: 1
-          description: 付款人在通道侧的标识（如微信 openid、支付宝 buyer_id）。
+          description: 付款人标识，脱敏显示：超过 8 位的首尾各 4 位、中间 `····`（四个 U+00B7）；5 到 8 位的首尾各 2 位、中间 `····`；4 位及以下的只留第 1 位、后接 `···`（三个 U+00B7）。
+    MonitoringAlertReportSubmission:
+      type: object
+      additionalProperties: false
+      required:
+        - reported
+      properties:
+        reported:
+          type: boolean
+          description: 目标值：`true` 已上报；`false` 退回处理中。
     MonitoringAlertCore:
       type: object
       x-parent: true
@@ -3168,7 +3336,7 @@ components:
         merchant:
           allOf:
             - $ref: '#/components/schemas/RiskMerchantRef'
-          description: 对象商户；跨商户判的付款人规则不返回本键。
+          description: 告警挂的商户；跨商户活动与高风险付款人评分两条规则不挂，不返回本键。钱包同日累计金额挂当日首笔的商户，7 天内频繁退款挂窗口末日第一笔退款的商户。
         payer:
           allOf:
             - $ref: '#/components/schemas/MonitoringPayer'
@@ -3176,11 +3344,11 @@ components:
         involvedMerchantCount:
           type: integer
           minimum: 1
-          description: 关联交易涉及的商户数；本告警有对象商户（`merchant`）或没有关联交易时不返回本键。
+          description: 涉及的商户数；只有付款人跨商户判的四条规则返回（钱包同日累计金额、7 天内频繁退款、跨商户活动、高风险付款人评分）。
         firstInvolvedMerchant:
           allOf:
             - $ref: '#/components/schemas/RiskMerchantRef'
-          description: 关联交易里金额合计最大的那家商户；返回规则同 `involvedMerchantCount`。
+          description: 没有 `merchant` 时，关联交易里金额合计最大的那家；有 `merchant` 时不返回本键。
         settleCurrency:
           $ref: '#/components/schemas/Currency'
           description: 结算币种，金额按它解释。
@@ -3204,18 +3372,20 @@ components:
         - $ref: '#/components/schemas/MonitoringAlertCore'
       unevaluatedProperties: false
     MonitoringAlertDetail:
-      description: 告警详情：列表行的字段，加原因、当时的参数、算出的数、关联交易与处置记录。
+      description: 告警详情：列表行的字段，加原因、当时的参数、算出的数、涉及的商户、付款人画像、关联交易与处置记录。
       allOf:
         - $ref: '#/components/schemas/MonitoringAlertCore'
         - type: object
           required:
             - reason
+            - involvedMerchants
+            - payerProfiles
             - transactions
           properties:
             reason:
               type: string
               minLength: 1
-              description: 原因描述。
+              description: 命中原因，英文原句。
             ruleParams:
               type: object
               additionalProperties:
@@ -3224,7 +3394,30 @@ components:
               description: 生成时规则的参数（参数键 → 值，金额为结算币种最小单位）。
             computed:
               type: object
-              description: 原因描述要用、又不在 `amount` / `txnCount` / `transactionDate` / `ruleParams` 里的算出数，键随规则：`dormant_reactivation` 为 `gapDays`（休眠天数，正整数）；其余规则不返回本键。
+              description: 原因描述要用、又不在 `amount` / `txnCount` / `transactionDate` / `involvedMerchantCount` / `ruleParams` 里的算出数，键随规则：`dormant_reactivation` 为 `gapDays`（休眠天数），`daily_volume_30pct_3d` 为 `streakDays`（连续天数），都是正整数；其余规则不返回本键。
+            involvedMerchants:
+              type: array
+              description: 涉及的商户，笔数与金额按关联交易逐家汇总。有 `merchant` 时它排首位（没有关联交易时笔数、金额为 0），其余按金额降序。
+              items:
+                type: object
+                additionalProperties: false
+                required:
+                  - merchant
+                  - txnCount
+                  - amount
+                properties:
+                  merchant:
+                    $ref: '#/components/schemas/RiskMerchantRef'
+                  txnCount:
+                    type: integer
+                    minimum: 0
+                  amount:
+                    $ref: '#/components/schemas/NonNegativeMoney'
+            payerProfiles:
+              type: array
+              description: 关联交易里出现的付款人在本告警结算币种下的画像，读取时的值，每人一份；有对象付款人的排首位，其余按风险分降序。当前用户没有付款人画像查看权限，或没有可列的画像时为空数组。
+              items:
+                $ref: '#/components/schemas/PayerProfile'
             transactions:
               type: array
               description: 关联交易，按支付时间从新到旧。
@@ -3240,10 +3433,10 @@ components:
             dismissNote:
               type: string
               minLength: 1
-              description: 忽略备注；没填或当前不是已忽略时不返回本键。
+              description: 忽略备注；当前不是已忽略时不返回本键。
             caseTransferredAt:
               $ref: '#/components/schemas/Timestamp'
-              description: 转交案件时刻；当前不是已转案件或由它判来的已通过时不返回本键（重新处理会清掉）。
+              description: 转交时刻；当前不是处理中、已上报或由处理中判来的已通过时不返回本键（重新处理会清掉）。
             caseTransferredBy:
               allOf:
                 - $ref: '#/components/schemas/UserRef'
@@ -3258,14 +3451,7 @@ components:
             clearNote:
               type: string
               minLength: 1
-              description: 判为无需上报的备注；没填或当前不是已通过时不返回本键。
-            statusChangedAt:
-              $ref: '#/components/schemas/Timestamp'
-              description: 最近一次处置时刻；未处置过不返回本键。
-            statusChangedBy:
-              allOf:
-                - $ref: '#/components/schemas/UserRef'
-              description: 最近一次处置人；未处置过不返回本键。
+              description: 判为无需上报的备注；当前不是已通过时不返回本键。
       unevaluatedProperties: false
     MonitoringTransaction:
       type: object
@@ -3276,6 +3462,7 @@ components:
         - merchant
         - paidAt
         - paymentMethodFamily
+        - entryPoint
         - refundedAmount
       properties:
         orderId:
@@ -3294,6 +3481,12 @@ components:
           description: 成交金额，结算币种；结算额待定时不返回本键。
         paymentMethodFamily:
           $ref: '#/components/schemas/PaymentMethodFamily'
+        entryPoint:
+          $ref: '#/components/schemas/EntryPoint'
+          description: 受理入口。
+        channelTxnNo:
+          type: string
+          description: 渠道交易号；通道还没返回时不返回本键。
         payer:
           allOf:
             - $ref: '#/components/schemas/MonitoringPayer'
@@ -3309,24 +3502,26 @@ components:
           allOf:
             - $ref: '#/components/schemas/NonNegativeMoney'
           description: 累计已退金额，结算币种；无退款为 0。
-        lastRefundDate:
-          $ref: '#/components/schemas/LocalDate'
-          description: 最近一次退款的日期；无退款不返回本键。
+        lastRefundedAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 最近一次退款时刻；无退款不返回本键。
     MonitoringAlertNote:
       type: object
       additionalProperties: false
+      required:
+        - note
       properties:
         note:
           type: string
           minLength: 1
           maxLength: 300
-          description: 备注；不给即不填。
+          pattern: ^[\s\S]*\S[\s\S]*$
+          description: 备注，不能全为空白。
     MonitoringAlertCounts:
       type: object
       additionalProperties: false
       required:
         - generatedTotal
-        - generatedByRule
         - openCount
         - dismissedCount
       properties:
@@ -3334,21 +3529,6 @@ components:
           type: integer
           minimum: 0
           description: 区间内生成的告警数。
-        generatedByRule:
-          type: array
-          description: 区间内生成的告警按规则计数；没有生成的规则不列。
-          items:
-            type: object
-            additionalProperties: false
-            required:
-              - ruleCode
-              - count
-            properties:
-              ruleCode:
-                $ref: '#/components/schemas/MonitoringRuleCode'
-              count:
-                type: integer
-                minimum: 1
         openCount:
           type: integer
           minimum: 0
@@ -3357,6 +3537,10 @@ components:
           type: integer
           minimum: 0
           description: 当前仍为已忽略、且忽略时刻落在区间内的告警数。
+        clearedCount:
+          type: integer
+          minimum: 0
+          description: 当前仍为已通过、且通过时刻落在区间内的告警数。
     MonitoringScan:
       type: object
       additionalProperties: false
@@ -3388,9 +3572,6 @@ components:
           type: integer
           minimum: 0
           description: 本次新生成的告警数；`SUCCEEDED` 时返回。
-        dataAsOf:
-          $ref: '#/components/schemas/Timestamp'
-          description: 本次扫描所依据的交易数据截至的时刻：在此之前发生变化的已支付订单与退款都已计入；还没取数时不返回本键。
         startedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 开始执行时刻；待执行时不返回本键。
@@ -3424,7 +3605,7 @@ components:
     RiskTierCounts:
       type: object
       additionalProperties: false
-      description: 当前筛选（不含档位）下各档的数量。
+      description: 各档的数量，不随筛选变。
       required:
         - all
         - high
@@ -3451,7 +3632,39 @@ components:
         - HIGH_FREQUENCY
         - MULTI_IP
         - LARGE_AMOUNT
-      description: 付款人风险标签：`HIGH_REFUND` 高退款 / `MULTI_MERCHANT` 跨商户 / `HIGH_FREQUENCY` 高频 / `MULTI_IP` 多 IP / `LARGE_AMOUNT` 大额。
+      description: 付款人风险标签：`HIGH_REFUND` 高退款率 / `MULTI_MERCHANT` 跨商户 / `HIGH_FREQUENCY` 高频交易 / `MULTI_IP` 多IP / `LARGE_AMOUNT` 大额交易。
+    RefundRateByCurrency:
+      type: object
+      additionalProperties: false
+      description: 一种结算币种的整体退款率。
+      required:
+        - settleCurrency
+        - refundRate
+      properties:
+        settleCurrency:
+          $ref: '#/components/schemas/Currency'
+        refundRate:
+          type: number
+          minimum: 0
+          multipleOf: 0.1
+          description: 退款率（退款额 / 交易额），百分数；交易额为 0 时为 0。
+    PayerProfileSummary:
+      type: object
+      additionalProperties: false
+      description: 付款人画像的统计值，不随筛选变。
+      required:
+        - crossMerchantCount
+        - refundRates
+      properties:
+        crossMerchantCount:
+          type: integer
+          minimum: 0
+          description: 交易过的商户数 ≥ 3 的付款人数。
+        refundRates:
+          type: array
+          description: 整体退款率，按结算币种分开。
+          items:
+            $ref: '#/components/schemas/RefundRateByCurrency'
     PayerProfileCore:
       type: object
       x-parent: true
@@ -3472,8 +3685,9 @@ components:
       properties:
         payerProfileId:
           type: string
-          minLength: 1
-          maxLength: 512
+          minLength: 64
+          maxLength: 64
+          pattern: ^[0-9a-f]{64}$
           description: 画像标识；打开详情时原样带回。
         payer:
           $ref: '#/components/schemas/MonitoringPayer'
@@ -3495,8 +3709,8 @@ components:
         refundRate:
           type: number
           minimum: 0
-          multipleOf: 0.01
-          description: 退款率（退款额 / 交易额），百分数。
+          multipleOf: 0.1
+          description: 退款率（退款额 / 交易额），百分数；交易额为 0 时为 0。
         merchantCount:
           type: integer
           minimum: 0
@@ -3563,7 +3777,24 @@ components:
         - HIGH_RISK_PAYER
         - PAYER_CONCENTRATION
         - HIGH_FREQUENCY
-      description: 商户风险标签：`HIGH_REFUND` 高退款 / `HIGH_RISK_PAYER` 高风险付款人 / `PAYER_CONCENTRATION` 付款人集中 / `HIGH_FREQUENCY` 高频。
+      description: 商户风险标签：`HIGH_REFUND` 高退款率 / `HIGH_RISK_PAYER` 含高风险用户 / `PAYER_CONCENTRATION` 单一用户集中 / `HIGH_FREQUENCY` 高频交易。
+    RiskMerchantSummary:
+      type: object
+      additionalProperties: false
+      description: 风险商户的统计值，不随筛选变。
+      required:
+        - payerConcentrationCount
+        - refundRates
+      properties:
+        payerConcentrationCount:
+          type: integer
+          minimum: 0
+          description: 带「单一用户集中」标签的商户数。
+        refundRates:
+          type: array
+          description: 整体退款率，按结算币种分开。
+          items:
+            $ref: '#/components/schemas/RefundRateByCurrency'
     RiskMerchant:
       type: object
       additionalProperties: false
@@ -3592,8 +3823,8 @@ components:
         refundRate:
           type: number
           minimum: 0
-          multipleOf: 0.01
-          description: 退款率，百分数。
+          multipleOf: 0.1
+          description: 退款率，百分数；交易额为 0 时为 0。
         payerCount:
           type: integer
           minimum: 0
@@ -3605,8 +3836,8 @@ components:
           type: number
           minimum: 0
           maximum: 100
-          multipleOf: 0.01
-          description: 单一付款人占比（笔数最多的付款人笔数 / 商户笔数），百分数。
+          multipleOf: 0.1
+          description: 单一付款人占比（笔数最多的付款人笔数 / 该行交易次数），百分数。
         riskScore:
           type: integer
           minimum: 0
