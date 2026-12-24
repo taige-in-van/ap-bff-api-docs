@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.12.0
+  version: 2.13.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -14,7 +14,7 @@ security:
 tags:
   - name: dashboard
     x-displayName: 运营首页
-    description: 交易总览与对比、交易趋势、商户数、支付来源分布、支付方式族分布、交易排行。
+    description: 交易总览与对比、交易趋势、商户数、行业分布、支付来源分布、支付方式族分布、交易排行。
   - name: merchant-trade-overview
     x-displayName: 商户概览
     description: 单个商户近期的交易概览。
@@ -144,12 +144,7 @@ paths:
       x-required-privilege: stat:dashboard:view
       summary: 运营首页商户数
       description: |
-        商户总数与已激活商户数按当前状态计、不随所选区间回溯；所选区间只作用于 `newlyActivatedCount`。
-      parameters:
-        - $ref: '#/components/parameters/Period'
-        - $ref: '#/components/parameters/PeriodMonth'
-        - $ref: '#/components/parameters/PeriodFrom'
-        - $ref: '#/components/parameters/PeriodTo'
+        四个数只计当前用户在商户列表里看得到的商户，与列表同一份过滤，固定按此刻与本月算。
       responses:
         '200':
           description: OK
@@ -159,9 +154,34 @@ paths:
                 $ref: '#/components/schemas/DashboardMerchantCounts'
               example:
                 merchantCount: 3120
-                activatedMerchantCount: 2875
-                newlyActivatedCount: 4
-                newlyQualifiedCount: 17
+                normalCount: 2875
+                qualifiedThisMonthCount: 17
+                registeredThisMonthCount: 42
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /dashboard/industry-distribution:
+    get:
+      tags:
+        - dashboard
+      operationId: listDashboardIndustryDistribution
+      x-required-privilege: stat:dashboard:view
+      summary: 运营首页行业分布
+      description: |
+        按行业大类给当前用户看得到的商户数，从多到少；没填行业的商户不计。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardIndustryDistribution'
+              example:
+                items:
+                  - industryCategory: '656'
+                    merchantCount: 940
+                  - industryCategory: '292'
+                    merchantCount: 610
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -260,6 +280,7 @@ paths:
                       - merchant:
                           merchantId: mch_8801
                           merchantName: Maple Tea House
+                        merchantCode: C3BM68
                         paymentAmount:
                           amount: '260000'
                           currency: CAD
@@ -1391,7 +1412,7 @@ components:
       name: period
       in: query
       required: false
-      description: 所选区间：`today` 今天 · `yesterday` 昨天 · `this_month` 本月 · `last_month` 上月 · `month` 选月（带 `month`）· `custom` 自选日期区间（带 `from` / `to`）。不传 = `today`。
+      description: 所选区间：`today` 今天 · `yesterday` 昨天 · `last_7_days` 近 7 天（截至昨天的 7 个完整日）· `this_month` 本月 · `last_month` 上月 · `month` 选月（带 `month`）· `custom` 自选日期区间（带 `from` / `to`）。不传 = `today`。
       schema:
         $ref: '#/components/schemas/StatPeriod'
     FinancePeriod:
@@ -1602,6 +1623,7 @@ components:
       enum:
         - today
         - yesterday
+        - last_7_days
         - this_month
         - last_month
         - month
@@ -1738,26 +1760,49 @@ components:
       additionalProperties: false
       required:
         - merchantCount
-        - activatedMerchantCount
-        - newlyActivatedCount
-        - newlyQualifiedCount
+        - normalCount
+        - qualifiedThisMonthCount
+        - registeredThisMonthCount
       properties:
         merchantCount:
           type: integer
           minimum: 0
-          description: 商户总数（未删除，含子商户）。
-        activatedMerchantCount:
+          description: 全部：不分状态，等于商户列表不带筛选时的总数。
+        normalCount:
           type: integer
           minimum: 0
-          description: 已激活商户数，只计状态为启用的商户（关户档、冻结的不计）。
-        newlyActivatedCount:
+          description: 正常：等于商户列表「正常」分组的计数。
+        qualifiedThisMonthCount:
           type: integer
           minimum: 0
-          description: 所选区间内新激活的商户数，含之后已删除的。
-        newlyQualifiedCount:
+          description: 本月有效：本月达标的商户数。
+        registeredThisMonthCount:
           type: integer
           minimum: 0
-          description: 本月新增达标商户数，含之后已删除的。
+          description: 本月新增：注册日期在本月的商户数，不分状态。
+    DashboardIndustryDistribution:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          description: 每个行业大类一项，按商户数从多到少；没填行业的商户不计。
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - industryCategory
+              - merchantCount
+            properties:
+              industryCategory:
+                type: string
+                minLength: 1
+                description: 行业大类码（微信行业类目码），如 `656`；名称取 `getReferenceOptions` 的 `industries`。
+              merchantCount:
+                type: integer
+                minimum: 1
     EntryPointDistribution:
       type: object
       additionalProperties: false
@@ -1828,11 +1873,14 @@ components:
                   additionalProperties: false
                   required:
                     - merchant
+                    - merchantCode
                     - paymentAmount
                     - paymentCount
                   properties:
                     merchant:
                       $ref: '#/components/schemas/MerchantBrief'
+                    merchantCode:
+                      $ref: '#/components/schemas/MerchantCode'
                     paymentAmount:
                       $ref: '#/components/schemas/Money'
                     paymentCount:

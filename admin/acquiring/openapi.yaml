@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.19.0
+  version: 2.20.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1231,7 +1231,7 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 店铺码收款页设置
       description: |
-        店铺码收款页的付款人采集项、收款页说明与收款页支付方式。`checkoutOptionCandidates` 中 `opened` 为否的未开通、不能新加。Logo 由商户自己维护，本面只读。
+        店铺码收款页的付款人采集项、收款页说明与收款页支付方式。`checkoutOptionCandidates` 中 `opened` 为否的未开通、不能新加。
 
         采集项里的系统项是商户激活时按当时的系统目录固化的，已在列表里的此后不随目录变化，目录事后新增的项也不会自动补进来。商户还没激活时，采集项按当时的系统目录给出。
       responses:
@@ -1243,6 +1243,7 @@ paths:
                 $ref: '#/components/schemas/PaymentPageSettings'
               example:
                 logoUrl: https://cdn.example.com/core/payment-page-logo/2026/08/4e7a2c18b93d40f5a06c8b1e57d29f43.png
+                logoCustomized: true
                 payerInputs:
                   - key: sys:name
                     label: 姓名
@@ -1286,8 +1287,9 @@ paths:
       x-required-privilege: chcfg:setting:edit
       summary: 代配店铺码收款页
       description: |
-        **全量覆盖**：三项都要传。
+        **全量覆盖**：采集项、说明、支付方式三项都要传；`logoFileId` 不带 = 不换。
 
+        - `logoFileId`：先用 `uploadMerchantPaymentPageLogoFile` 上传取得；`null` = 移除收款页自己的 Logo，之后付款人看到商户 Logo。
         - `payerInputKeys`：保存后的采集项，按 `key` 给全（要留的与要加入的系统项放其 `key`，新加的自撰项放标题），合计不超过 `inputLimit` 项，顺序即付款人页面的展示顺序；系统项的文案与必填性以服务端为准。
         - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。
 
@@ -1295,6 +1297,7 @@ paths:
 
         **什么时候拒绝**：
 
+        - `308206` `logoFileId` 引用的文件不可用（不存在、不是本商户的，或用途不符）。
         - `308411` 新加的支付方式在该商户下未开通，或整组里没有一项已开通。
         - `308412` 采集项缺了必填项、带了既不在 `payerInputs` 也不在 `addablePayerInputs` 里的 `sys:` 键，或自撰标题以 `sys:` 开头、去首尾空格后重复。
         - 项数或标题长度超限、`checkoutOptions` 为空 → `400`，`details` 定位字段。
@@ -1322,8 +1325,57 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 308206
         - 308411
         - 308412
+  /merchants/{merchantId}/payment-page-settings/files:
+    parameters:
+      - $ref: '#/components/parameters/MerchantIdPath'
+    post:
+      tags:
+        - settings
+      operationId: uploadMerchantPaymentPageLogoFile
+      x-required-privilege: chcfg:setting:edit
+      summary: 上传收款页 Logo 文件
+      description: |
+        返回的 `fileId` 即 `updateMerchantPaymentPageSettings` 的 `logoFileId`，保存后才生效。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
+
+        **什么时候拒绝**：
+
+        - `304205` 文件格式或大小不合（以服务端判定为准）。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/FileUploadForm'
+                - type: object
+                  properties:
+                    purpose:
+                      allOf:
+                        - $ref: '#/components/schemas/MerchantFilePurpose'
+                      enum:
+                        - payment_page_logo
+      responses:
+        '201':
+          description: 已上传（尚未引用）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadedFile'
+              example:
+                fileId: 5b2e9d4a71c84f06a3d8e1b7c0924f6e
+                fileName: logo.png
+                fileSize: 153600
+                contentType: image/png
+                previewUrl: https://cdn.example.com/core/payment-page-logo/2026/08/5b2e9d4a71c84f06a3d8e1b7c0924f6e.png
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 304205
   /merchants/{merchantId}/tip-settings:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1443,6 +1495,14 @@ paths:
           description: 按账单状态。
           schema:
             $ref: '#/components/schemas/InvoiceStatus'
+        - name: keyword
+          in: query
+          required: false
+          description: 账单号包含匹配。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1492,9 +1552,21 @@ paths:
         - name: productLinkType
           in: query
           required: false
-          description: 按链接类型。
+          description: 按链接类型，可多选；不传 = 全部。
+          style: form
+          explode: true
           schema:
-            $ref: '#/components/schemas/ProductLinkType'
+            type: array
+            items:
+              $ref: '#/components/schemas/ProductLinkType'
+        - name: keyword
+          in: query
+          required: false
+          description: 链接名、链接标识包含匹配，不分大小写。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1517,14 +1589,36 @@ paths:
                     items:
                       $ref: '#/components/schemas/MerchantProductLink'
               example:
-                total: 1
+                total: 2
                 data:
+                  - productLinkId: pl_5502
+                    productLinkType: product
+                    productLinkName: Coffee Beans
+                    currency: CAD
+                    enabled: true
+                    paymentUrl: https://checkout.example.com/q/4d17b8e2
+                    createdAt: '2026-10-20T09:30:00Z'
+                    checkoutOptions:
+                      - wechat
+                      - alipay
+                    items:
+                      - name: House Blend 250g
+                        price:
+                          amount: '1800'
+                          currency: CAD
+                      - name: Single Origin 250g
+                        price:
+                          amount: '2400'
+                          currency: CAD
                   - productLinkId: pl_5501
                     productLinkType: giftcard
                     productLinkName: Holiday Gift Card
                     currency: CAD
                     enabled: true
                     paymentUrl: https://checkout.example.com/q/9c41a7d3
+                    createdAt: '2026-10-15T10:00:00Z'
+                    checkoutOptions:
+                      - wechat
                     alipayPassTemplateId: '2021000123456789'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -3746,6 +3840,7 @@ components:
       additionalProperties: false
       description: 店铺码收款页设置（各个码共用一份）。
       required:
+        - logoCustomized
         - payerInputs
         - addablePayerInputs
         - inputLimit
@@ -3755,6 +3850,9 @@ components:
         logoUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 付款人看到的 Logo；没有不返回本键。
+        logoCustomized:
+          type: boolean
+          description: 收款页是否设了自己的 Logo；为否时 `logoUrl` 是商户 Logo。
         payerInputs:
           type: array
           description: 向付款人收的采集项；空数组 = 不采集。
@@ -3791,6 +3889,11 @@ components:
         - description
         - checkoutOptions
       properties:
+        logoFileId:
+          oneOf:
+            - $ref: '#/components/schemas/FileId'
+            - type: 'null'
+          description: '`uploadMerchantPaymentPageLogoFile` 返回的 `fileId`；`null` = 移除；不带 = 不换。'
         payerInputKeys:
           type: array
           description: 保存后的采集项的键（可含要加入的系统项），顺序即展示顺序；空数组 = 不采集。
@@ -3892,6 +3995,8 @@ components:
         - currency
         - enabled
         - paymentUrl
+        - createdAt
+        - checkoutOptions
       properties:
         productLinkId:
           $ref: '#/components/schemas/LinkId'
@@ -3915,6 +4020,34 @@ components:
           minLength: 1
           maxLength: 64
           description: 支付宝卡包模板编号；只礼卡链接可能有，没填不返回本键。
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 创建时刻。
+        checkoutOptions:
+          type: array
+          description: 该链接已选的支付方式，可能含后来停用的项。
+          items:
+            $ref: '#/components/schemas/CheckoutOption'
+        items:
+          type: array
+          maxItems: 10
+          description: 在售的商品项或票档，按创建顺序；礼卡链接不返回本键。
+          items:
+            $ref: '#/components/schemas/MerchantProductLinkItem'
+    MerchantProductLinkItem:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - price
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: 商品名；票务即票档名。
+        price:
+          $ref: '#/components/schemas/PositiveMoney'
+          description: 售价，标价币种。
     MerchantDeviceStatus:
       type: string
       enum:
@@ -5147,6 +5280,87 @@ components:
       description: 收银台上的支付方式选项：同一品牌、同一付款流程的支付方式归为一项（如 `wechat` 含线下、线上两个支付方式；支付宝线下、线上分 `alipay`、`alipay_online` 两项）。取值由后端目录决定，前端从所在面给出的候选集取来原样回传。
       examples:
         - wechat
+    FileId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 文件引用：上传后返回的稳定标识。
+    FileUploadForm:
+      type: object
+      additionalProperties: false
+      description: |
+        上传入参(`multipart/form-data`)。文件经本平台中转存入对象存储;按 `purpose` 校验实际文件的格式与大小,不合规 → 400。
+
+        不要手设 `Content-Type`:直接提交 `FormData`,由客户端带上 `boundary`。
+      required:
+        - file
+        - purpose
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 文件本体。
+        purpose:
+          type: string
+          description: 文件用途,决定允许的格式、大小上限与取用方式;每个上传入口只接受它所属业务范围内的用途。
+    MerchantFilePurpose:
+      type: string
+      description: |
+        文件用途目录——用途决定允许的格式、大小上限与取用方式；每个上传入口只接受它列出的子集，传入其他用途 → 400。
+
+        | 用途 | 允许格式 | 大小上限 | 传上去之后怎么取用 |
+        |---|---|---|---|
+        | `onboarding_document` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `void_cheque` | PNG / JPEG / PDF | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `store_photo` | PNG / JPEG | 默认 8MB（可配置） | 短时效地址，仅授权主体可取 |
+        | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
+        | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
+        | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+
+        **短时效地址每次取用现签，不要持久化、不要分享**（过期即失效，重新读取所在资源可拿到新的）；长效公开地址稳定，可直接放进页面。
+      enum:
+        - onboarding_document
+        - void_cheque
+        - store_photo
+        - office_photo
+        - merchant_logo
+        - payment_page_logo
+        - link_banner
+        - giftcard_brand_logo
+        - product_image
+    UploadedFile:
+      type: object
+      additionalProperties: false
+      description: |
+        已上传的文件。上传成功不等于生效:`fileId` 要随对应的业务写操作提交,文件才归属该业务对象;从未被引用的文件不生效,前端无需处理。
+      required:
+        - fileId
+        - fileName
+        - fileSize
+        - contentType
+        - previewUrl
+      properties:
+        fileId:
+          $ref: '#/components/schemas/FileId'
+          description: 该文件的稳定引用,业务写操作提交它;不要保存任何物理地址。
+          examples:
+            - 0f8c2a6e4b1d47f0a9c3e5d7b2148a6f
+        fileName:
+          type: string
+          description: 原始文件名。
+        fileSize:
+          type: integer
+          format: int64
+          description: 字节数。
+        contentType:
+          type: string
+          description: 服务端判定的内容类型。
+        previewUrl:
+          $ref: '#/components/schemas/WebUrl'
+          description: 可渲染地址(只出不入),供上传后立即回显。按用途分长效公开地址或短时效地址,短时效的不要持久化。
     StoreQrType:
       type: string
       enum:
@@ -5171,6 +5385,15 @@ components:
       minLength: 1
       maxLength: 32
       description: 销售链接标识。
+    PositiveMoney:
+      description: 正额金额（amount = 最小币种单位正非零整数字符串、currency 同 Money）；schema 化收口「> 0」。用于「划多少」类输入（资金划转额 / 阈值 / 退款额等），金额方向由具体业务操作表达、不用正负号表示；区别于 Money（可正可负，用于余额 / 分录 / 结算净额 / 回冲等账面值）。
+      allOf:
+        - $ref: '#/components/schemas/Money'
+        - type: object
+          properties:
+            amount:
+              type: string
+              pattern: ^[1-9][0-9]*$
     DeviceId:
       type: string
       minLength: 1
