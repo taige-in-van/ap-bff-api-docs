@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.17.0
+  version: 2.18.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -894,7 +894,7 @@ paths:
       x-required-privilege: session
       summary: 清算记录（结算单列表）
       description: |
-        结算单，分页，按清算日从新到旧。日期范围按清算日：`from` / `to` 成对，跨度不超过允许的最大查询窗口（最长 90 天，含起止两端），超了 → `400`。`status` 只选 `PENDING` 时两端可都不带，即全部待出款的结算单；其余情况两端必填，缺一端 → `400`。
+        结算单，分页，按清算日从新到旧。日期范围按清算日：`from` / `to` 成对，跨度不超过允许的最大查询窗口（最长 90 天，含起止两端），超了 → `400`。`status` 只选 `PENDING` 时两端可都不带，即全部待出款的结算单；其余情况两端必填，缺一端 → `400`。`settlementDates` 在这个范围内再按清算日多选，候选取 `listSettlementDateOptions`。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
@@ -908,7 +908,8 @@ paths:
         - $ref: '#/components/parameters/MerchantFilter'
         - $ref: '#/components/parameters/SettlementBatchKeyword'
         - $ref: '#/components/parameters/SettlementBatchStatusFilter'
-        - $ref: '#/components/parameters/SettlementBatchDisputedFilter'
+        - $ref: '#/components/parameters/SettlementBatchPendingStageFilter'
+        - $ref: '#/components/parameters/SettlementBatchDatesFilter'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -982,6 +983,47 @@ paths:
                       institutionNumber: '003'
                       transitNumber: '12345'
                       accountNumberLast4: '4821'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /settlement-date-options:
+    get:
+      tags:
+        - settlement-batches
+      operationId: listSettlementDateOptions
+      x-required-privilege: clr:settlement:view
+      summary: 清算日候选
+      description: |
+        有结算单的清算日，从新到旧，至多 400 个，超出时只留最近的；供清算记录按清算日多选。
+
+        - `from` / `to`、`status`、`pendingStage` 的含义与何时必填同 `listSettlementBatches`。
+        - 只算本人数据范围内商户的结算单；不随关键词、商户与已选的清算日变化。
+      parameters:
+        - $ref: '#/components/parameters/SettlementBatchFromDate'
+        - $ref: '#/components/parameters/SettlementBatchToDate'
+        - $ref: '#/components/parameters/SettlementBatchStatusFilter'
+        - $ref: '#/components/parameters/SettlementBatchPendingStageFilter'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 400
+                    items:
+                      $ref: '#/components/schemas/LocalDate'
+              example:
+                items:
+                  - '2026-11-03'
+                  - '2026-11-02'
+                  - '2026-10-30'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1063,6 +1105,21 @@ paths:
                     userId: usr_a102
                     displayName: Grace Lin
                   paidMarkedAt: '2026-11-04T10:05:00Z'
+                events:
+                  - type: BATCH_CREATED
+                    at: '2026-11-02T08:10:00Z'
+                  - type: PAYOUT_FILE_GENERATED
+                    at: '2026-11-02T13:00:00Z'
+                  - type: PAYOUT_FILE_DOWNLOADED
+                    at: '2026-11-03T15:20:00Z'
+                    actor:
+                      userId: usr_a102
+                      displayName: Grace Lin
+                  - type: PAYOUT_FILE_MARKED_PAID
+                    at: '2026-11-04T10:05:00Z'
+                    actor:
+                      userId: usr_a102
+                      displayName: Grace Lin
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1229,7 +1286,7 @@ paths:
       x-required-privilege: clr:settlement-export:create
       summary: 导出清算明细（xlsx）
       description: |
-        按所给筛选导出命中结算单的逐笔明细；筛选字段与 `listSettlementBatches` 相同。导出单张：带 `batchId`，`from` / `to` 都取该单的清算日。每行是一条明细，带所属结算单的列。同步返回文件流。按读处理，不挂幂等键。
+        按所给筛选导出命中结算单的逐笔明细；筛选字段与 `listSettlementBatches` 相同，`settlementDates` 除外。导出单张：带 `batchId`，`from` / `to` 都取该单的清算日。每行是一条明细，带所属结算单的列。同步返回文件流。按读处理，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -3356,13 +3413,29 @@ components:
         type: array
         items:
           $ref: '#/components/schemas/SettlementBatchStatus'
-    SettlementBatchDisputedFilter:
-      name: disputed
+    SettlementBatchPendingStageFilter:
+      name: pendingStage
       in: query
       required: false
-      description: 只约束待出款（`PENDING`）的结算单：`true` 留争议中的，`false` 留不在争议中的，不传不筛；其他状态的结算单不受它影响。只看争议中的结算单时，传 `status=PENDING` 加 `disputed=true`。争议中的结算单都是待出款、尚未装入出款文件的。
+      description: 只约束待出款（`PENDING`）的结算单，可多选：留所选各类，不传不筛；其他状态的结算单不受它影响。只看争议中的结算单时，传 `status=PENDING` 加 `pendingStage=DISPUTED`。
+      style: form
+      explode: true
       schema:
-        type: boolean
+        type: array
+        items:
+          $ref: '#/components/schemas/SettlementBatchPendingStage'
+    SettlementBatchDatesFilter:
+      name: settlementDates
+      in: query
+      required: false
+      description: 只看这些清算日的结算单，可多选，至多 100 个，超了 → `400`。与 `from` / `to` 同时带时取交集，不改变 `from` / `to` 何时必填。
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 100
+        items:
+          $ref: '#/components/schemas/LocalDate'
     SettlementBatchFromDate:
       name: from
       in: query
@@ -3700,6 +3773,33 @@ components:
         - PAYING
         - PAID
       description: 结算单状态（运营端呈现，按结算单自身互斥推导）：`PENDING` 待出款（含已装进出款文件、文件还没被下载的，以及文件已下载但本张还没过账的）· `PAYING` 出款中（本张已出款，所在出款文件还没标记已付款）· `PAID` 已付款（本张已出款且所在出款文件已标记已付款，或 0 元结算单）。
+    SettlementBatchPendingStage:
+      type: string
+      enum:
+        - AWAITING_FILE
+        - FILED
+        - DISPUTED
+      description: 待出款结算单的细分，三类互斥：`AWAITING_FILE` 还没装进出款文件、不在争议中 · `FILED` 已装进出款文件、本张还没过账 · `DISPUTED` 争议中（都还没装进出款文件）。
+    PayoutBlocker:
+      type: string
+      enum:
+        - SETTLEMENT_PAUSED
+        - MERCHANT_FROZEN
+        - MERCHANT_HIGH_RISK
+        - COMPLIANCE_BLOCKED
+        - MERCHANT_IN_DISPUTE
+        - NO_SETTLEMENT_ACCOUNT
+        - ACCOUNT_INVALID
+      description: |
+        结算单没装进出款文件的原因：
+
+        - `SETTLEMENT_PAUSED` 商户结算已暂停
+        - `MERCHANT_FROZEN` 商户已冻结
+        - `MERCHANT_HIGH_RISK` 商户已标高风险
+        - `COMPLIANCE_BLOCKED` 商户合规结论为拦截
+        - `MERCHANT_IN_DISPUTE` 商户有争议中的结算单（不一定是这一张）
+        - `NO_SETTLEMENT_ACCOUNT` 商户没有生效的结算账户
+        - `ACCOUNT_INVALID` 商户当前生效的结算账户不满足出款文件格式的要求
     PayoutFileFormat:
       type: string
       enum:
@@ -4391,7 +4491,7 @@ components:
     SettlementBatchListFilter:
       type: object
       additionalProperties: false
-      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。「只看待出款时可不带清算日」只在列表上有，导出仍要 `from` / `to`。
+      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。「只看待出款时可不带清算日」与 `settlementDates` 只在列表上有，导出仍要 `from` / `to`。
       required:
         - from
         - to
@@ -4412,9 +4512,11 @@ components:
           minLength: 1
           maxLength: 32
           description: 只导出这一张结算单。
-        disputed:
-          type: boolean
-          description: 同 `listSettlementBatches` 的 `disputed`。
+        pendingStage:
+          type: array
+          description: 同 `listSettlementBatches` 的 `pendingStage`。
+          items:
+            $ref: '#/components/schemas/SettlementBatchPendingStage'
         status:
           type: array
           items:
@@ -4496,6 +4598,12 @@ components:
           minLength: 1
           maxLength: 500
           description: 争议原因：这张结算单在争议中时返回；不在争议中不返回本键。
+        payoutBlockers:
+          type: array
+          minItems: 1
+          description: 还没装进出款文件的原因：待出款、还没装进出款文件、且下一次生成出款文件时按现在的情况会跳过它的结算单返回，命中几种给几种，按枚举所列次序；没有原因，或已装进出款文件、已出款的不返回本键。按查询时的情况现算。
+          items:
+            $ref: '#/components/schemas/PayoutBlocker'
     SettlementBatchDisputeWrite:
       type: object
       additionalProperties: false
@@ -4554,8 +4662,49 @@ components:
           description: 标记已付款的时刻；还没标记时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
+    SettlementBatchEventType:
+      type: string
+      enum:
+        - BATCH_CREATED
+        - PAYOUT_FILE_GENERATED
+        - PAYOUT_FILE_DOWNLOADED
+        - PAYOUT_FILE_MARKED_PAID
+        - DISPUTED
+        - DISPUTE_RESOLVED
+      description: |
+        结算单处理流水的一步：
+
+        - `BATCH_CREATED` 生成结算单
+        - `PAYOUT_FILE_GENERATED` 所在出款文件生成
+        - `PAYOUT_FILE_DOWNLOADED` 所在出款文件首次下载（渠道方执行为首次投递成功）
+        - `PAYOUT_FILE_MARKED_PAID` 所在出款文件标记已付款
+        - `DISPUTED` 标记争议，或改争议原因
+        - `DISPUTE_RESOLVED` 解除争议
+    SettlementBatchEvent:
+      type: object
+      additionalProperties: false
+      description: 结算单处理流水的一条。
+      required:
+        - type
+        - at
+      properties:
+        type:
+          $ref: '#/components/schemas/SettlementBatchEventType'
+        at:
+          description: 发生的时刻。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        actor:
+          description: 做这一步的后台用户；系统自动做的不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/UserRef'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: '`DISPUTED` 为争议原因，`DISPUTE_RESOLVED` 为解除说明；其余不返回本键。'
     SettlementBatchDetail:
-      description: 结算单详情：列表行的字段，加收款额与退款额、月结手续费、商户法定名称、打入账户详情与所在出款文件。
+      description: 结算单详情：列表行的字段，加收款额与退款额、月结手续费、商户法定名称、打入账户详情、所在出款文件与处理流水。
       allOf:
         - $ref: '#/components/schemas/SettlementBatch'
         - type: object
@@ -4563,6 +4712,7 @@ components:
             - paymentAmount
             - refundAmount
             - postpaidFeeAmount
+            - events
           properties:
             paymentAmount:
               description: 收款额：本单收款明细的结算金额合计，结算币种。
@@ -4598,6 +4748,11 @@ components:
               description: 所在出款文件；还没装进出款文件或是 0 元结算单（不出款）时不返回本键。
               allOf:
                 - $ref: '#/components/schemas/SettlementBatchPayoutFile'
+            events:
+              type: array
+              description: 处理流水，按时刻从早到晚；标记与解除争议的记录在操作后稍有延迟才出现。
+              items:
+                $ref: '#/components/schemas/SettlementBatchEvent'
     SettlementLineType:
       type: string
       enum:

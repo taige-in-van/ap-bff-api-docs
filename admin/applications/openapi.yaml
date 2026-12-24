@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.28.0
+  version: 2.29.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
@@ -402,6 +402,63 @@ paths:
               example:
                 url: https://files.example.com/o/9a17be40?exp=1755331200&sig=REDACTED&disp=inline
                 expiresAt: '2026-10-16T08:05:00Z'
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /applications/{applicationId}/related-merchants:
+    parameters:
+      - $ref: '#/components/parameters/ApplicationIdPath'
+    get:
+      tags:
+        - applications
+      operationId: listApplicationRelatedMerchants
+      x-required-privilege: mrev:application:manage
+      summary: 查注册号或结算账号相同的其它商户
+      description: |
+        列出注册号或当前结算账号与申请所属商户相同的其它商户，供审核时核对。不按名称查，不做模糊匹配。
+
+        - 结算账号相同，指账户制式、银行机构（加拿大的机构号、美国的路由号）与账号都相同。
+        - 申请所属商户没有注册号或没有结算账户的，不按那一项查；两项都没有时返回空数组。
+        - 不列申请所属商户自己、同一主商户之下的商户与已删除的商户。
+        - 至多返回 50 家：冻结与关户的在前，其次高风险，再次其余；同一档按商户码升序；`hidden = true` 的排在最后。
+        - 不返回结算账号。
+
+        **什么时候拒绝**：申请不存在，或不在本人数据范围内 → `404`。
+      responses:
+        '200':
+          description: 资料相同的商户
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 50
+                    items:
+                      $ref: '#/components/schemas/ApplicationRelatedMerchant'
+              example:
+                items:
+                  - hidden: false
+                    matchedBy:
+                      - settlement_account
+                    merchantCode: C3BM68
+                    legalName: Maple Coffee Inc.
+                    tradeName: Maple Coffee
+                    status: SUSPENDED
+                    governanceTier: suspended
+                    suspensionReasons:
+                      - risk
+                  - hidden: false
+                    matchedBy:
+                      - registration_number
+                    merchantCode: D9PL03
+                    legalName: Maple Coffee West Inc.
+                    status: PENDING_ACTIVATION
+                    onboardingStatus: MORE_INFO_REQUIRED
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1749,6 +1806,55 @@ components:
         ownerPhone:
           $ref: '#/components/schemas/Phone'
           description: Owner 手机号，用于禁入名单比对；新建商户时带。为已有主商户建子商户时不带，按主商户 Owner 的手机号比对。
+    RelatedMerchantMatchKey:
+      type: string
+      enum:
+        - registration_number
+        - settlement_account
+      description: 与申请所属商户相同的是哪一项：`registration_number` 注册号 / `settlement_account` 结算账号。
+    ApplicationRelatedMerchant:
+      type: object
+      additionalProperties: false
+      description: 注册号或结算账号与申请所属商户相同的一家商户。当前用户看不到的 KA 商户、代客建档草稿或自助入驻草稿只有 `hidden = true` 与 `matchedBy`，不带其余键。
+      required:
+        - hidden
+        - matchedBy
+      properties:
+        hidden:
+          type: boolean
+          description: '`true` = 当前用户看不到的 KA 商户、代客建档草稿或自助入驻草稿，只提示有这么一家；`false` 时带 `merchantCode` 与 `status`。'
+        matchedBy:
+          type: array
+          minItems: 1
+          description: 相同的项，两项都相同时都列。
+          items:
+            $ref: '#/components/schemas/RelatedMerchantMatchKey'
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+          description: 商户码；`hidden = true` 时不返回本键。
+        legalName:
+          type: string
+          minLength: 1
+          description: 法定名；还没填过或 `hidden = true` 时不返回本键。
+        tradeName:
+          type: string
+          minLength: 1
+          description: 对外经营名；还没填过或 `hidden = true` 时不返回本键。
+        status:
+          $ref: '#/components/schemas/MerchantStatus'
+          description: 商户状态；`hidden = true` 时不返回本键。
+        governanceTier:
+          $ref: '#/components/schemas/GovernanceTier'
+          description: 治理档位；待激活的商户与 `hidden = true` 时不返回本键。
+        onboardingStatus:
+          $ref: '#/components/schemas/ApplicationStatus'
+          description: 最新一张入驻申请的状态；只有待激活的商户返回本键。
+        suspensionReasons:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/MerchantSuspensionReason'
+          description: 关户原因；关户档且记过原因时返回，其余不返回本键。
     SameNameMerchant:
       type: object
       additionalProperties: false
@@ -3396,6 +3502,30 @@ components:
         expiresAt:
           $ref: '#/components/schemas/Timestamp'
           description: 地址到期的时刻。
+    MerchantStatus:
+      type: string
+      enum:
+        - PENDING_ACTIVATION
+        - ACTIVE
+        - SUSPENDED
+        - FROZEN
+      description: 商户状态：`PENDING_ACTIVATION` 待激活（入驻尚未通过审核）/ `ACTIVE` 正常或高风险（两者的区别在高风险标记） / `SUSPENDED` 关户档 / `FROZEN` 已冻结。已删除的商户在本后台不出现。
+    GovernanceTier:
+      type: string
+      enum:
+        - normal
+        - high_risk
+        - frozen
+        - suspended
+      description: 治理档位（界面档位名，由商户状态与高风险标记派生）：`normal` 正常（`ACTIVE`、未标高风险）/ `high_risk` 高风险（`ACTIVE`、已标高风险）/ `frozen` 冻结（`FROZEN`）/ `suspended` 关户（`SUSPENDED`）。待激活的商户没有档位。
+    MerchantSuspensionReason:
+      type: string
+      enum:
+        - merchant_request
+        - risk
+        - compliance
+        - other
+      description: 关户原因：`merchant_request` 商户主动关闭 / `risk` 风控处置后关闭 / `compliance` 合规终止 / `other` 其他。
     CompanyRegistrationInput:
       type: object
       additionalProperties: false
