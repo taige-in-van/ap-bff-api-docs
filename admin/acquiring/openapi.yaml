@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.18.0
+  version: 2.19.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1853,10 +1853,10 @@ paths:
       x-required-privilege: chcfg:inventory:view
       summary: 设备库存台账
       description: |
-        全部台账行，新建的在前；平台级，不按数据可见范围过滤。
+        全部台账行；平台级，不按数据可见范围过滤。
 
         - 最近活跃时刻与 App 版本取该序列号在设备注册表里最近一次接入的设备，没接入过不返回。
-        - 筛选条件之间取交集；`keyword` 按序列号、终端号、设备名称包含匹配（序列号按去空白、不分大小写比）。
+        - 筛选条件之间取交集。
       parameters:
         - name: deviceProductId
           in: query
@@ -1864,16 +1864,28 @@ paths:
           description: 按产品。
           schema:
             $ref: '#/components/schemas/DeviceProductId'
-        - name: status
+        - name: deviceVariant
           in: query
           required: false
-          description: 按台账状态，可多选。
+          description: 按型号，可多选。
           style: form
           explode: true
           schema:
             type: array
             items:
-              $ref: '#/components/schemas/DeviceInventoryStatus'
+              type: string
+              minLength: 1
+              maxLength: 64
+        - name: stockBucket
+          in: query
+          required: false
+          description: 按库存情况，可多选。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/DeviceStockBucket'
         - name: condition
           in: query
           required: false
@@ -1887,9 +1899,13 @@ paths:
         - name: location
           in: query
           required: false
-          description: 按库存位置。
+          description: 按库存位置，可多选。
+          style: form
+          explode: true
           schema:
-            $ref: '#/components/schemas/DeviceLocation'
+            type: array
+            items:
+              $ref: '#/components/schemas/DeviceLocation'
         - name: merchantId
           in: query
           required: false
@@ -1899,11 +1915,23 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 序列号、终端号、设备名称包含匹配。
+          description: 序列号、终端号、设备名称、所属商户名称、App 版本、备注，任一包含即命中，不分大小写；序列号另按去空白比。
           schema:
             type: string
             minLength: 1
-            maxLength: 64
+            maxLength: 128
+        - name: sortField
+          in: query
+          required: false
+          description: 排序字段。不传 = 不排序。`lastLogAt` 按最近一次流转；`status` 只分库存中（在前）与不在库存中两档；`appVersion` 按版本号逐段比较。同值的按最近一次流转从新到旧。
+          schema:
+            type: string
+            enum:
+              - lastLogAt
+              - status
+              - appVersion
+              - lastActiveAt
+        - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -1952,6 +1980,7 @@ paths:
                     loginBlocked: false
                     lastActiveAt: '2026-11-30T18:02:00Z'
                     appVersion: 2.7.6.3
+                    lastLogAt: '2026-11-05T10:00:00Z'
                     createdAt: '2026-11-02T09:00:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -2017,6 +2046,97 @@ paths:
         - 308420
         - 308422
         - 308424
+  /device-inventory/summary:
+    get:
+      tags:
+        - device-inventory
+      operationId: getDeviceInventorySummary
+      x-required-privilege: chcfg:inventory:view
+      summary: 台账合计
+      description: 符合筛选的台账台数，按库存情况分。筛选参数与 `listDeviceInventory` 同名同义，没有库存情况与关键词两项。平台级，不按数据可见范围过滤。
+      parameters:
+        - name: deviceProductId
+          in: query
+          required: false
+          description: 按产品。
+          schema:
+            $ref: '#/components/schemas/DeviceProductId'
+        - name: deviceVariant
+          in: query
+          required: false
+          description: 按型号，可多选。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 64
+        - name: condition
+          in: query
+          required: false
+          description: 按机况，可多选。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/DeviceCondition'
+        - name: location
+          in: query
+          required: false
+          description: 按库存位置，可多选。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/DeviceLocation'
+        - name: merchantId
+          in: query
+          required: false
+          description: 按所属商户。
+          schema:
+            $ref: '#/components/schemas/MerchantId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - totalCount
+                  - availableCount
+                  - defectiveCount
+                  - outCount
+                properties:
+                  totalCount:
+                    type: integer
+                    minimum: 0
+                    description: 设备总数，等于后三个数之和。
+                  availableCount:
+                    type: integer
+                    minimum: 0
+                    description: 可用。
+                  defectiveCount:
+                    type: integer
+                    minimum: 0
+                    description: 故障报废。
+                  outCount:
+                    type: integer
+                    minimum: 0
+                    description: 已出库。
+              example:
+                totalCount: 40
+                availableCount: 8
+                defectiveCount: 2
+                outCount: 30
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /device-inventory/{deviceInventoryId}:
     parameters:
       - $ref: '#/components/parameters/DeviceInventoryIdPath'
@@ -2056,6 +2176,7 @@ paths:
                 loginLock: true
                 loginBlocked: false
                 boundAt: '2026-11-05T10:00:00Z'
+                lastLogAt: '2026-11-05T10:00:00Z'
                 createdAt: '2026-11-02T09:00:00Z'
                 logs:
                   - deviceInventoryId: inv_8Kq2
@@ -2092,13 +2213,16 @@ paths:
         只改请求里出现的键；可空的字段传 `null` 即清空。机况、位置、登录锁、坏账锁有变化时各记一条流转，其余字段只改值。
 
         - 机况可改成新机、翻新、故障（报废的也可改回）。
+        - 序列号可改正：只限库存中、从未绑定过商户的行（没有出库、绑定、解绑、重新入库的流转）；只改值、不记流转。改成的值去空白、转大写后与现值相同的不算改。
         - 型号须在该产品覆盖的机型里，否则通用 `400`。
         - 购买方式与金额可改或清空：清空购买方式连带清空金额；金额按所属商户结算币种（`merchantSettleCurrency`）的最小单位给，保存后金额即记为该币种。原来没有金额、填上后收款状态为待付；清空金额的随之清空收款状态；其余改动不改收款状态，改收款状态用 `updateDeviceInventoryPaymentStatus`。
 
         **什么时候拒绝**：
 
-        - `308421` 台账状态或机况不允许（如对非库存中的行报废、给不是已绑定的行填金额），`context.reasonCode` 带原因。
+        - `308421` 台账状态或机况不允许（如对非库存中的行报废、给不是已绑定的行填金额、改序列号而该行不在库存中或绑定过商户），`context.reasonCode` 带原因。
+        - `308420` 改成的序列号已在台账（去空白、不分大小写同号即算），`details` 指到 `serialNumber`。
         - `308425` 填了金额，而所属商户还没有结算币种（未激活）。
+        - 序列号去空白、转大写后格式不对（4～40 位字母、数字或 `-`）→ 通用 `400`。
         - 改后有金额而没有购买方式 → 通用 `400`，`details` 指到 `purchaseAmount`。
 
         天然幂等，不挂幂等键。
@@ -2118,6 +2242,7 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
+        - 308420
         - 308421
         - 308425
   /device-inventory/{deviceInventoryId}/stock-out:
@@ -2130,9 +2255,9 @@ paths:
       x-required-privilege: chcfg:inventory:manage
       summary: 出库
       description: |
-        出库给一个商户即绑定该商户：台账为已绑定，登录锁随之开启；填了金额的收款状态为待付。金额按该商户结算币种的最小单位给。
+        出库给一个商户即绑定该商户：台账为已绑定，登录锁随之开启；填了金额的可带收款状态，不带为待付；带已付的另须持 `chcfg:inventory-payment:edit`。金额按该商户结算币种的最小单位给。
 
-        **什么时候拒绝**：`308421` 不在库存中，或机况为故障、报废（`context.reasonCode`）。`308425` 填了购买金额，而该商户还没有结算币种（未激活）；去掉金额可照常出库。商户不存在或已删除 → `404`（不按本人数据范围判）。幂等基准：`Idempotency-Key`。
+        **什么时候拒绝**：`308421` 不在库存中，或机况为故障、报废（`context.reasonCode`）。`308425` 填了购买金额，而该商户还没有结算币种（未激活）；去掉金额可照常出库。带了收款状态而没有购买金额 → 通用 `400`。商户不存在或已删除 → `404`（不按本人数据范围判）。幂等基准：`Idempotency-Key`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -2164,7 +2289,7 @@ paths:
       x-required-privilege: chcfg:inventory:manage
       summary: 重新入库（商户退还）
       description: |
-        已绑定的行解除绑定、回到库存中，机况可选、缺省翻新；购买方式、金额与收款状态清空，登录锁与坏账锁的值不变。不改该设备在商户名下的接入状态。
+        已绑定的行解除绑定、回到库存中，机况可选、缺省翻新；可同时改台账备注；购买方式、金额与收款状态清空，登录锁与坏账锁的值不变。不改该设备在商户名下的接入状态。
 
         **什么时候拒绝**：`308421` 不是已绑定，或产品无库存（无库存的产品用解绑）。幂等基准：`Idempotency-Key`。
       parameters:
@@ -2180,7 +2305,14 @@ paths:
               properties:
                 condition:
                   $ref: '#/components/schemas/DeviceCondition'
-                  description: 回库存后的机况，不能是报废；不传为翻新。
+                  description: 回库存后的机况；不传为翻新。
+                note:
+                  type:
+                    - string
+                    - 'null'
+                  minLength: 1
+                  maxLength: 512
+                  description: 台账备注；不传不改，`null` 清空。
                 logNote:
                   type: string
                   minLength: 1
@@ -2261,18 +2393,18 @@ paths:
       operationId: listDeviceInventoryLogs
       x-required-privilege: chcfg:inventory:view
       summary: 出入库日志（跨设备）
-      description: 全部台账行的流转记录，时间倒序分页，带操作人；系统随设备接入对齐的记录没有操作人。日期范围两端必填，同管理后台约定「列表的日期范围」。平台级，不按数据可见范围过滤。
+      description: 全部台账行的流转记录，时间倒序分页，带操作人；系统随设备接入对齐的记录没有操作人。日期范围可不传，即全部流转；传则两端成对，只传一端 → `400`。平台级，不按数据可见范围过滤。
       parameters:
         - name: from
           in: query
-          required: true
-          description: 日期范围起（含当日）。
+          required: false
+          description: 日期范围起（含当日）；与 `to` 成对传。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
           in: query
-          required: true
-          description: 日期范围止（含当日）。
+          required: false
+          description: 日期范围止（含当日）；与 `from` 成对传。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: logType
@@ -2311,6 +2443,7 @@ paths:
                 data:
                   - deviceInventoryId: inv_8Kq2
                     serialNumber: P2ACAD0012345
+                    deviceName: Sunmi P2
                     logType: bind
                     merchant:
                       merchantId: mch_1000031
@@ -2318,6 +2451,7 @@ paths:
                     createdAt: '2026-11-28T15:20:00Z'
                   - deviceInventoryId: inv_8Kq2
                     serialNumber: P2ACAD0012345
+                    deviceName: Sunmi P2
                     logType: unbind
                     merchant:
                       merchantId: mch_1000024
@@ -2334,7 +2468,7 @@ paths:
       x-required-privilege: chcfg:inventory:view
       summary: 导出台账（xlsx）
       description: |
-        按所给筛选导出命中的全部台账行，不只是当前页；筛选字段与 `listDeviceInventory` 相同。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。
+        按所给筛选导出命中的全部台账行，不只是当前页；筛选字段与 `listDeviceInventory` 相同。同步返回文件流。表头与枚举文案按 `Accept-Language`，实际用的语言经 `Content-Language` 回。列依次为：序列号、终端号、设备名称、产品、收单通道、App 版本、机况、库存情况、库存位置、所属商户、购买方式（含金额与收款状态）、最后活跃、备注。
 
         按读处理，不挂幂等键。
 
@@ -2351,8 +2485,8 @@ paths:
             schema:
               $ref: '#/components/schemas/DeviceInventoryFilter'
             example:
-              status:
-                - IN_STOCK
+              stockBucket:
+                - AVAILABLE
       responses:
         '200':
           $ref: '#/components/responses/XlsxFile'
@@ -2366,7 +2500,7 @@ paths:
       operationId: listDeviceProducts
       x-required-privilege: chcfg:inventory:view
       summary: 设备产品目录
-      description: 全部设备产品（含停用的），各带台账合计：使用商户数、台账总数、已绑定数、可用库存数（库存中且机况不是故障、报废）。
+      description: 全部设备产品（含停用的），按建立时间、先建的在前，各带台账合计：使用商户数、台账总数、已绑定数、可用库存数（库存中且机况不是故障、报废）、待升级台数。
       responses:
         '200':
           description: OK
@@ -2400,6 +2534,7 @@ paths:
                     inventoryCount: 40
                     boundCount: 30
                     availableStockCount: 8
+                    upgradePendingCount: 3
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -2490,8 +2625,16 @@ paths:
       operationId: listDeviceProductMerchants
       x-required-privilege: chcfg:inventory:view
       summary: 按产品看使用商户
-      description: 该产品已绑定的台账行按商户聚合：商户、设备数与其中最新的 App 版本；设备数多的在前。
+      description: 该产品已绑定的台账行按商户聚合：商户（名称与商户码）、设备数、其中最新的 App 版本与这些行里最近一次改动的时刻；可按商户名称或商户码搜索；设备数多的在前。
       parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 商户名称或商户码包含，不分大小写。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
       responses:
@@ -2516,10 +2659,15 @@ paths:
                       additionalProperties: false
                       required:
                         - merchant
+                        - merchantCode
                         - deviceCount
+                        - updatedAt
                       properties:
                         merchant:
                           $ref: '#/components/schemas/MerchantBrief'
+                        merchantCode:
+                          $ref: '#/components/schemas/MerchantCode'
+                          description: 商户码。
                         deviceCount:
                           type: integer
                           minimum: 1
@@ -2527,18 +2675,25 @@ paths:
                           type: string
                           minLength: 1
                           description: 这些设备里最新的 App 版本；都没报过不返回本键。
+                        updatedAt:
+                          $ref: '#/components/schemas/Timestamp'
+                          description: 这些台账行里最近一次改动的时刻。
               example:
                 total: 2
                 data:
                   - merchant:
                       merchantId: mch_1000024
                       merchantName: Maple Tea
+                    merchantCode: C3BM68
                     deviceCount: 5
                     latestAppVersion: 2.7.6.3
+                    updatedAt: '2026-11-30T18:02:00Z'
                   - merchant:
                       merchantId: mch_1000031
                       merchantName: Cedar Bakery
+                    merchantCode: C3BM70
                     deviceCount: 2
+                    updatedAt: '2026-11-28T15:20:00Z'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -2718,6 +2873,15 @@ components:
         minimum: 1
         maximum: 200
         default: 20
+    SortOrder:
+      name: sortOrder
+      in: query
+      description: 排序方向;与端点自己的 sortField 配对,或作用于端点 description 声明的固定排序键。有排序键、未传本参数 = ascend;端点无排序键且未传 sortField 时本参数无效(不排序)
+      schema:
+        type: string
+        enum:
+          - ascend
+          - descend
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -3897,6 +4061,13 @@ components:
         - BOUND
         - RETIRED
       description: 台账状态：`IN_STOCK` 库存中 / `BOUND` 已绑定 / `RETIRED` 已出库（不属任何商户，无库存的产品解绑后为此态）。
+    DeviceStockBucket:
+      type: string
+      enum:
+        - AVAILABLE
+        - DEFECTIVE
+        - OUT
+      description: 库存情况，由台账状态与机况得出：`OUT` 已出库（不在库存中，含已绑定，不论机况）/ `DEFECTIVE` 故障报废（库存中且机况为故障或报废）/ `AVAILABLE` 可用（其余库存中的）。
     DeviceCondition:
       type: string
       enum:
@@ -3978,6 +4149,7 @@ components:
         - status
         - loginLock
         - loginBlocked
+        - lastLogAt
         - createdAt
       properties:
         deviceInventoryId:
@@ -4061,6 +4233,9 @@ components:
         boundAt:
           $ref: '#/components/schemas/Timestamp'
           description: 最近一次绑定商户的时刻；只已绑定返回本键。
+        lastLogAt:
+          $ref: '#/components/schemas/Timestamp'
+          description: 最近一次流转的时刻。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
           description: 建行时刻。
@@ -4080,7 +4255,12 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: 序列号。
+          description: 序列号（台账行当前的）。
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 设备名称（台账行当前的）；没有不返回本键。
         logType:
           $ref: '#/components/schemas/DeviceInventoryLogType'
         merchant:
@@ -4122,26 +4302,46 @@ components:
     DeviceInventoryFilter:
       type: object
       additionalProperties: false
-      description: 台账导出的筛选，字段同 `listDeviceInventory`；都不给即导出全部。
+      description: 台账导出的筛选与排序，字段同 `listDeviceInventory`；都不给即导出全部。
       properties:
         deviceProductId:
           $ref: '#/components/schemas/DeviceProductId'
-        status:
+        deviceVariant:
           type: array
           items:
-            $ref: '#/components/schemas/DeviceInventoryStatus'
+            type: string
+            minLength: 1
+            maxLength: 64
+        stockBucket:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceStockBucket'
         condition:
           type: array
           items:
             $ref: '#/components/schemas/DeviceCondition'
         location:
-          $ref: '#/components/schemas/DeviceLocation'
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceLocation'
         merchantId:
           $ref: '#/components/schemas/MerchantId'
         keyword:
           type: string
           minLength: 1
-          maxLength: 64
+          maxLength: 128
+        sortField:
+          type: string
+          enum:
+            - lastLogAt
+            - status
+            - appVersion
+            - lastActiveAt
+        sortOrder:
+          type: string
+          enum:
+            - ascend
+            - descend
     DeviceInventoryCreate:
       type: object
       additionalProperties: false
@@ -4190,7 +4390,7 @@ components:
           description: 库存位置；不传为温哥华。
         condition:
           $ref: '#/components/schemas/DeviceCondition'
-          description: 机况，不能是报废；不传为新机。
+          description: 机况；不传为新机。
         note:
           type: string
           minLength: 1
@@ -4213,22 +4413,40 @@ components:
           type: string
           pattern: ^[0-9]+$
           description: 购买金额，该商户结算币种的最小单位整数串；不填即没有金额、没有收款状态。
+        paymentStatus:
+          $ref: '#/components/schemas/PurchasePaymentStatus'
+          description: 收款状态，只在填了购买金额时可带；不带为待付。带 `PAID` 的另须持 `chcfg:inventory-payment:edit`。
         storeName:
           type: string
           minLength: 1
           maxLength: 128
           description: 所属门店；不传不改。
+        note:
+          type: string
+          minLength: 1
+          maxLength: 512
+          description: 台账备注；不传不改。
         logNote:
           type: string
           minLength: 1
           maxLength: 256
-          description: 只记进这条流转的备注。
+          description: 只记进这条流转的备注，不改台账备注。
     DeviceInventoryUpdate:
       type: object
       additionalProperties: false
       minProperties: 1
       description: 只改出现的键；可空的传 `null` 清空。
       properties:
+        serialNumber:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 改正录错的序列号，按录入原样提交，格式要求同入库。只限库存中、从未绑定过商户的行。
+        logNote:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: 流转备注，记进本次产生的每条流转；本次没有产生流转的不记。
         deviceVariant:
           type:
             - string
@@ -4317,6 +4535,7 @@ components:
         - inventoryCount
         - boundCount
         - availableStockCount
+        - upgradePendingCount
       properties:
         deviceProductId:
           $ref: '#/components/schemas/DeviceProductId'
@@ -4376,6 +4595,10 @@ components:
           type: integer
           minimum: 0
           description: 可用库存：库存中且机况不是故障、报废。
+        upgradePendingCount:
+          type: integer
+          minimum: 0
+          description: 待升级台数：该产品台账设备里 App 版本低于 `currentAppVersion` 的台数，不论台账状态，没报过版本的不计；没设 `currentAppVersion` 为 0。
     DeviceProductWrite:
       type: object
       additionalProperties: false
