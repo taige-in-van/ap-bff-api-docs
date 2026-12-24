@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.5.1
+  version: 2.6.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -269,7 +269,7 @@ paths:
       x-required-privilege: session
       summary: 机构候选
       description: |
-        不分页，按名称排序。
+        不分页，按名称排序。当前用户有所属机构时，不论其数据范围是哪一档，只返回本人所属机构及其直接下级机构。
       parameters:
         - name: includeDisabled
           in: query
@@ -576,7 +576,7 @@ paths:
 
         **什么时候拒绝**（不改）：
 
-        - `308702` 所选销售不可选（不在册、已停用或不在本人范围内）。
+        - `308702` 所选销售不可选：不在册、已停用，总部账号未激活，或（当前用户有所属机构时）不属于本人所属机构及其直接下级机构。
         - `308701` 所选销售的所属机构已停用。
         - `308705` 生效日早于最早可选日；`context.earliestAllowedDate` 带该日。
 
@@ -633,7 +633,7 @@ paths:
 
         - `304701` 目标机构就是源机构。
         - `308701` 目标机构不存在或已停用。
-        - `308702` 目标销售不可选：不在册、已停用，其所属组织不是所选目标组织，或（所属机构档操作者）目标组织不在本人范围内。
+        - `308702` 目标销售不可选：不在册、已停用，总部账号未激活，其所属组织不是所选目标组织，或（当前用户有所属机构时）目标组织不是本人所属机构或其直接下级机构。
         - `308705` 生效日早于最早可选日；`context.earliestAllowedDate` 带该日。
         - 源机构不存在或在本人可见范围外 → `404`。
         - 未填生效日、原因超长 → `400`。
@@ -675,7 +675,13 @@ paths:
       x-required-privilege: session
       summary: 销售候选
       description: |
-        所选组织下在册、未停用的后台账号，不看其数据范围，不分页，按显示名排序。当前用户数据范围为所属机构时，只有本人所属机构及其直接下级机构有候选，选其他机构或 Platform 总部回空列表。
+        所选组织下可选作归属销售的后台账号，不分页，按显示名排序。
+
+        **列哪些人**：按预置角色判。Platform 总部为持「销售」或「超级管理员」角色、已激活的账号；机构为持「机构销售」或「机构管理员」角色、未停用的账号，邀请中的也列。只持自定义角色的不列。不看其数据范围。
+
+        **当前用户有所属机构时**，不论其数据范围是哪一档，只有本人所属机构及其直接下级机构有候选，选其他机构或 Platform 总部回空列表。
+
+        角色只管这里列哪些人，提交归属销售的接口不按角色拒绝。
       parameters:
         - name: partnerId
           in: query
@@ -759,8 +765,10 @@ paths:
                     subject:
                       subjectId: ptn_0031
                       subjectName: Maple Partners
+                    contactName: Ann Lee
                     reportMonth: 2026-10
                     settleCurrency: CAD
+                    txnCount: 3120
                     volumeAmount:
                       amount: '152000000'
                       currency: CAD
@@ -915,6 +923,76 @@ paths:
                     appliedRate: '0.8'
                     commissionAmount:
                       amount: '51200'
+                      currency: CAD
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /commission-report-merchants:
+    get:
+      tags:
+        - commission-reports
+      operationId: listCommissionReportMerchants
+      x-required-privilege: orgbd:commission-report:view
+      summary: 提成报表按商户汇总
+      description: |
+        一份报表（主体 × 交易月 × 币种）里一家商户一行，分页，按流水净额从高到低、同额按商户标识排序。各数是该商户在 `listCommissionReportLines` 里各行之和。
+
+        看得到哪些商户与 `listCommissionReportLines` 相同，所以看得到的行之和可能小于报表合计。
+
+        **什么时候拒绝**：报表不存在（该主体该月该币种无行）或在本人可见范围外 → `404`。
+      parameters:
+        - $ref: '#/components/parameters/ReportSubjectType'
+        - $ref: '#/components/parameters/ReportSubjectId'
+        - $ref: '#/components/parameters/ReportMonth'
+        - $ref: '#/components/parameters/ReportSettleCurrency'
+        - name: keyword
+          in: query
+          required: false
+          description: 按商户码或商户名称模糊匹配。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CommissionReportMerchant'
+              example:
+                total: 1
+                data:
+                  - merchant:
+                      merchantId: mch_8812
+                      merchantName: Maple Coffee
+                    merchantCode: C3BM68
+                    txnCount: 412
+                    volumeAmount:
+                      amount: '8562000'
+                      currency: CAD
+                    feeAmount:
+                      amount: '188364'
+                      currency: CAD
+                    costAmount:
+                      amount: '51372'
+                      currency: CAD
+                    commissionAmount:
+                      amount: '109594'
                       currency: CAD
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1811,7 +1889,7 @@ components:
       properties:
         salesUserId:
           $ref: '#/components/schemas/UserId'
-          description: 新的归属销售；候选取自 `listSalesOptions`。
+          description: 新的归属销售；候选取自 `listSalesOptions`，员工详情转交名下商户时取自 `listStaff`（`headquartersOnly = true`、`status = ACTIVE`）。
         effectiveDate:
           $ref: '#/components/schemas/LocalDate'
           description: 生效日（系统运营日）：可选未来；可倒签，早于最早可选日 → `308705`。
@@ -1918,6 +1996,7 @@ components:
         - subject
         - reportMonth
         - settleCurrency
+        - txnCount
         - volumeAmount
         - feeAmount
         - commissionAmount
@@ -1928,11 +2007,20 @@ components:
           $ref: '#/components/schemas/CommissionSubjectType'
         subject:
           $ref: '#/components/schemas/CommissionSubject'
+        contactName:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 机构联系人；主体是 BD 的、机构没填联系人的不返回本键。
         reportMonth:
           $ref: '#/components/schemas/YearMonth'
           description: 交易月。
         settleCurrency:
           $ref: '#/components/schemas/Currency'
+        txnCount:
+          type: integer
+          minimum: 0
+          description: 成交笔数合计（退款不计）。
         volumeAmount:
           $ref: '#/components/schemas/Money'
           description: 流水净额合计。
@@ -2020,6 +2108,38 @@ components:
           type: string
           pattern: ^(0|1)(\.[0-9]{1,6})?$
           description: 所用比例（保留比例、提成比例或上浮费率差），小数串；迁入且原记录无此值的不返回本键。
+        commissionAmount:
+          $ref: '#/components/schemas/Money'
+          description: 提成金额，可负。
+    CommissionReportMerchant:
+      type: object
+      additionalProperties: false
+      description: 提成报表按商户汇总的一行：该商户在这份报表里各行之和。
+      required:
+        - txnCount
+        - volumeAmount
+        - feeAmount
+        - commissionAmount
+      properties:
+        merchant:
+          $ref: '#/components/schemas/MerchantBrief'
+          description: 商户；迁入的无商户粒度记录并成一行，不返回本键。
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+          description: 商户码；不返回 `merchant` 时也不返回本键。
+        txnCount:
+          type: integer
+          minimum: 0
+          description: 成交笔数（退款不计）。
+        volumeAmount:
+          $ref: '#/components/schemas/Money'
+          description: 流水净额。
+        feeAmount:
+          $ref: '#/components/schemas/Money'
+          description: 手续费净额。
+        costAmount:
+          $ref: '#/components/schemas/Money'
+          description: 机构成本；只有差价方案的机构报表返回本键。
         commissionAmount:
           $ref: '#/components/schemas/Money'
           description: 提成金额，可负。

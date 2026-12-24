@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 风控管理 — 前端契约面
-  version: 2.11.0
+  version: 2.12.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -610,6 +610,8 @@ paths:
       x-required-privilege: risk:merchant-blocklist:manage
       summary: 编辑禁入名单项
       description: |
+        **谁能调**：同时持 `risk:merchant-blocklist:manage` 与 `risk:merchant-blocklist:view`，否则 `403`·`906003`、不改。
+
         只对生效项；来源与来源商户不可改。
 
         **全量覆盖**：请求体就是目标本身，标识整组替换（规则同新增）。
@@ -760,6 +762,8 @@ paths:
       x-required-privilege: risk:merchant-blocklist:manage
       summary: 把商户加入禁入名单（冻结或设为高风险之后）
       description: |
+        **谁能调**：同时持 `risk:merchant-blocklist:manage` 与 `risk:merchant-blocklist:view`，否则 `403`·`906003`、不生成。
+
         以该商户此刻的资料生成一个生效名单项，来源记为 `MERCHANT_STATUS`、来源商户为该商户。本接口失败不影响已改的商户状态。
 
         该商户已有来源于它的生效名单项时不重复生成，返回既有项（`200`，`created = false`）。
@@ -1055,7 +1059,7 @@ paths:
       - name: ruleCode
         in: path
         required: true
-        description: 规则码。规则不存在 → `404`。
+        description: 规则码；不在枚举内 → `400`，`details` 的 `field` 为 `ruleCode`。
         schema:
           $ref: '#/components/schemas/MonitoringRuleCode'
     put:
@@ -1284,7 +1288,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 ruleParams:
                   windowMinutes: 120
                   minTxns: 5
@@ -1389,7 +1393,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 involvedMerchants:
                   - merchant:
                       merchantId: mch_8812
@@ -1479,7 +1483,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 ruleParams:
                   windowMinutes: 120
                   minTxns: 5
@@ -1580,7 +1584,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 involvedMerchants:
                   - merchant:
                       merchantId: mch_8812
@@ -1649,7 +1653,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 involvedMerchants:
                   - merchant:
                       merchantId: mch_8812
@@ -1720,7 +1724,7 @@ paths:
                 txnCount: 5
                 transactionDate: '2026-11-30'
                 createdAt: '2026-11-30T21:00:12Z'
-                reason: One wallet made 5 transactions within 120 minutes starting 2026-11-30
+                reason: 'Wallet concentration: 5 payments from the same wallet within 120 minutes (threshold 5)'
                 involvedMerchants:
                   - merchant:
                       merchantId: mch_8812
@@ -2324,7 +2328,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按商户码或经营名称搜索。
+          description: 按商户码或经营名称搜索，包含匹配。
           schema:
             type: string
             minLength: 1
@@ -3182,7 +3186,7 @@ components:
         - MINUTES
         - MULTIPLIER
         - POINTS
-      description: 参数的单位：`AMOUNT` 金额（结算币种最小单位，按元显示与输入）/ `PERCENT` 百分比 / `COUNT` 笔数或家数 / `DAYS` 天 / `MINUTES` 分钟 / `MULTIPLIER` 倍数 / `POINTS` 百分点。
+      description: 参数的单位：`AMOUNT` 金额（结算币种最小单位，按元显示与输入）/ `PERCENT` 百分比 / `COUNT` 笔数、家数或风险分（「高风险付款人评分」的 `threshold`） / `DAYS` 天 / `MINUTES` 分钟 / `MULTIPLIER` 倍数 / `POINTS` 百分点。
     MonitoringRuleParam:
       type: object
       additionalProperties: false
@@ -3340,7 +3344,7 @@ components:
         payer:
           allOf:
             - $ref: '#/components/schemas/MonitoringPayer'
-          description: 对象付款人；不涉及付款人的规则不返回本键。
+          description: 对象付款人；不涉及付款人的规则，以及命中的订单没有付款人标识时，不返回本键。
         involvedMerchantCount:
           type: integer
           minimum: 1
@@ -3394,7 +3398,17 @@ components:
               description: 生成时规则的参数（参数键 → 值，金额为结算币种最小单位）。
             computed:
               type: object
-              description: 原因描述要用、又不在 `amount` / `txnCount` / `transactionDate` / `involvedMerchantCount` / `ruleParams` 里的算出数，键随规则：`dormant_reactivation` 为 `gapDays`（休眠天数），`daily_volume_30pct_3d` 为 `streakDays`（连续天数），都是正整数；其余规则不返回本键。
+              additionalProperties: false
+              description: 原因描述要用、又不在 `amount` / `txnCount` / `transactionDate` / `involvedMerchantCount` / `ruleParams` 里的算出数。只有 `dormant_reactivation` 与 `daily_volume_30pct_3d` 两条规则返回本键，各带自己的一项。
+              properties:
+                gapDays:
+                  type: integer
+                  minimum: 1
+                  description: 休眠天数，规则 `dormant_reactivation`。
+                streakDays:
+                  type: integer
+                  minimum: 1
+                  description: 连续天数，规则 `daily_volume_30pct_3d`。
             involvedMerchants:
               type: array
               description: 涉及的商户，笔数与金额按关联交易逐家汇总。有 `merchant` 时它排首位（没有关联交易时笔数、金额为 0），其余按金额降序。

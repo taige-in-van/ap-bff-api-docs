@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.8.0
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -45,6 +45,7 @@ paths:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
         - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/PartnerFilter'
         - $ref: '#/components/parameters/PaymentKeyword'
         - $ref: '#/components/parameters/PaymentStatusFilter'
         - $ref: '#/components/parameters/PaymentMethodFamilyFilter'
@@ -152,6 +153,7 @@ paths:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
         - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/PartnerFilter'
         - $ref: '#/components/parameters/PaymentKeyword'
         - $ref: '#/components/parameters/PaymentStatusFilter'
         - $ref: '#/components/parameters/PaymentMethodFamilyFilter'
@@ -841,6 +843,13 @@ components:
       description: 只看这个商户（订单所属商户）。
       schema:
         $ref: '#/components/schemas/MerchantId'
+    PartnerFilter:
+      name: partnerId
+      in: query
+      required: false
+      description: 只看这个机构名下商户的订单，按商户当前的所属机构。
+      schema:
+        $ref: '#/components/schemas/PartnerId'
     PaymentKeyword:
       name: keyword
       in: query
@@ -1174,6 +1183,8 @@ components:
           $ref: '#/components/schemas/LocalDate'
         merchantId:
           $ref: '#/components/schemas/MerchantId'
+        partnerId:
+          $ref: '#/components/schemas/PartnerId'
         keyword:
           type: string
           minLength: 1
@@ -1778,6 +1789,11 @@ components:
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
+    PartnerId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 机构标识。
     PaymentMethodFamily:
       type: string
       description: 支付方式族（品牌）。
@@ -2059,11 +2075,6 @@ components:
         merchantName:
           type: string
           minLength: 1
-    PartnerId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 机构标识。
     PartnerRef:
       type: object
       additionalProperties: false

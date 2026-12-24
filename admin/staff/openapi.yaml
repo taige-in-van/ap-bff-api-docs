@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 后台账号与角色权限 — 前端契约面
-  version: 2.18.0
+  version: 2.19.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -77,6 +77,13 @@ paths:
           description: 按所属机构。
           schema:
             $ref: '#/components/schemas/PartnerId'
+        - name: headquartersOnly
+          in: query
+          required: false
+          description: 传 `true` 只列 Platform 总部的账号（没有所属机构的），不能与 `partnerId` 同传，同传 → `400`；不传或 `false` 不按此筛。
+          schema:
+            type: boolean
+            default: false
         - name: createdFrom
           in: query
           required: false
@@ -157,7 +164,7 @@ paths:
 
         - `968001` 登录邮箱已被在册的后台账号使用，或是别的账号改走的登录邮箱。
         - `308007` 登录邮箱属于邀请中、待验证或已停用的已有用户；不发邀请、不改动。
-        - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围（传的或带出的）宽于操作者自己的。
+        - `306007` 所给角色里有超出操作者权限边界的；`306009` 数据范围（传的或带出的）宽于操作者自己的，或当前用户有所属机构而没给 `partnerId`、所给的不是本人所属机构或其直接下级机构。
         - `308013` 有所属机构的账号被设成全部商户（传的，或多个角色取最宽后带出的），或给了超级管理员角色。
         - `308010` 登录邮箱属于已删除的后台账号，所给 `partnerId` 与原账号的所属机构不同（含一边是总部）；不改动。
         - `308701` 所给 `partnerId`（登录邮箱属于已删除的后台账号时为原账号的所属机构）不存在或已停用。
@@ -1772,7 +1779,7 @@ components:
           description: 数据范围；不传 = 按角色与所属机构带出。
         partnerId:
           $ref: '#/components/schemas/PartnerId'
-          description: 所属机构：`dataScopeType = partner` 时必填；其他范围可选，不传 = 总部账号。
+          description: 所属机构：`dataScopeType = partner` 或当前用户有所属机构时必填；其他情形可选，不传 = 总部账号。
         loginIpAllowlist:
           $ref: '#/components/schemas/LoginIpAllowlist'
           description: 登录 IP 白名单；不传 = 不限。
