@@ -627,6 +627,8 @@ paths:
       description: |
         自同一生效日起，把路径机构名下的全部归属改为目标销售与目标组织，全部成功或全部不变，返回改写的户数（含子商户）；没有涉及的商户时照常成功、户数 0。涉及的商户不按操作者对商户的当前可见范围过滤。
 
+        **涉及的商户里有代客建档的草稿**：生效日不必是当天；不论生效日是哪天，已发的确认与继续填写链接随之失效，归属申请原因与审核结论清空。作废不成回 `503`、全部不改，可用同一 `Idempotency-Key` 重试。
+
         幂等基准：`Idempotency-Key`。
 
         **什么时候拒绝**（无商户变动）：
@@ -1889,7 +1891,7 @@ components:
       properties:
         salesUserId:
           $ref: '#/components/schemas/UserId'
-          description: 新的归属销售；候选取自 `listSalesOptions`，员工详情转交名下商户时取自 `listStaff`（`headquartersOnly = true`、`status = ACTIVE`）。
+          description: 新的归属销售；候选取自 `listSalesOptions`；在员工详情转交总部员工名下的商户时取自 `listStaff`（`headquartersOnly = true`、`status = ACTIVE`）。
         effectiveDate:
           $ref: '#/components/schemas/LocalDate'
           description: 生效日（系统运营日）：可选未来；可倒签，早于最早可选日 → `308705`。
