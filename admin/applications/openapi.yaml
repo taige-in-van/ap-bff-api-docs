@@ -483,7 +483,7 @@ paths:
         - `308211` 须核验新结算账户的申请（详情 `settlementVerificationRequired = true`）通过时没带 `settlementAccountVerification`。
         - `308206` `settlementAccountVerification.voidChequeFileId` 不是经 `uploadAssistedApplicationFile` 传到该申请上的文件，`details` 指到该字段。
         - `308202` 入驻申请禁入名单命中，`context.blocklistHits` 列出命中项。
-        - `308203` 入驻申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签条件，不能通过，须重新发起确认；有过签署的带 `context.signatureChangedItems` 列出改过的类别，没有差异为空数组。
+        - `308203` 入驻申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签条件，不能通过，须重新发起确认；签署过或免签进过审核的带 `context.signatureChangedItems` 列出改过的类别，没有差异为空数组。
         - `304201` 对非入驻申请要求补料。
         - `400` 不满足 `ApplicationDecision` 及其字段的条件必填与取值约定，或 `missingFields` 含该申请补料方改不了的项（该申请只读的字段、该申请没有的文档位）。
       parameters:
@@ -856,7 +856,7 @@ paths:
       description: |
         生成合同并向 Owner（新建商户首次签署前为联系人邮箱）发一个免登录的确认链接，返回 `signatureExempt = false` 与链接到期时刻。
 
-        子商户与主商户为同一主体、且 Owner 就是主商户的 Owner 时免签：不生成合同、不发链接，申请直接进入审核中（本就在审核中的不变），返回 `signatureExempt = true` 与 `status = UNDER_REVIEW`。
+        子商户与主商户为同一主体、且 Owner 就是主商户的 Owner 时免签：不生成合同、不发链接，申请直接进入审核中（本就在审核中的不变），返回 `signatureExempt = true` 与 `status = UNDER_REVIEW`。申请此前签署过或免签进过审核、之后改了议价条款、结算币种、公司主体或企业法人的不免签，照常发确认链接；改回原值的不算。最近一次确认已签署的申请免签时，签约、费率与结算模式以签署时做好的为准、不重做开通准备，只按申请此刻的门店受理方式写终端与商户 App 两个受理入口。
 
         再次发起会使之前未签的链接失效。申请须为草稿、待补料或审核中；自助入驻的草稿须商户已提交；审核中的须另持 `mrev:application:manage`，商户签完仍是审核中。
 
@@ -866,7 +866,7 @@ paths:
 
         **什么时候拒绝**（都不生成合同、不发链接，申请不变）：
 
-        - `503` 免签时开通准备暂时没做成，或记原因时继续填写链接没能失效；原有确认链接仍有效、原因不记，可原样重试。
+        - `503` 免签时开通准备（最近一次确认已签署的为两个受理入口）暂时没做成，或记原因时继续填写链接没能失效；原有确认链接仍有效、原因不记，可原样重试。
         - `308201` 申请不在草稿、待补料或审核中，或免签进审核前已不再满足免签。
         - `403`·`906003` 当前用户不能改这份申请（谁能改同 `ApplicationSummary.editable`；审核中的照待补料判，另须 `mrev:application:manage`）。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻商户还没提交的草稿。自助入驻的申请已决定或已撤回的回 `308201`。
@@ -1012,14 +1012,14 @@ paths:
       description: |
         由运营代为提交，申请从待补料进入审核中，待补项与补料说明清空。带状态前置，不挂幂等键。
 
-        最近一次确认不是已签署时，先按发起确认的同一判据判免签（子商户与主商户为同一主体、且 Owner 就是主商户的 Owner）：满足的不用签署，直接进入审核中。
+        最近一次确认不是已签署时，先按发起确认的同一判据判免签：满足的不用签署，直接进入审核中。
 
         **什么时候拒绝**（申请都不变）：
 
         - `503` 开通准备暂时没做成；可原样重试。
         - `308201` 申请不在待补料，或免签进审核前已不再满足免签。
         - `403`·`906003` 当前用户不是填写人、不是此刻的归属销售，也不持 `mrev:assisted-onboarding-others:manage`。
-        - `308203` 申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签；可发起确认、商户签署后进入审核。有过签署的带 `context.signatureChangedItems`（现值与签署时相比改过的类别：议价条款、结算币种、公司主体、企业法人），没有差异为空数组；从未签署的不带。
+        - `308203` 申请从未签署，或签署后改过签署关键字段，或签署后又发了确认、商户还没签，且不满足免签；可发起确认、商户签署后进入审核。签署过或免签进过审核的带 `context.signatureChangedItems`（现值与最近那次签署或免签时相比改过的类别：议价条款、结算币种、公司主体、企业法人），没有差异为空数组；两者都没有的不带。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻商户还没提交的草稿。自助入驻的申请已在审核中、已决定或已撤回的回 `308201`；商户已提交的草稿同样回 `308201`（只经发起确认推进）。
         - `304202` 有必填项未填或不合规的字段；`304203` 必传文档不全；`details` 逐项指到缺项（字段路径同 `updateAssistedApplicationStep`）。不分开户来源另判负责人、公司注册资料、预期交易画像与股权结构图，判据与码同 `createApplicationSignatureRequest`。
         - `308202` 申请资料或联系人命中禁入名单，`context.blocklistHits` 列出命中项。
@@ -1207,7 +1207,7 @@ components:
           description: 最近一次决定的时刻；还没决定过不返回本键。
         editable:
           type: boolean
-          description: 当前用户能否改这份申请：代客建档的草稿，是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`，Owner 经继续填写链接提交过的另加此刻的归属销售；自助入驻商户已提交的草稿，是此刻的归属销售，或持该点且数据范围为全部商户时为 `true`；待补料的入驻申请（代客建档与自助入驻都算），是填写人、此刻的归属销售或持该点时为 `true`。仅这几种申请返回。
+          description: 当前用户能否改这份申请：代客建档的草稿，是填写人（建档的后台用户）或持 `mrev:assisted-onboarding-others:manage` 时为 `true`，Owner 经继续填写链接提交过的另加此刻的归属销售；自助入驻商户已提交的草稿，是此刻的归属销售，或持该点且数据范围为全部商户时为 `true`；待补料的入驻申请（代客建档与自助入驻都算），是填写人、此刻的归属销售或持该点时为 `true`；审核中的入驻申请照待补料判，另须 `mrev:application:manage`。仅这几种申请返回。
         bdUserId:
           $ref: '#/components/schemas/UserId'
           description: 商户此刻归属销售的用户 ID；没有归属销售时不返回本键。
@@ -1250,7 +1250,7 @@ components:
               description: 最近一次签署时的结算账户（同主体免签进审核的取首次免签时的账户），通过时核验框据此列原账户、与 `steps.settlement` 的新账户对照；仅入驻申请、`settlementVerificationRequired = true` 且签署时有结算账户时返回。
             sameEntityAsParent:
               type: boolean
-              description: 申请此刻是否与主商户为同一主体、且 Owner 就是主商户的 Owner（为 `true` 时发起确认或代提交会免签）。仅入驻申请、商户是子商户、申请为草稿或待补料时返回。只作预告，提交时服务端重新判定。
+              description: 申请此刻是否与主商户为同一主体、且 Owner 就是主商户的 Owner（为 `true` 时发起确认或代提交会免签，待补料的申请改过签署关键字段的除外）。仅入驻申请、商户是子商户、申请为草稿或待补料时返回。只作预告，提交时服务端重新判定。
             parentMerchant:
               $ref: '#/components/schemas/ApplicationParentMerchant'
               description: 商户的主商户；仅入驻申请、且商户是子商户时返回。带本键时 `contact` 步的 `email` 只读，其余项可改（代客建档与自助入驻的申请都是）；`restricted = false` 时可调 `copyParentMerchantProfile`。
@@ -2544,6 +2544,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -2660,6 +2673,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -2733,7 +2753,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -2771,19 +2791,6 @@ components:
         merchantName:
           type: string
           minLength: 1
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     UserId:
       type: string
       minLength: 1
@@ -3417,7 +3424,13 @@ components:
       description: 受理模式：`in_store` 线下 / `online` 线上。
     EntryPoint:
       type: string
-      description: 入口：`pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API · `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单 · `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书 · `system` 系统发起。
+      description: |
+        入口：
+
+        - `pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API
+        - `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单
+        - `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书
+        - `admin_portal` Platform 代办（只用于退款发起） · `system` 系统发起
       enum:
         - pos
         - merchant_app
@@ -3428,6 +3441,7 @@ components:
         - plugin_shopify
         - plugin_allvalue
         - plugin_allvalue_xhs
+        - admin_portal
         - system
     PepCategory:
       type: string
@@ -3740,6 +3754,7 @@ components:
         | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
         | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
         | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `receipt_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
@@ -3752,6 +3767,7 @@ components:
         - office_photo
         - merchant_logo
         - payment_page_logo
+        - receipt_logo
         - link_banner
         - giftcard_brand_logo
         - product_image

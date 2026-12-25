@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.19.0
+  version: 2.20.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -3804,6 +3804,7 @@ components:
         - MERCHANT_IN_DISPUTE
         - NO_SETTLEMENT_ACCOUNT
         - ACCOUNT_INVALID
+        - CHANNEL_SUB_MERCHANT_ID_INVALID
       description: |
         结算单没装进出款文件的原因：
 
@@ -3814,6 +3815,7 @@ components:
         - `MERCHANT_IN_DISPUTE` 商户有争议中的结算单（不一定是这一张）
         - `NO_SETTLEMENT_ACCOUNT` 商户没有生效的结算账户
         - `ACCOUNT_INVALID` 商户当前生效的结算账户不满足出款文件格式的要求
+        - `CHANNEL_SUB_MERCHANT_ID_INVALID` 由渠道方出款，商户在该通道未解绑的签约里的子商户号不是恰好一个（一个都没有，或有几个不同的）；要改的是服务开通里的子商户号，不是结算账户
     PayoutFileFormat:
       type: string
       enum:
@@ -6283,6 +6285,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -6399,6 +6414,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -6472,7 +6494,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -6516,19 +6538,6 @@ components:
           type: string
           minLength: 1
           description: 通道侧的收单主体号（如服务商商户号）。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     WebUrl:
       type: string
       pattern: ^https?://\S+$
@@ -6749,7 +6758,13 @@ components:
         - wechat_instore
     EntryPoint:
       type: string
-      description: 入口：`pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API · `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单 · `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书 · `system` 系统发起。
+      description: |
+        入口：
+
+        - `pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API
+        - `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单
+        - `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书
+        - `admin_portal` Platform 代办（只用于退款发起） · `system` 系统发起
       enum:
         - pos
         - merchant_app
@@ -6760,6 +6775,7 @@ components:
         - plugin_shopify
         - plugin_allvalue
         - plugin_allvalue_xhs
+        - admin_portal
         - system
   responses:
     AdminBffDefaultError:

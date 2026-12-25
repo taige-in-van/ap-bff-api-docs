@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 风控管理 — 前端契约面
-  version: 2.12.0
+  version: 2.13.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 SPA 消费的风控管理契约：付款人黑名单、被拒订单、商户禁入名单、礼卡客户白名单、交易监控、预期交易画像、付款人画像与风险商户。
+    管理后台 SPA 消费的风控管理契约：付款人黑名单、被拒订单、商户禁入名单、交易监控、预期交易画像、付款人画像与风险商户。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -21,9 +21,6 @@ tags:
   - name: merchant-blocklist
     x-displayName: 商户禁入名单
     description: 禁止入驻的主体与其标识：新增、编辑、解除、列表与详情，冻结或设为高风险后加入。
-  - name: giftcard-customers
-    x-displayName: 礼卡客户白名单
-    description: 按付款人身份查看礼卡风险资料，设或取消白名单。
   - name: monitoring-rules
     x-displayName: 监控规则
     description: 交易监控规则的清单与调整（参数、补充规则启停）。
@@ -853,150 +850,6 @@ paths:
                   updatedBy:
                     userId: usr_b07
                     displayName: Bob Ops
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
-  /giftcard-customers:
-    get:
-      tags:
-        - giftcard-customers
-      operationId: listGiftcardCustomers
-      x-required-privilege: risk:giftcard-customer:view
-      summary: 礼卡客户列表（按身份查，或列白名单客户）
-      description: |
-        按付款人身份查，或列出全部白名单客户，两者至少给一个；分页。从未买过礼卡的付款人风险等级为 `NORMAL`、风险分为 0、不在白名单。按身份查不区分所属应用。
-
-        **什么时候拒绝**：既没给身份、也没传 `whitelisted=true`，或身份只给了一半 → `400`。
-      parameters:
-        - name: identityType
-          in: query
-          required: false
-          description: 身份类型，与 `identityValue` 同给。
-          schema:
-            $ref: '#/components/schemas/GiftcardCustomerIdentityType'
-        - name: identityValue
-          in: query
-          required: false
-          description: 身份值（微信 openid、支付宝付款人标识或邮箱），与 `identityType` 同给；精确匹配、邮箱不分大小写。
-          schema:
-            type: string
-            minLength: 1
-            maxLength: 254
-        - name: whitelisted
-          in: query
-          required: false
-          description: '`true` 只列白名单客户；不传或传 `false` 不按白名单筛。'
-          schema:
-            type: boolean
-        - $ref: '#/components/parameters/PageNum'
-        - $ref: '#/components/parameters/PageSize'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: false
-                required:
-                  - total
-                  - data
-                properties:
-                  total:
-                    type: integer
-                    minimum: 0
-                  data:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/GiftcardCustomer'
-              example:
-                total: 1
-                data:
-                  - payerId: PY20261108000001
-                    identities:
-                      - identityType: EMAIL
-                        identityValue: a@example.com
-                      - identityType: WECHAT
-                        appId: wx3f2a9c0d1e5b7a44
-                        identityValue: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
-                        nickname: Amy
-                    riskLevel: HIGH
-                    riskScore: 85
-                    whitelisted: true
-                    remark: 长期企业采购客户，已核实身份
-                    updatedAt: '2026-11-08T03:30:00Z'
-                    updatedBy:
-                      userId: usr_a91
-                      displayName: Alice Risk
-        default:
-          $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes: []
-  /giftcard-customers/{payerId}/whitelist:
-    parameters:
-      - name: payerId
-        in: path
-        required: true
-        description: 付款人标识，取列表里的 `payerId`。付款人不存在 → `404`。
-        schema:
-          $ref: '#/components/schemas/PayerId'
-    put:
-      tags:
-        - giftcard-customers
-      operationId: updateGiftcardCustomerWhitelist
-      x-required-privilege: risk:giftcard-customer:edit
-      summary: 设或取消礼卡客户白名单
-      description: |
-        只改白名单标记与备注，不改礼卡风险等级与风险分；从未买过礼卡的付款人也可设。
-
-        **全量覆盖**：请求体就是目标本身，`remark` 不给即清空备注。
-
-        **已合并的付款人**：路径给的付款人已并入另一位付款人时，改的是合并后的那一位，响应的 `payerId` 是它。
-
-        标记与备注都和当前相同时照常成功、不改动。按目标值写，不挂幂等键。
-
-        **什么时候拒绝**：`remark` 超长或全为空白 → `400`。
-      parameters:
-        - $ref: '#/components/parameters/CsrfToken'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GiftcardCustomerWhitelistWrite'
-            examples:
-              whitelist:
-                summary: 设为白名单
-                value:
-                  whitelisted: true
-                  remark: 长期企业采购客户，已核实身份
-              unwhitelist:
-                summary: 取消白名单、清空备注
-                value:
-                  whitelisted: false
-      responses:
-        '200':
-          description: 写入后（或本就如此）的礼卡客户资料
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GiftcardCustomer'
-              example:
-                payerId: PY20261108000001
-                identities:
-                  - identityType: EMAIL
-                    identityValue: a@example.com
-                  - identityType: WECHAT
-                    appId: wx3f2a9c0d1e5b7a44
-                    identityValue: oAbC1dEfG2hIjK3lMnO4pQr5sTu6
-                    nickname: Amy
-                riskLevel: HIGH
-                riskScore: 85
-                whitelisted: true
-                remark: 长期企业采购客户，已核实身份
-                updatedAt: '2026-11-08T03:30:00Z'
-                updatedBy:
-                  userId: usr_a91
-                  displayName: Alice Risk
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -3033,100 +2886,6 @@ components:
         created:
           type: boolean
           description: '`true` = 本次新生成；`false` = 该商户已有来源于它的生效名单项，返回的是既有项。'
-    PayerId:
-      type: string
-      minLength: 1
-      maxLength: 32
-      description: 付款人标识。
-    GiftcardCustomerIdentityType:
-      type: string
-      enum:
-        - WECHAT
-        - ALIPAY
-        - EMAIL
-      description: 付款人身份类型：`WECHAT` 微信 / `ALIPAY` 支付宝 / `EMAIL` 邮箱。
-    GiftcardCustomerIdentity:
-      type: object
-      additionalProperties: false
-      required:
-        - identityType
-        - identityValue
-      properties:
-        identityType:
-          $ref: '#/components/schemas/GiftcardCustomerIdentityType'
-        appId:
-          type: string
-          minLength: 1
-          description: 身份所属的应用（微信 / 支付宝 appid）；邮箱不返回本键。
-        identityValue:
-          type: string
-          minLength: 1
-          description: 身份值：微信 openid、支付宝付款人标识或邮箱（已转小写）。
-        nickname:
-          type: string
-          minLength: 1
-          description: 授权时返回的昵称；没有时不返回本键。
-    GiftcardCustomerRiskLevel:
-      type: string
-      enum:
-        - NORMAL
-        - MEDIUM
-        - HIGH
-      description: 礼卡客户风险等级：`NORMAL` 正常 / `MEDIUM` 中 / `HIGH` 高。
-    GiftcardCustomer:
-      type: object
-      additionalProperties: false
-      description: 一位付款人的礼卡风险资料与白名单标记。
-      required:
-        - payerId
-        - identities
-        - riskLevel
-        - riskScore
-        - whitelisted
-      properties:
-        payerId:
-          $ref: '#/components/schemas/PayerId'
-        identities:
-          type: array
-          minItems: 1
-          description: 该付款人的全部身份。
-          items:
-            $ref: '#/components/schemas/GiftcardCustomerIdentity'
-        riskLevel:
-          $ref: '#/components/schemas/GiftcardCustomerRiskLevel'
-        riskScore:
-          type: integer
-          minimum: 0
-          description: 礼卡风险分。
-        whitelisted:
-          type: boolean
-          description: 是否在礼卡客户白名单。
-        remark:
-          type: string
-          minLength: 1
-          description: 白名单备注；没有时不返回本键。
-        updatedAt:
-          $ref: '#/components/schemas/Timestamp'
-          description: 风险资料最近改动时刻；没有风险资料时不返回本键。
-        updatedBy:
-          allOf:
-            - $ref: '#/components/schemas/UserRef'
-          description: 最近维护白名单的人；没有维护过白名单时不返回本键。商户在订单上的处置不改它。
-    GiftcardCustomerWhitelistWrite:
-      type: object
-      additionalProperties: false
-      required:
-        - whitelisted
-      properties:
-        whitelisted:
-          type: boolean
-          description: 是否设为白名单。
-        remark:
-          type: string
-          minLength: 1
-          maxLength: 256
-          pattern: ^[\s\S]*\S[\s\S]*$
-          description: 备注，不能全为空白；不给即清空备注。
     MonitoringRuleCode:
       type: string
       enum:
@@ -3896,6 +3655,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -4019,6 +3791,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -4092,7 +3871,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -4122,19 +3901,6 @@ components:
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     UserId:
       type: string
       minLength: 1
@@ -4179,7 +3945,13 @@ components:
         - auto_debit
     EntryPoint:
       type: string
-      description: 入口：`pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API · `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单 · `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书 · `system` 系统发起。
+      description: |
+        入口：
+
+        - `pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API
+        - `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单
+        - `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书
+        - `admin_portal` Platform 代办（只用于退款发起） · `system` 系统发起
       enum:
         - pos
         - merchant_app
@@ -4190,6 +3962,7 @@ components:
         - plugin_shopify
         - plugin_allvalue
         - plugin_allvalue_xhs
+        - admin_portal
         - system
     PaymentMethod:
       type: string

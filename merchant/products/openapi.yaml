@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 收款产品 — 前端契约面
-  version: 2.9.0
+  version: 2.10.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -683,6 +683,7 @@ paths:
         - 采集项规则见 `buyerInputKeys`，违反 → `409`·`208030`。
         - 政策条款不在本请求里：新链接自动带上商户当前的默认条款。
         - 礼卡：`fulfillmentMode` 创建后不可改；`campaignEndDate` 不早于今天；`bonusTerms` 为 `custom` 时 `bonusNotes` 必填——不满足均为 `400`。
+        - 礼卡：`giftcard.campaignStartDate` 晚于 `campaignEndDate` → `400`。
         - 票务：`eventDate` 不早于今天，否则 `400`。
         - `bannerFileId`、`giftcard.brandLogoFileId`、`product.items[].imageFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`（`details` 逐项指到出问题的那个字段，如 `product.items[1].imageFileId`）。
 
@@ -717,6 +718,7 @@ paths:
                 campaignName: 2026 Christmas Promotion
                 promotionType: discount
                 fulfillmentMode: inventory
+                campaignStartDate: '2026-11-01'
                 campaignEndDate: '2026-12-31'
                 purchaseLimitQuantity: 2
                 purchaseLimitAmount:
@@ -1000,6 +1002,7 @@ paths:
         - 礼卡：切换 `enabled` 会让该活动的限购计数重新开始。
         - `giftcard.campaignEndDate`、`ticket.eventDate` 带了就须不早于今天，否则 `400`；没改期就不带，截止日或活动日已过的链接照常改其他字段。
         - 引用的文件不可用 → `400`·`208040`，同 `createProductLink`。
+        - 礼卡开始日期晚于截止日：请求里两个都给了 → `400`；只改其中一个、与已存的另一个比出现这种情况 → `400`·`904001`（`details` 指到所改的字段）。
 
         已成交的订单不受修改影响。
 
@@ -2096,12 +2099,12 @@ components:
             - $ref: '#/components/schemas/PositiveMoney'
             - type: 'null'
         discountAmount:
-          description: 折扣额，仅 `promotionType=discount`；写侧 `null` 清空，读侧不适用时不返回本键。
+          description: 折扣额，仅 `promotionType=discount`，不为负、小于标价；写侧 `null` 清空，读侧不适用时不返回本键。
           oneOf:
             - $ref: '#/components/schemas/Money'
             - type: 'null'
         bonusAmount:
-          description: 赠卡额，仅 `promotionType=bonus_card`；写侧 `null` 清空，读侧不适用时不返回本键。
+          description: 赠卡额，仅 `promotionType=bonus_card`，大于 0；写侧 `null` 清空，读侧不适用时不返回本键。
           oneOf:
             - $ref: '#/components/schemas/Money'
             - type: 'null'
@@ -2184,6 +2187,11 @@ components:
             - one_time
           readOnly: true
           description: 核销规则，目前只有一次性核销；仅兑换券模式返回，不可提交。
+        campaignStartDate:
+          description: 活动开始日期；所选日当天起可买，`null` 清空、立即可买；不得晚于截止日，否则 `400`。
+          oneOf:
+            - $ref: '#/components/schemas/LocalDate'
+            - type: 'null'
         campaignEndDate:
           allOf:
             - $ref: '#/components/schemas/LocalDate'
@@ -2247,6 +2255,8 @@ components:
       allOf:
         - $ref: '#/components/schemas/GiftcardContentComplete'
         - properties:
+            campaignStartDate:
+              $ref: '#/components/schemas/LocalDate'
             slogan:
               type: string
             purchaseLimitQuantity:
@@ -2955,7 +2965,7 @@ components:
             - RISK_AUDIT_REJECTED
         actor:
           type: string
-          description: 操作主体的显示名；系统动作不返回本键。
+          description: 操作主体的显示名；系统动作不返回本键。Platform 代办的动作显示 `Platform`。
         remark:
           type: string
         notifyRecipient:
@@ -3178,6 +3188,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -3301,6 +3324,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -3374,7 +3404,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -3467,6 +3497,7 @@ components:
         | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
         | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
         | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `receipt_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
@@ -3479,6 +3510,7 @@ components:
         - office_photo
         - merchant_logo
         - payment_page_logo
+        - receipt_logo
         - link_banner
         - giftcard_brand_logo
         - product_image
@@ -3517,19 +3549,6 @@ components:
       format: int32
       minimum: 10001
       description: 系统账单号，商户内递增、从 10001 起；与商户一起唯一定位一张账单。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     PositiveMoney:
       description: 正额金额（amount = 最小币种单位正非零整数字符串、currency 同 Money）；schema 化收口「> 0」。用于「划多少」类输入（资金划转额 / 阈值 / 退款额等），金额方向由具体业务操作表达、不用正负号表示；区别于 Money（可正可负，用于余额 / 分录 / 结算净额 / 回冲等账面值）。
       allOf:
@@ -3638,7 +3657,7 @@ components:
         - blacklist
         - approve
         - remove_blacklist
-      description: '`escalate` 升为高风险 / `blacklist` 加入礼卡购买黑名单（两者同效）/ `approve` 放行（移出黑名单，未发放的恢复发放）/ `remove_blacklist` 移出黑名单。'
+      description: '`escalate` 升为高风险 / `blacklist` 加入礼卡购买黑名单（两者同效）/ `approve` 放行订单（移出黑名单，这笔订单没发放的恢复发放；不是放行付款人）/ `remove_blacklist` 移出黑名单。'
     VoucherNo:
       type: string
       minLength: 1

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.12.8
+  version: 2.15.0
   contact:
     name: 收银台
   description: |
@@ -345,6 +345,9 @@ paths:
                       slogan: Share a warm bowl
                       currency: CAD
                       promotionType: discount
+                      campaignStartDate: '2026-12-01'
+                      supportPhone: EXAMPLE-SUPPORT-PHONE
+                      supportEmail: support@example.com
                       items:
                         - itemId: it_7Gp2cW4zRn8Ld1Sx
                           cardValue:
@@ -871,9 +874,17 @@ paths:
 
         - 店铺码：商户当前不能收这一产品 `108200`；
         - 商品、票务、礼卡的链接已停用或已删除，账单已删除，或商户当前不能收这一产品 `108300`；
-        - 账单已付清 `108301`，已过到期时刻 `108302`；礼卡已过活动截止日 `108303`；
-        - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单 `108309`，付款人或本次填的买家、收件人邮箱在礼卡购买黑名单里 `108325`（不带 `context`，`detail` 不含原因）；
+        - 账单已付清 `108301`，已过到期时刻 `108302`；礼卡还没到开始日期或已过活动截止日 `108303`；
+        - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），要先验证买家邮箱 `108309`，付款人不能购买这张礼卡 `108325`，本次购买要经人工核实 `108329`；
         - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
+
+        `108307`、`108308` 分两种情形：额度是被还没付成的订单占住、它们失效后本次就买得成（张数与累计面值两条都算）时，`context` 带 `limitEarliestReleaseAt`（最早几时释放），认得出付款人的另带 `limitPendingOrderCount`（本付款人有几笔这样的订单）；两项都不带就是真的买满。认不出付款人的，额度由本链接下认不出的付款人合用，占着的可能是别人的订单，只提示有未完成的付款占着额度。
+
+        礼卡的下面三个码不带 `context`，页面按此引导：
+
+        - `108309` 有两种情形。本会话认不出付款人（`acceptanceEnv` 不是 `wechat_internal` / `alipay_internal`，且本会话没有验证过邮箱）：引导验证邮箱（`requestGiftcardEmailOtp`），通过后再发起支付。否则是本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单：引导到「我的订单」完成验证。
+        - `108325`：提示下单失败、请付款人联系客服（客服电话与邮箱的取法同下一条），`detail` 不含原因。
+        - `108329`：提示订单需要人工核实，请付款人联系客服、核实通过后重新下单，放行前再发起仍是本码。客服电话与邮箱取入口的 `giftcard.supportPhone`、`giftcard.supportEmail`，两项都没返回时显示平台客服固定文案。`detail` 是固定文字。
 
         会话还没有订单时，总应付超过单笔上限返回 `409`·`108111`（`context.orderAmountCeiling` 带生效的单笔上限，币种是商户结算币种）：不发起支付，这次尝试记一笔被拒订单，不占用本会话，付款人改了可再发起。
 
@@ -899,6 +910,7 @@ paths:
         - 108308
         - 108309
         - 108325
+        - 108329
       parameters:
         - $ref: '#/components/parameters/AcceptLanguage'
       requestBody:
@@ -1764,6 +1776,18 @@ components:
           allOf:
             - $ref: '#/components/schemas/GiftcardPromotionType'
           description: '`discount` 折扣 · `bonus_card` 买赠（另送一张赠卡）。决定面值档给的是 `listPrice` 与 `discountAmount`，还是 `bonusAmount`。遇到未列出的值按没有促销处理，只显示 `price`。'
+        campaignStartDate:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 开始日期，按商户时区、当天 00:00 起可买；商户没设时不返回本键。
+        supportPhone:
+          type: string
+          maxLength: 32
+          description: 客服电话；没设时不返回本键。与 `supportEmail` 都没返回时，页面显示平台客服固定文案。
+        supportEmail:
+          type: string
+          maxLength: 254
+          description: 客服邮箱；没设时不返回本键。
         items:
           type: array
           maxItems: 10
@@ -1889,13 +1913,15 @@ components:
           enum:
             - ON_SALE
             - SOLD_OUT
+            - NOT_STARTED
           description: |
             这一档此刻能不能买：
 
             - `ON_SALE` 在售；
-            - `SOLD_OUT` 已售罄。
+            - `SOLD_OUT` 已售罄；
+            - `NOT_STARTED` 还没到开始日期。
 
-            遇到未列出的值按不能买处理。
+            先看开始日期（`NOT_STARTED`），到期之后再看余量（`SOLD_OUT`）。遇到未列出的值按不能买处理。
     OrderEntryContent:
       type: object
       description: 这笔订单里付款人需要看到的内容，**都是只读的**。
@@ -2361,7 +2387,7 @@ components:
         payerNote:
           type: string
           minLength: 1
-          description: 付款人在备注项（`sys:notes`）里填的内容；账单取订单上的那份（再次进入复用这笔订单时改为那次填的，见 `createCheckoutPayment`），凭 `resumeCode` 取得的会话同样返回；没填时不返回本键。
+          description: 付款人在备注项（`sys:notes`）里填的内容；账单取订单上的那份（再次进入复用这笔订单时改为那次填的，见 `createCheckoutPayment`），凭 `resumeCode` 取得的会话同样返回；没填时不返回本键。礼卡会话不返回本键：礼卡的 `sys:notes` 是给收件人的留言，不是付款人备注。
         expiresAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
@@ -3021,6 +3047,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -3144,6 +3183,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -3217,7 +3263,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -3246,19 +3292,6 @@ components:
       type: string
       pattern: ^https?://\S+$
       description: http 或 https 绝对地址。平台产出的文件 / 图片 / 付款链接地址与渠道给出的跳转地址共用。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     InvoiceNo:
       type: integer
       format: int32

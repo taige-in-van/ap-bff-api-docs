@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 运维与审计 — 前端契约面
-  version: 2.7.1
+  version: 2.8.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的运维与审计契约：操作审计、通知投递、对外投递、批任务、列表导出留痕。
@@ -147,6 +147,8 @@ paths:
       summary: 一条操作记录的详情（含改动内容）
       description: |
         列表行的字段加改动内容（`changes`）。看得到哪些同 `listAuditEvents`：不在本人数据可见范围内的商户的记录 → `404`。
+
+        两类合规记录另按权限点给：改商户合规结论的记录要持 `mrev:compliance-gate:manage`，交易监控告警处置的记录要持 `risk:monitoring-alert:view`，不持对应点的 → `404`。
       parameters:
         - name: eventId
           in: path
@@ -276,6 +278,95 @@ paths:
                       after:
                         roles:
                           - cashier
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /merchants/{merchantId}/giftcard-campaigns/{linkId}/audit-events:
+    get:
+      tags:
+        - audit-events
+      operationId: listGiftcardCampaignAuditEvents
+      x-required-privilege: hub:campaign:manage
+      summary: 一个礼卡活动的操作记录（活动详情的日志页签，含改动内容）
+      description: |
+        只返回该活动的操作记录，商户在商户后台做的也在内。每条带改动内容（`changes`）。固定按发生时间从新到旧。
+
+        日期范围选填：`from` / `to` 两端一起传或都不传，只传一端、`to` 早于 `from` → `400`；都不传时从最新往前分页。不设最长跨度。
+
+        活动不存在、不属于路径里的商户、不是礼卡，或商户在数据可见范围外 → `404`。
+      parameters:
+        - name: merchantId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/MerchantId'
+        - name: linkId
+          in: path
+          required: true
+          description: 活动标识。
+          schema:
+            $ref: '#/components/schemas/LinkId'
+        - name: from
+          in: query
+          required: false
+          description: 发生日期范围起（含当日）；与 `to` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: to
+          in: query
+          required: false
+          description: 发生日期范围止（含当日）；与 `from` 成对传。
+          schema:
+            $ref: '#/components/schemas/LocalDate'
+        - name: keyword
+          in: query
+          required: false
+          description: 按页面展示出来的文字包含匹配，匹配规则同 `listMerchantAuditEvents` 的同名参数。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - $ref: '#/components/parameters/PageNum'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - total
+                  - data
+                properties:
+                  total:
+                    type: integer
+                    minimum: 0
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditEvent'
+              example:
+                total: 1
+                data:
+                  - eventId: 7e1f4a2b-9c3d-4e5f-8a6b-0c1d2e3f4a5b
+                    occurredAt: '2026-10-20T14:05:12Z'
+                    actorType: admin_user
+                    actor:
+                      userId: usr_a91
+                      displayName: Alice Ops
+                    merchant:
+                      merchantId: mch_8830
+                      merchantName: Pine Tea
+                    action: giftcard_inventory_uploaded
+                    targetType: product_link
+                    targetRef: pl_5501
+                    result: SUCCEEDED
+                    clientIp: 203.0.113.10
+                    changes:
+                      after:
+                        cardCount: 43
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1008,7 +1099,7 @@ components:
             changes:
               type: object
               additionalProperties: true
-              description: 改动内容（改前改后的值、决定备注等），键随动作而定，页面按键值展示。不含密码、密钥等秘密。
+              description: 改动内容（改前改后的值、决定备注等），键随动作而定，页面按键值展示。不含密码、密钥等秘密；微信绑定记录里的 openid 不返回、也不参与搜索。
     NotificationDeliveryId:
       type: string
       minLength: 1
@@ -1428,6 +1519,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -1544,6 +1648,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -1617,7 +1728,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -1642,19 +1753,6 @@ components:
               type: string
               minLength: 1
               description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     UserRef:
       type: object
       additionalProperties: false
@@ -1681,6 +1779,11 @@ components:
         merchantName:
           type: string
           minLength: 1
+    LinkId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 销售链接标识。
   parameters:
     PageNum:
       name: pageNum

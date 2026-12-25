@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.13.0
+  version: 2.14.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -180,7 +180,7 @@ paths:
                 items:
                   - industryCategory: '656'
                     merchantCount: 940
-                  - industryCategory: '292'
+                  - industryCategory: '533'
                     merchantCount: 610
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1233,7 +1233,7 @@ paths:
         **什么时候拒绝**（不建任务）：
 
         - 没有该数据集要的权限点 → `403`。
-        - 交易与清算缺 `from` 或 `to`、`to` 早于 `from`、跨度超过上限（默认 12 个自然月；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
+        - 交易、清算与礼卡销售缺 `from` 或 `to`、`to` 早于 `from`、跨度超过上限（默认 12 个自然月；按 `from` 所在月到 `to` 所在月计，含两端）；其余数据集带了日期 → `400`。
         - `fieldKeys` 为空、有目录外的字段码或重复 → `400`。
         - `fieldKeys` 含字段目录里标敏感的字段，而 `sensitive` 不为 `true` → `400`。
 
@@ -1799,7 +1799,7 @@ components:
               industryCategory:
                 type: string
                 minLength: 1
-                description: 行业大类码（微信行业类目码），如 `656`；名称取 `getReferenceOptions` 的 `industries`。
+                description: 行业大类码（微信行业类目码），如 `656`；名称取 `getReferenceOptions` 的 `industries`，停用的大类查不到名称。
               merchantCount:
                 type: integer
                 minimum: 1
@@ -2663,7 +2663,8 @@ components:
         - TRANSACTIONS
         - SETTLEMENTS
         - SUMMARY
-      description: 数据集：`MERCHANTS` 商户档案 / `SERVICES` 商户服务开通 / `TRANSACTIONS` 交易 / `SETTLEMENTS` 清算 / `SUMMARY` 商户经营汇总。
+        - GIFTCARD_SALES
+      description: 数据集：`MERCHANTS` 商户档案 / `SERVICES` 商户服务开通 / `TRANSACTIONS` 交易 / `SETTLEMENTS` 清算 / `SUMMARY` 商户经营汇总 / `GIFTCARD_SALES` 礼卡销售（日期按付款时间）。
     ExportFormat:
       type: string
       enum:
@@ -2806,7 +2807,7 @@ components:
           $ref: '#/components/schemas/ExportFormat'
         lowPriority:
           type: boolean
-          description: 是否低优先级：交易与清算任务的日期范围跨度超过低优先级阈值（默认 6 个自然月，可配置；跨度按 `from` 所在月到 `to` 所在月计，含两端）为 true，排队时排在其余排队任务之后生成；不选日期的数据集为 false。
+          description: 是否低优先级：交易、清算与礼卡销售任务的日期范围跨度超过低优先级阈值（默认 6 个自然月，可配置；跨度按 `from` 所在月到 `to` 所在月计，含两端）为 true，排队时排在其余排队任务之后生成；不选日期的数据集为 false。
         status:
           $ref: '#/components/schemas/ExportTaskStatus'
         failureReason:
@@ -2889,6 +2890,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -3005,6 +3019,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -3078,7 +3099,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -3105,7 +3126,13 @@ components:
               description: 同上情形，主商户此刻归属销售的姓名；主商户有归属销售就带，没有或取不到姓名时不带。
     EntryPoint:
       type: string
-      description: 入口：`pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API · `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单 · `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书 · `system` 系统发起。
+      description: |
+        入口：
+
+        - `pos` 终端 · `merchant_app` 商户 App · `merchant_portal` 商户后台 · `open_api` 开放 API
+        - `checkout` 收银台页面（店铺码、账单、Product Link） · `channel_inbound` 通道直接推来的订单
+        - `plugin_shopify` Shopify 插件 · `plugin_allvalue` AllValue 插件 · `plugin_allvalue_xhs` AllValue 小红书
+        - `admin_portal` Platform 代办（只用于退款发起） · `system` 系统发起
       enum:
         - pos
         - merchant_app
@@ -3116,6 +3143,7 @@ components:
         - plugin_shopify
         - plugin_allvalue
         - plugin_allvalue_xhs
+        - admin_portal
         - system
     PaymentMethodFamily:
       type: string
@@ -3179,19 +3207,6 @@ components:
         displayName:
           type: string
           minLength: 1
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     NonNegativeMoney:
       description: 不为负的金额（amount = 最小币种单位非负整数字符串、可为 0，currency 同 Money）；schema 化收口「≥ 0」，区别于 PositiveMoney（> 0）与 Money（可正可负）。
       allOf:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.25.0
+  version: 2.26.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -986,11 +986,16 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 为成员代绑微信 — 发起（返回二维码，成员本人扫码）
       description: |
-        为该成员生成商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；成员用本人微信扫码并在微信里确认后建立绑定，该微信同时成为本商户的微信通知接收方，结果用 `pollMerchantMemberWechatBinding` 轮询。
+        为该成员取商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；成员用本人微信扫码并在微信里确认后建立绑定，该微信同时成为本商户的微信通知接收方，结果用 `pollMerchantMemberWechatBinding` 轮询。
 
-        只对已激活（含关户、冻结）商户的成员。二维码默认 24 小时内有效，以返回的 `expiresAt` 为准；每次发起生成新二维码，之前为该成员生成、还没绑成的随即失效，不挂幂等键。
+        `regenerate` 定要不要换新码：
 
-        **什么时候拒绝**：
+        - `false`：在本商户为该成员生成过、没过期也没人扫过的二维码原样再返回，`expiresAt` 不延长；没有这样的（没生成过、已过期、已被扫过，或已被换掉）就生成一张。
+        - `true`：总是生成新的。
+
+        只对已激活（含关户、冻结）商户的成员。二维码默认 24 小时内有效，以返回的 `expiresAt` 为准；每生成一张新的，之前为该成员生成、还没绑成的随即失效。不挂幂等键。
+
+        **什么时候拒绝**（`regenerate` 两种取值都照判）：
 
         - `968003` 该成员已绑定微信。
         - `308313` 该成员同时是后台用户。
@@ -998,6 +1003,14 @@ paths:
         - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MerchantMemberWechatBindingRequest'
+            example:
+              regenerate: false
       responses:
         '200':
           description: 绑定二维码（用 `qrTicket` 轮询 `pollMerchantMemberWechatBinding`）
@@ -2780,6 +2793,15 @@ components:
           $ref: '#/components/schemas/UserId'
         status:
           $ref: '#/components/schemas/MemberAccountStatus'
+    MerchantMemberWechatBindingRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - regenerate
+      properties:
+        regenerate:
+          type: boolean
+          description: 要不要换一张新的二维码。
     MerchantSetting:
       type: object
       additionalProperties: false
@@ -2922,6 +2944,19 @@ components:
           description: 最小币种单位整数的字符串(如 CAD 分 "1050";展示层按币种 minorUnit 换算)。
         currency:
           $ref: '#/components/schemas/Currency'
+    Timestamp:
+      type: string
+      format: date-time
+      description: |
+        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
+
+        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
+        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
+          「出参 Z」是约定、非 schema 可强制)。
+
+        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
+
+        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     BlocklistCategory:
       type: string
       enum:
@@ -3033,6 +3068,13 @@ components:
             purchaseLimit:
               $ref: '#/components/schemas/Money'
               description: 命中限购时该限额的**取值与币种**（**结构化、走本上下文**——提示文案要把数额说出来，付款人才知道还能买多少；把它拼进 `detail` 字符串前端取不出来）。
+            limitPendingOrderCount:
+              type: integer
+              minimum: 1
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+            limitEarliestReleaseAt:
+              $ref: '#/components/schemas/Timestamp'
+              description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
             committedQuantity:
               type: integer
               minimum: 0
@@ -3106,7 +3148,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
@@ -3168,19 +3210,6 @@ components:
         - self_service
         - admin_portal
       description: 开户来源：`self_service` 商户自助注册 / `admin_portal` 管理后台代客建档。
-    Timestamp:
-      type: string
-      format: date-time
-      description: |
-        **瞬时时刻**(RFC 3339 date-time)。in/out 非对称:
-
-        - **响应 MUST UTC `Z`**(如 2026-05-19T14:30:00Z);
-        - **请求/query 入参 MAY 任意合法 offset**,服务端归一 UTC(format: date-time 同时接受 Z 与 offset,
-          「出参 Z」是约定、非 schema 可强制)。
-
-        展示由消费方按本地时区换算(浏览器端即浏览器时区)。
-
-        需要「哪一天」的地方有单独的日期字段(`YYYY-MM-DD`),别拿本类型截出日期来用。
     NonNegativeMoney:
       description: 不为负的金额（amount = 最小币种单位非负整数字符串、可为 0，currency 同 Money）；schema 化收口「≥ 0」，区别于 PositiveMoney（> 0）与 Money（可正可负）。
       allOf:
@@ -3508,6 +3537,7 @@ components:
         | `office_photo` | PNG / JPEG | 默认 2MB（可配置） | 短时效地址 |
         | `merchant_logo` | PNG / JPEG | **512KB（固定上限）** | 长效公开地址 |
         | `payment_page_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
+        | `receipt_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `link_banner` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `giftcard_brand_logo` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
         | `product_image` | PNG / JPEG | 默认 2MB（可配置） | 长效公开地址 |
@@ -3520,6 +3550,7 @@ components:
         - office_photo
         - merchant_logo
         - payment_page_logo
+        - receipt_logo
         - link_banner
         - giftcard_brand_logo
         - product_image
