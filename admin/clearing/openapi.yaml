@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.18.0
+  version: 2.19.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -982,6 +982,7 @@ paths:
                       bankName: Royal Bank of Canada
                       institutionNumber: '003'
                       transitNumber: '12345'
+                      accountNumber: '1009994821'
                       accountNumberLast4: '4821'
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
@@ -1072,6 +1073,7 @@ paths:
                   bankName: Royal Bank of Canada
                   institutionNumber: '003'
                   transitNumber: '12345'
+                  accountNumber: '1009994821'
                   accountNumberLast4: '4821'
                 paymentAmount:
                   amount: '1352000'
@@ -3694,7 +3696,7 @@ components:
           description: 通道是否启用。
     PayoutAccount:
       type: object
-      additionalProperties: false
+      x-parent: true
       description: 出款打入的商户结算账户；账号只给末 4 位。页面按「机构号-Transit-末 4 位」（加拿大 EFT）或「Routing-末 4 位」（美国 ACH）显示。
       required:
         - bankName
@@ -3721,6 +3723,18 @@ components:
           minLength: 1
           maxLength: 4
           description: 账号末 4 位。
+    SettlementPayoutAccount:
+      description: 结算单打入的商户结算账户：在 `PayoutAccount` 上加账号整号。商户详情的清算记录页签显示整号；清算管理的页面只显示末 4 位。
+      allOf:
+        - $ref: '#/components/schemas/PayoutAccount'
+        - type: object
+          required:
+            - accountNumber
+          properties:
+            accountNumber:
+              type: string
+              pattern: ^[0-9]{4,17}$
+              description: 银行账号整号，不要缓存、不要写进日志或埋点。
     ChannelBillStatus:
       type: string
       enum:
@@ -4592,7 +4606,7 @@ components:
         payoutAccount:
           description: 打入账户。已装进出款文件的，是装进那一刻该商户生效的结算账户，之后不随商户换账户而变；待出款、还没装进出款文件的，是该商户当前生效的结算账户，装进文件时以当时生效的为准。商户没有生效的结算账户，或是 0 元结算单时不返回本键。
           allOf:
-            - $ref: '#/components/schemas/PayoutAccount'
+            - $ref: '#/components/schemas/SettlementPayoutAccount'
         disputeReason:
           type: string
           minLength: 1

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.24.0
+  version: 2.25.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -986,7 +986,7 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 为成员代绑微信 — 发起（返回二维码，成员本人扫码）
       description: |
-        为该成员生成商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；成员用本人微信扫码并在微信里确认后建立绑定，结果用 `pollMerchantMemberWechatBinding` 轮询。
+        为该成员生成商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；成员用本人微信扫码并在微信里确认后建立绑定，该微信同时成为本商户的微信通知接收方，结果用 `pollMerchantMemberWechatBinding` 轮询。
 
         只对已激活（含关户、冻结）商户的成员。每次发起生成新二维码，不挂幂等键。
 
@@ -1022,7 +1022,7 @@ paths:
       x-required-privilege: mops:member:manage
       summary: 解绑成员的微信登录
       description: |
-        解除该成员的微信登录绑定（全局生效），此后不能再用该微信扫码登录（商户后台）。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
+        解除该成员的微信登录绑定（全局生效），此后不能再用该微信扫码登录（商户后台）。同一微信同时从本商户的微信通知接收方里移除。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
 
         **什么时候拒绝**：
 
@@ -2197,6 +2197,16 @@ components:
         referredBy:
           type: string
           minLength: 1
+        monerisMid:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 推荐方是 Moneris 时填的 Moneris 商户号。
+        monerisManagerName:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 推荐方是 Moneris 时填的 Moneris 销售名称。
         industryCategory:
           type: string
           minLength: 1

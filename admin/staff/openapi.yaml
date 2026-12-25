@@ -1595,17 +1595,6 @@ components:
       minLength: 1
       maxLength: 128
       description: 权限点 `模块:资源:动作`。
-    RoleName:
-      type: string
-      minLength: 1
-      maxLength: 64
-      description: 角色名。
-    RoleCode:
-      type: string
-      minLength: 1
-      maxLength: 64
-      readOnly: true
-      description: 角色码，固定、不随改名变。预置角色的码 = 权限点登记表的角色键（如超级管理员）；自定义角色由服务分配。
     StaffStatus:
       type: string
       enum:
@@ -1636,20 +1625,6 @@ components:
         有所属机构的账号不能是 `all`（`308013`）。
 
         范围宽窄：`all` 最宽；`partner` 窄于 `all`，操作者是 `partner` 的给他人设 `partner` 时，对方所属机构须为操作者所属机构或其直接下级机构；`own_merchants` 最窄，操作者是 `own_merchants` 的只能给人设 `own_merchants`；不满足 → `403`·`306009`。
-    RoleRef:
-      type: object
-      additionalProperties: false
-      required:
-        - roleId
-        - roleCode
-        - name
-      properties:
-        roleId:
-          $ref: '#/components/schemas/RoleId'
-        roleCode:
-          $ref: '#/components/schemas/RoleCode'
-        name:
-          $ref: '#/components/schemas/RoleName'
     StaffTimeZone:
       type: string
       minLength: 1
@@ -2454,6 +2429,32 @@ components:
       minLength: 1
       maxLength: 32
       description: 角色标识。
+    RoleCode:
+      type: string
+      minLength: 1
+      maxLength: 64
+      readOnly: true
+      description: 角色码，固定、不随改名变。预置角色的码 = 权限点登记表的角色键（如超级管理员）；自定义角色由服务分配。
+    RoleName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 角色名。
+    RoleRef:
+      type: object
+      additionalProperties: false
+      description: 一个管理后台角色的标识、角色码与名称。
+      required:
+        - roleId
+        - roleCode
+        - name
+      properties:
+        roleId:
+          $ref: '#/components/schemas/RoleId'
+        roleCode:
+          $ref: '#/components/schemas/RoleCode'
+        name:
+          $ref: '#/components/schemas/RoleName'
     PartnerRef:
       type: object
       additionalProperties: false

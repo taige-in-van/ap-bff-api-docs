@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 机构与分润 — 前端契约面
-  version: 2.6.0
+  version: 2.7.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -719,6 +719,10 @@ paths:
                   - userId: usr_b07
                     displayName: Bob BD
                     email: bob@example.com
+                    roles:
+                      - roleId: role_b01
+                        roleCode: 销售
+                        name: 销售
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1957,12 +1961,19 @@ components:
       required:
         - userId
         - displayName
+        - roles
       properties:
         userId:
           $ref: '#/components/schemas/UserId'
         displayName:
           type: string
           minLength: 1
+        roles:
+          type: array
+          minItems: 1
+          description: 该账号所持的全部管理后台角色，与后台账号列表里的一致。
+          items:
+            $ref: '#/components/schemas/RoleRef'
         email:
           type: string
           format: email
@@ -2639,6 +2650,37 @@ components:
       minLength: 1
       maxLength: 32
       description: 商户标识（平台内部 id，不是对外商户码）。
+    RoleId:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 角色标识。
+    RoleCode:
+      type: string
+      minLength: 1
+      maxLength: 64
+      readOnly: true
+      description: 角色码，固定、不随改名变。预置角色的码 = 权限点登记表的角色键（如超级管理员）；自定义角色由服务分配。
+    RoleName:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 角色名。
+    RoleRef:
+      type: object
+      additionalProperties: false
+      description: 一个管理后台角色的标识、角色码与名称。
+      required:
+        - roleId
+        - roleCode
+        - name
+      properties:
+        roleId:
+          $ref: '#/components/schemas/RoleId'
+        roleCode:
+          $ref: '#/components/schemas/RoleCode'
+        name:
+          $ref: '#/components/schemas/RoleName'
     MerchantBrief:
       type: object
       additionalProperties: false
