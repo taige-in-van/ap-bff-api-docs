@@ -1648,8 +1648,8 @@ paths:
       description: |
         请求体与 `getMerchantInfo` 返回的 `payInfo` 同形。与商户后台收款页设置是同一份设置；小费是商户级的，终端收款也用同一份。成功时 `data` 为 `null`。
 
-        - `user_info_switch`、`remark_switch`：两键合起来看作一个开关，两者都为 `true` 才算开。合起来的值与当前读回的合起来的值相同时，收款页的姓名、手机号、备注三项不动；从关拨到开，三项里缺的按系统目录加回，目录里已停用的跳过、不报错；从开拨到关，三项都去掉，三项里有必填的则整次拒绝（见下）。读回的取值见 `PaySettingInfo`。
-        - `user_input_title`：商户自定义的填写项，JSON 数组文本，如 `[{"title":"Table No."}]`；每项标题不超过 10 个字符，都是非必填。带了本键（含空数组）时，按所带的整份替换，空数组即清空。不带本键时：上面的开关没拨动，自定义填写项不动；从开拨到关，自定义填写项一并清空；从关拨到开，自定义填写项不动。
+        - `user_info_switch`、`remark_switch`：两键合起来看作一个开关，两者都为 `true` 才算开。合起来的值与当前读回的合起来的值相同时，收款页的填写项不动；从关拨到开，收款页开始收填写项，姓名、手机号、备注里缺的按系统目录加回，目录里已停用的跳过、不报错；从开拨到关，收款页不再收任何填写项，已配的都保留，姓名、手机号、备注里有必填的则整次拒绝（见下）。读回的取值见 `PaySettingInfo`。
+        - `user_input_title`：商户自定义的填写项，JSON 数组文本，如 `[{"title":"Table No."}]`；每项标题不超过 10 个字符，都是非必填。带了本键（含空数组）时，按所带的整份替换，空数组即清空。不带本键时，自定义填写项不动。
         - `tip_switch`、`tip_preset_value`：小费开关与三档预设百分比。`tip_preset_value` 是三个 0 到 30 的整数，半角逗号分隔，如 `10,15,20`；`tip_switch` 为 `false` 时不看它。
         - `note`：收款页上的提示语；空串或不带表示不设。
         - `full_pay_switch`、`child_refund_switch`、`mch_refund_switch`、`remarks_are_required` 收下不用。
@@ -4853,16 +4853,16 @@ components:
       properties:
         user_info_switch:
           type: boolean
-          description: 收款页是否向付款人收姓名与手机号：两项都在为 `true`，系统目录里已停用的项不看。保存时与 `remark_switch` 合起来看，见 `updatePaymentPageSettings`
+          description: 收款页是否向付款人收姓名与手机号：填写项开着且两项都在为 `true`，系统目录里已停用的项不看。保存时与 `remark_switch` 合起来看，见 `updatePaymentPageSettings`
         remark_switch:
           type: boolean
-          description: 收款页是否有备注栏：备注在为 `true`，系统目录里已停用的项不看。保存时与 `user_info_switch` 合起来看，见 `updatePaymentPageSettings`
+          description: 收款页是否有备注栏：填写项开着且备注在为 `true`，系统目录里已停用的项不看。保存时与 `user_info_switch` 合起来看，见 `updatePaymentPageSettings`
         remarks_are_required:
           type: boolean
           description: 恒为 `false`。保存时收下不用
         user_input_title:
           type: string
-          description: 商户自定义的填写项，JSON 数组文本，如 `[{"title":"Table No."}]`；没有时为 `[]`
+          description: 商户自定义的填写项，JSON 数组文本，如 `[{"title":"Table No."}]`；没有时为 `[]`；收款页的填写项关着时照样返回已配的
         tip_switch:
           type: boolean
           description: 是否开启小费

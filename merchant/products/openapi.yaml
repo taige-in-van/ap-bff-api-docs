@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 收款产品 — 前端契约面
-  version: 2.8.9
+  version: 2.9.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -98,6 +98,7 @@ paths:
               example:
                 logoUrl: https://cdn.example.com/core/payment-page-logo/2026/08/4e7a2c18b93d40f5a06c8b1e57d29f43.png
                 logoCustomized: true
+                payerInputsEnabled: true
                 payerInputs:
                   - key: sys:name
                     label: 姓名
@@ -144,7 +145,7 @@ paths:
         保存店铺码收款页设置与商户小费配置，只提交要改的。
 
         - 带了 `checkoutOptions` 时，空数组按字段校验 → `400`·`904001`；整组里至少要有一项已开通（`listCheckoutOptions` 里 `opened` 为 true），相对已保存的集合新加的项也须已开通，否则 → `409`·`208007`；已选着、后来停用的项可以原样保留。
-        - 带了 `payerInputKeys` 时规则见该字段，违反 → `409`·`208030`。
+        - 带了 `payerInputKeys` 或 `payerInputsEnabled` 时规则见各字段，违反 → `409`·`208030`。
         - `logoFileId` 引用的文件不存在、不是本商户上传的或用途不符 → `400`·`208040`（`details` 指到 `logoFileId`）。
         - 商户还没激活、还没有收款页设置 → `404`。
         - 收款页设置与商户小费全部校验通过才写入；返回失败时原样重发同一请求体即可。
@@ -1869,6 +1870,7 @@ components:
       description: 店铺码收款页设置 + 商户小费配置。
       required:
         - logoCustomized
+        - payerInputsEnabled
         - payerInputs
         - addablePayerInputs
         - inputLimit
@@ -1881,9 +1883,12 @@ components:
         logoCustomized:
           type: boolean
           description: 是否设了收款页自己的 Logo。
+        payerInputsEnabled:
+          type: boolean
+          description: 是否向付款人收采集项。`payerInputs` 为空时恒为 `false`；为 `false` 时付款人页面不出采集项，`payerInputs` 仍返回已配的项。
         payerInputs:
           type: array
-          description: 收款页向付款人收的全部采集项，系统项与商户自撰项在同一个列表里，按 `system` / `mandatory` 区分。合计不超过 `inputLimit` 项，每条自撰标题 ≤ 10 字符。空数组 = 不采集。
+          description: 已配的全部采集项，系统项与商户自撰项在同一个列表里，按 `system` / `mandatory` 区分。合计不超过 `inputLimit` 项，每条自撰标题 ≤ 10 字符。空数组 = 一项都没配。
           items:
             $ref: '#/components/schemas/InfoFieldEntry'
         addablePayerInputs:
@@ -1915,10 +1920,13 @@ components:
             - $ref: '#/components/schemas/FileId'
             - type: 'null'
           description: '`uploadPaymentPageLogoFile` 返回的 `fileId` = 换 Logo；`null` = 移除（回到商户 Logo）。'
+        payerInputsEnabled:
+          type: boolean
+          description: 开启或关闭采集；关闭只停止采集，已配的项保留。保存后的列表里有必填项时不能关闭 → `409`·`208030`。不带 = 不改。
         payerInputKeys:
           type: array
           description: |
-            保存后的采集项，按 `key` 给全：读回来的 `payerInputs` 里要留的项放它的 `key`，删掉的不放，要加入的系统项放它在 `addablePayerInputs` 里的 `key`，新加的自撰项放它的标题。空数组 = 不采集。
+            保存后的采集项，按 `key` 给全：读回来的 `payerInputs` 里要留的项放它的 `key`，删掉的不放，要加入的系统项放它在 `addablePayerInputs` 里的 `key`，新加的自撰项放它的标题。空数组 = 一项都不留。
 
             必填项一个都不能少，`sys:` 开头的键须取自读回来的 `payerInputs` 或 `addablePayerInputs`，自撰标题不能以 `sys:` 开头、去首尾空格后不能重复，违反 → `409`·`208030`。系统项的文案与必填性以服务端为准（已在列表里的按已存的，新加入的按系统目录当前的），这里只表达留不留、加不加入。合计不超过 `inputLimit` 项，超出 `400`；每条自撰标题不超过 10 字符，超出 `400`。顺序即付款人页面的展示顺序。
           items:
@@ -3366,7 +3374,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:

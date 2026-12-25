@@ -30,7 +30,7 @@ paths:
       description: |
         凭二维码里的 `scanToken` 定位挑战，`302` 跳微信静默网页授权（`snsapi_base`）。每次落地换发新的一次性 `state`，之前发出的随即失效。
 
-        **失败也是跳转**：`scanToken` 无效或对不上 → `302` 到微信确认页、fragment 带 `#failure=INVALID`；挑战已过期或已被认领 → fragment 带 `#failure=EXPIRED`。不向浏览器返回错误体。
+        **失败也是跳转**：`scanToken` 无效或对不上 → `302` 到微信确认页、fragment 带 `#failure=INVALID`；挑战已过期、已作废（之后又为同一用户重新发起了绑定，或已替该用户解绑）或已被认领 → fragment 带 `#failure=EXPIRED`。不向浏览器返回错误体。
       parameters:
         - name: scanToken
           in: path
@@ -58,7 +58,7 @@ paths:
         **扫码落地那次**：`state` 随即作废；换得扫码人的外部账号身份并按挑战用途做预检，fragment 有两种形态：
 
         - `#confirmationToken=…`：成功换得身份；预检未过时，微信确认页经 `getWechatConfirmation` 拿到 `state = FAILED` 与原因码。
-        - `#failure=EXPIRED`：挑战已过期，或同一 `state` 的并发回调里落后的那一次；`#failure=INVALID`：`state` 缺失、格式不符、对不上，或已用过、已被换掉；`#failure=DENIED`：回跳没有 `code`（用户在微信里拒绝了授权），本次 `state` 作废，挑战不推进，同一二维码可重新扫码；`#failure=UNAVAILABLE`：换外部账号身份失败（微信返回错误或不可达），或预检出现系统异常（含登录准入回调超时或出错），不出确认入口、不签发、不写登录流水，页面提示稍后再试；本次 `state` 作废，挑战回到未扫，同一张二维码可以直接重扫。
+        - `#failure=EXPIRED`：挑战已过期或已作废，或同一 `state` 的并发回调里落后的那一次；`#failure=INVALID`：`state` 缺失、格式不符、对不上，或已用过、已被换掉；`#failure=DENIED`：回跳没有 `code`（用户在微信里拒绝了授权），本次 `state` 作废，挑战不推进，同一二维码可重新扫码；`#failure=UNAVAILABLE`：换外部账号身份失败（微信返回错误或不可达），或预检出现系统异常（含登录准入回调超时或出错），不出确认入口、不签发、不写登录流水，页面提示稍后再试；本次 `state` 作废，挑战回到未扫，同一张二维码可以直接重扫。
 
         **资料授权那次**：`state` 一到即作废，不论结果。取得资料时更新该微信的展示资料，取不到不报错、保留原有展示，结果不受影响。无论是否取得资料，都换发新的 `confirmationToken`、之前的随即失效，`302` 到微信确认页 `#confirmationToken=…`，页面读上下文渲染已落定的结果态。`state` 已用过、已被换掉或对不上时回 `#failure=INVALID`；同一 `state` 的并发回调里落后的那一次回 `#failure=EXPIRED`，且不换发 `confirmationToken`。
       parameters:
@@ -90,7 +90,7 @@ paths:
       description: |
         微信确认页凭请求头里的 `confirmationToken` 取本次挑战的确认上下文，按 `state` 渲染。
 
-        同一 `confirmationToken` 可多次读取：挑战已有决定（确认、确认后落败或取消）就一直返回该结果态，过了 `expiresAt` 也不改成 `EXPIRED`；还没决定的挑战（含预检未过）过了 `expiresAt` 返回 `EXPIRED`。本 op 只读确认上下文，拿不到发起方查询的结果。
+        同一 `confirmationToken` 可多次读取：挑战已有决定（确认、确认后落败或取消）就一直返回该结果态，过了 `expiresAt` 也不改成 `EXPIRED`；还没决定的挑战（含预检未过）过了 `expiresAt` 或已作废的返回 `EXPIRED`。本 op 只读确认上下文，拿不到发起方查询的结果。
 
         确认成功后资料授权已发起、回跳还没到时（如用户在授权框点了取消后刷新页面），另返回 `profileAuthorizationUrl`：每次读取都换一个新地址、之前的地址随即失效，有效期不随读取延长；页面可据此再次发起资料授权，或直接关闭。
 
@@ -134,7 +134,7 @@ paths:
 
         确认后裁决落败（登录时访问资格已失效或本后台已关闭微信登录；绑定时目标账号已失效或微信已被其他用户占用）→ `200` 且 `result = FAILED`、带 `failReason`，只给扫码本人看。
 
-        **什么时候拒绝**：只有材料对不上才拒绝 → `966002`。材料对得上但挑战不在 `PENDING_DECISION` 时不推进，按现状回 `200`：已有决定 → 回放首次结果，过了 `expiresAt` 也一样；还没决定且已过 `expiresAt`（含预检未过）→ `result = EXPIRED`；预检未过、尚未过期 → `result = FAILED` + 预检时的 `failReason`。
+        **什么时候拒绝**：只有材料对不上才拒绝 → `966002`。材料对得上但挑战不在 `PENDING_DECISION` 时不推进，按现状回 `200`：已有决定 → 回放首次结果，过了 `expiresAt` 也一样；还没决定且已过 `expiresAt` 或已作废（含预检未过）→ `result = EXPIRED`；预检未过、尚未过期也未作废 → `result = FAILED` + 预检时的 `failReason`。
       security:
         - confirmationToken: []
       x-error-codes:
@@ -542,7 +542,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.20.0
+  version: 2.22.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -505,7 +505,7 @@ paths:
       tags:
         - channels
       operationId: connectMerchantCardAcquirer
-      x-required-privilege: chcfg:channel:manage
+      x-required-privilege: session
       summary: 绑定、更换信用卡通道或改 3DS
       description: |
         把商户的信用卡落到 `acquirer` 指定的那家，即时生效；两家二选一，绑上一家，另一家即解绑。
@@ -516,10 +516,14 @@ paths:
 
         置值写，不挂幂等键，重发结果不变。
 
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:channel:manage`。
+        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+
         **什么时候拒绝**：
 
         - 缺了必须带的凭据子对象、带了另一家的凭据子对象、凭据格式不合、这家不在读接口返回的列表里 → `400`。
-        - 商户的入驻申请在审核中 → `308314`。
         - 这家卡通道的出款方式与该商户已有签约不一致，或通道未就绪 → `308410`，原来的绑定不变。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -549,18 +553,20 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308314
         - 308410
     delete:
       tags:
         - channels
       operationId: disconnectMerchantCardAcquirer
-      x-required-privilege: chcfg:channel:manage
+      x-required-privilege: session
       summary: 解绑信用卡通道
       description: |
         解绑商户当前在用的信用卡通道，即时生效；没有在用的同样返回 `204`。解绑后再绑须重新带凭据。
 
-        **什么时候拒绝**：商户的入驻申请在审核中 → `308314`。
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:channel:manage`。
+        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -568,8 +574,7 @@ paths:
           description: 已解绑
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 308314
+      x-error-codes: []
   /merchants/{merchantId}/entry-points:
     parameters:
       - $ref: '#/components/parameters/MerchantIdPath'
@@ -1244,6 +1249,7 @@ paths:
               example:
                 logoUrl: https://cdn.example.com/core/payment-page-logo/2026/08/4e7a2c18b93d40f5a06c8b1e57d29f43.png
                 logoCustomized: true
+                payerInputsEnabled: true
                 payerInputs:
                   - key: sys:name
                     label: 姓名
@@ -1287,7 +1293,7 @@ paths:
       x-required-privilege: chcfg:setting:edit
       summary: 代配店铺码收款页
       description: |
-        **全量覆盖**：采集项、说明、支付方式三项都要传；`logoFileId` 不带 = 不换。
+        **全量覆盖**：采集项、说明、支付方式三项都要传；`logoFileId`、`payerInputsEnabled` 不带 = 不改。
 
         - `logoFileId`：先用 `uploadMerchantPaymentPageLogoFile` 上传取得；`null` = 移除收款页自己的 Logo，之后付款人看到商户 Logo。
         - `payerInputKeys`：保存后的采集项，按 `key` 给全（要留的与要加入的系统项放其 `key`，新加的自撰项放标题），合计不超过 `inputLimit` 项，顺序即付款人页面的展示顺序；系统项的文案与必填性以服务端为准。
@@ -1299,7 +1305,7 @@ paths:
 
         - `308206` `logoFileId` 引用的文件不可用（不存在、不是本商户的，或用途不符）。
         - `308411` 新加的支付方式在该商户下未开通，或整组里没有一项已开通。
-        - `308412` 采集项缺了必填项、带了既不在 `payerInputs` 也不在 `addablePayerInputs` 里的 `sys:` 键，或自撰标题以 `sys:` 开头、去首尾空格后重复。
+        - `308412` 采集项缺了必填项、带了既不在 `payerInputs` 也不在 `addablePayerInputs` 里的 `sys:` 键，自撰标题以 `sys:` 开头、去首尾空格后重复，或列表里有必填项而关闭采集。
         - 项数或标题长度超限、`checkoutOptions` 为空 → `400`，`details` 定位字段。
         - 商户还没激活、还没有收款页设置 → `404`。
       parameters:
@@ -3841,6 +3847,7 @@ components:
       description: 店铺码收款页设置（各个码共用一份）。
       required:
         - logoCustomized
+        - payerInputsEnabled
         - payerInputs
         - addablePayerInputs
         - inputLimit
@@ -3853,9 +3860,12 @@ components:
         logoCustomized:
           type: boolean
           description: 收款页是否设了自己的 Logo；为否时 `logoUrl` 是商户 Logo。
+        payerInputsEnabled:
+          type: boolean
+          description: 是否向付款人收采集项。`payerInputs` 为空时恒为 `false`；为 `false` 时付款人页面不出采集项，`payerInputs` 仍返回已配的项。
         payerInputs:
           type: array
-          description: 向付款人收的采集项；空数组 = 不采集。
+          description: 已配的采集项；空数组 = 一项都没配。
           items:
             $ref: '#/components/schemas/PayerInputEntry'
         addablePayerInputs:
@@ -3894,9 +3904,12 @@ components:
             - $ref: '#/components/schemas/FileId'
             - type: 'null'
           description: '`uploadMerchantPaymentPageLogoFile` 返回的 `fileId`；`null` = 移除；不带 = 不换。'
+        payerInputsEnabled:
+          type: boolean
+          description: 开启或关闭采集；关闭只停止采集，已配的项保留。保存后的列表里有必填项时不能关闭 → `308412`。不带 = 不改。
         payerInputKeys:
           type: array
-          description: 保存后的采集项的键（可含要加入的系统项），顺序即展示顺序；空数组 = 不采集。
+          description: 保存后的采集项的键（可含要加入的系统项），顺序即展示顺序；空数组 = 一项都不留。
           items:
             $ref: '#/components/schemas/PayerInputKey'
         description:
@@ -5108,7 +5121,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，签署后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。有过签署的带，从未签署不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
