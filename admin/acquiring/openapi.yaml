@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.26.0
+  version: 2.27.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -33,7 +33,7 @@ tags:
     description: 店铺码、账单与链接只读。
   - name: devices
     x-displayName: 设备
-    description: 商户设备（含已解绑）与日志，停用 / 启用与释放。
+    description: 商户设备与日志，停用 / 启用与释放。
   - name: developer
     x-displayName: 开发接入
     description: 对接用商户号、开放 API 入口开关态与重置 API 凭证。
@@ -1704,8 +1704,8 @@ paths:
         - devices
       operationId: listMerchantDevices
       x-required-privilege: chcfg:config:view
-      summary: 商户设备（含已解绑）
-      description: 该商户名下的设备，含已解绑的；新入册在前。
+      summary: 商户设备
+      description: 该商户名下的设备，新入册在前；不带 `status` 时各状态都返回。
       parameters:
         - name: status
           in: query
@@ -1976,7 +1976,7 @@ paths:
       description: |
         全部台账行，已删除的不列；平台级，不按数据可见范围过滤。
 
-        - 最近活跃时刻与 App 版本取该序列号在设备注册表里最近一次接入的设备，没接入过不返回。
+        - 最近活跃时刻取该序列号在设备注册表里最近一次接入的设备，没接入过不返回。
         - 筛选条件之间取交集。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
@@ -1990,6 +1990,18 @@ paths:
           description: 按产品。
           schema:
             $ref: '#/components/schemas/DeviceProductId'
+        - name: productVariant
+          in: query
+          required: false
+          description: 按产品与型号成对，可多选：每项写 `<deviceProductId>:<deviceVariant>`；只写 `<deviceProductId>` 为该产品没选型号的设备。取值来自 `listDeviceProducts` 的 `models`、`inventoryModels` 与 `hasInventoryWithoutModel`。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 97
         - name: deviceVariant
           in: query
           required: false
@@ -2186,6 +2198,18 @@ paths:
           description: 按产品。
           schema:
             $ref: '#/components/schemas/DeviceProductId'
+        - name: productVariant
+          in: query
+          required: false
+          description: 按产品与型号成对，可多选，写法同 `listDeviceInventory`。
+          style: form
+          explode: true
+          schema:
+            type: array
+            items:
+              type: string
+              minLength: 1
+              maxLength: 97
         - name: deviceVariant
           in: query
           required: false
@@ -2704,7 +2728,7 @@ paths:
       x-required-privilege: session
       summary: 设备产品目录
       description: |
-        全部设备产品（含停用的，不含已删除的），按建立时间、先建的在前，各带台账合计：使用商户数、台账总数、已绑定数、可用库存数（库存中且机况不是故障、报废）、待升级台数。
+        全部设备产品（含停用的，不含已删除的），按建立时间、先建的在前，各带台账合计：使用商户数、台账总数、已绑定数、可用库存数（库存中且机况不是故障、报废）、待升级台数，以及名下台账设备已有的型号。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
@@ -2744,6 +2768,11 @@ paths:
                     boundCount: 30
                     availableStockCount: 8
                     upgradePendingCount: 3
+                    marketVersionTracked: true
+                    inventoryModels:
+                      - P2
+                      - P2 Pro
+                    hasInventoryWithoutModel: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -2907,7 +2936,7 @@ paths:
                         latestAppVersion:
                           type: string
                           minLength: 1
-                          description: 这些设备里最新的 App 版本；都没报过不返回本键。
+                          description: 这些设备里最新的 App 版本；都没有不返回本键。
                         updatedAt:
                           $ref: '#/components/schemas/Timestamp'
                           description: 这些台账行里最近一次改动的时刻。
@@ -4527,7 +4556,13 @@ components:
         appVersion:
           type: string
           minLength: 1
-          description: 该序列号最近一次接入的设备报的 App 版本；没报过不返回本键。
+          maxLength: 32
+          description: App 版本：入库时带入，此后随设备上报与页面写回更新；没有不返回本键。
+        usdAppVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: 美金版 App 的版本，只商米设备有；没有不返回本键。
         stockedInAt:
           $ref: '#/components/schemas/Timestamp'
           description: 最近一次入库或重新入库的时刻；没经过库存不返回本键。
@@ -4612,6 +4647,12 @@ components:
       properties:
         deviceProductId:
           $ref: '#/components/schemas/DeviceProductId'
+        productVariant:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 97
         deviceVariant:
           type: array
           items:
@@ -4822,6 +4863,16 @@ components:
             - 'null'
           minLength: 1
           maxLength: 512
+        appVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: App 版本；页面查到这台设备当前的版本后写回。
+        usdAppVersion:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: 美金版 App 的版本，写法同上。
         location:
           $ref: '#/components/schemas/DeviceLocation'
         condition:
@@ -4872,6 +4923,9 @@ components:
         - boundCount
         - availableStockCount
         - upgradePendingCount
+        - marketVersionTracked
+        - inventoryModels
+        - hasInventoryWithoutModel
       properties:
         deviceProductId:
           $ref: '#/components/schemas/DeviceProductId'
@@ -4934,7 +4988,20 @@ components:
         upgradePendingCount:
           type: integer
           minimum: 0
-          description: 待升级台数：该产品台账设备里 App 版本低于 `currentAppVersion` 的台数，不论台账状态，没报过版本的不计；没设 `currentAppVersion` 为 0。
+          description: 待升级台数：该产品台账设备里 App 版本低于 `currentAppVersion` 的台数，不论台账状态，没有版本的不计；没设 `currentAppVersion` 为 0。
+        marketVersionTracked:
+          type: boolean
+          description: 当前 App 版本是否跟随应用市场；收到过应用市场版本即为 `true`。
+        inventoryModels:
+          type: array
+          description: 名下台账设备已有的型号，去重、按名称排序；没有为空数组。
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+        hasInventoryWithoutModel:
+          type: boolean
+          description: 名下有没有没选型号的台账设备。
     DeviceProductWrite:
       type: object
       additionalProperties: false
@@ -5331,7 +5398,7 @@ components:
                 $ref: '#/components/schemas/MerchantCode'
             signatureChangedItems:
               type: array
-              description: 入驻申请须重签而被拒代提交或通过时，最近一次签署或免签之后改过的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；现值与签署基线相比没有差异（如改了又改回原值）的为空数组，页面只说须重签。
+              description: 入驻申请须重签而被拒代提交或通过时，现值与最近一次签署或免签时不同的签署关键字段类别（每类至多出现一次）：`feeTerms` 议价条款（所选支付方式、所选方式上的条款或手续费结算模式）/ `settleCurrency` 结算币种 / `entity` 公司主体（法定名或注册号）/ `primaryPrincipal` 企业法人（主要负责人的姓名、证件类型与号码、出生日期、持股比例，或换了一位）；页面据此在重签框列出类别。签署过或免签进过审核的带，两者都没有的不带；比不出差异的（如凭免签进审核后与主商户不再同主体）为空数组，页面只说须重签。
               items:
                 type: string
                 enum:
