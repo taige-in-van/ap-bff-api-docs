@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.30.0
+  version: 2.31.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
@@ -477,7 +477,7 @@ paths:
         **什么时候拒绝**（申请都不变，除 `503` 另说）：
 
         - `503` 通过时同步支付核心暂时失败，可原样重试：受理模式开通申请、入驻申请的决定未记录；结算信息变更的决定已记录、新周期未同步，列表与详情仍显示审核中，重发「通过」即补做同步。
-        - `500` 商户签过、或发过确认而没签成的入驻申请，通过时开通支付方式被拒，决定未记录；原样重试无用，先处理被拒的原因（费率超过平台上限的改议价条款，通道配置不对的改配置）再通过，改了议价条款的须商户重新签署。
+        - `500` 商户签过、或发过确认而没签成的入驻申请，通过时开通支付方式被拒，决定未记录；原样重试无用，先处理被拒的原因（费率超过平台上限的改议价条款，通道配置不对的改配置）再通过，改了议价条款的须商户重新签署。商户的时区被清空的也是本码，补上时区再通过。
         - `308201` 申请已不在审核中，或同一申请另一决定正在处理（已通过、新周期未同步的结算信息变更再「通过」除外）；或通过处理期间商户刚签署、确认刚重发，重读详情后可再点「通过」。
         - `308207` 结算信息变更已通过、新周期尚未同步时拒绝。
         - `308209` 通过入驻申请时合规结论不是放行，`context.complianceGateStatus` 带当前结论。
@@ -1360,7 +1360,7 @@ components:
           $ref: '#/components/schemas/ApplicationDocumentsRead'
         terms:
           $ref: '#/components/schemas/ApplicationTermsStep'
-          description: 议价条款（`feeTerms` 与 `billingModel`）；入驻申请录了才有，还没录入不返回本键。
+          description: 议价条款（`feeTerms`、`billingModel` 与 `disabledPluginEntryPoints`）；入驻申请录了才有，还没录入不返回本键。
         principals:
           type: object
           additionalProperties: false
@@ -3365,10 +3365,11 @@ components:
       description: |
         入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
-        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`）同此。可为空数组，没有条款行的支付方式按标准费率开通。
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`，或所属入口整块关着）同此。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
+        - `disabledPluginEntryPoints` 整组置换，不传 = 没有整块关掉的插件；保存本步要带上读到的值，漏传会把关着的插件打开。
       additionalProperties: false
       properties:
         feeTerms:
@@ -3380,6 +3381,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/BillingModel'
           description: 手续费结算模式；不传 = 未约定（效果见上）。
+        disabledPluginEntryPoints:
+          type: array
+          description: 整块关掉的插件入口；没有时不返回本键。关着时该入口的专用行都按停用算，各行的 `entryPointEnabled` 不变，去掉后恢复原来启用的那几行。
+          items:
+            $ref: '#/components/schemas/FeeRateEntryPoint'
     MerchantPrincipalId:
       type: string
       minLength: 1

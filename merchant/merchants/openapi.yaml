@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 商户与入驻 — 前端契约面
-  version: 2.11.0
+  version: 2.12.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -1390,10 +1390,11 @@ components:
       description: |
         入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
-        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`）同此。可为空数组，没有条款行的支付方式按标准费率开通。
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`，或所属入口整块关着）同此。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
+        - `disabledPluginEntryPoints` 整组置换，不传 = 没有整块关掉的插件；保存本步要带上读到的值，漏传会把关着的插件打开。
       additionalProperties: false
       properties:
         feeTerms:
@@ -1405,6 +1406,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/BillingModel'
           description: 手续费结算模式；不传 = 未约定（效果见上）。
+        disabledPluginEntryPoints:
+          type: array
+          description: 整块关掉的插件入口；没有时不返回本键。关着时该入口的专用行都按停用算，各行的 `entryPointEnabled` 不变，去掉后恢复原来启用的那几行。
+          items:
+            $ref: '#/components/schemas/FeeRateEntryPoint'
     OnboardingMissingField:
       type: string
       description: |

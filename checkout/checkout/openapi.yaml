@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.15.0
+  version: 2.16.0
   contact:
     name: 收银台
   description: |
@@ -416,6 +416,8 @@ paths:
                       brandName: Maple Noodle House
                       currency: CAD
                       promotionType: bonus_card
+                      platformSupportPhone: EXAMPLE-SUPPORT-PHONE
+                      platformSupportEmail: support@example.com
                       items:
                         - itemId: it_7Gp2cW4zRn8Ld1Sx
                           cardValue:
@@ -884,7 +886,7 @@ paths:
 
         - `108309` 有两种情形。本会话认不出付款人（`acceptanceEnv` 不是 `wechat_internal` / `alipay_internal`，且本会话没有验证过邮箱）：引导验证邮箱（`requestGiftcardEmailOtp`），通过后再发起支付。否则是本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单：引导到「我的订单」完成验证。
         - `108325`：提示下单失败、请付款人联系客服（客服电话与邮箱的取法同下一条），`detail` 不含原因。
-        - `108329`：提示订单需要人工核实，请付款人联系客服、核实通过后重新下单，放行前再发起仍是本码。客服电话与邮箱取入口的 `giftcard.supportPhone`、`giftcard.supportEmail`，两项都没返回时显示平台客服固定文案。`detail` 是固定文字。
+        - `108329`：提示订单需要人工核实，请付款人联系客服、核实通过后重新下单，放行前再发起仍是本码。客服电话与邮箱取入口的 `giftcard.supportPhone`、`giftcard.supportEmail`，两项都没返回时取 `giftcard.platformSupportPhone`、`giftcard.platformSupportEmail`。`detail` 是固定文字。
 
         会话还没有订单时，总应付超过单笔上限返回 `409`·`108111`（`context.orderAmountCeiling` 带生效的单笔上限，币种是商户结算币种）：不发起支付，这次尝试记一笔被拒订单，不占用本会话，付款人改了可再发起。
 
@@ -1783,11 +1785,19 @@ components:
         supportPhone:
           type: string
           maxLength: 32
-          description: 客服电话；没设时不返回本键。与 `supportEmail` 都没返回时，页面显示平台客服固定文案。
+          description: 客服电话；没设时不返回本键。与 `supportEmail` 都没返回时，页面改用 `platformSupportPhone` 与 `platformSupportEmail`。
         supportEmail:
           type: string
           maxLength: 254
           description: 客服邮箱；没设时不返回本键。
+        platformSupportPhone:
+          type: string
+          maxLength: 32
+          description: 平台客服电话，配标题「Platform Support」；只在 `supportPhone` 与 `supportEmail` 都没设时返回。
+        platformSupportEmail:
+          type: string
+          maxLength: 254
+          description: 平台客服邮箱；与 `platformSupportPhone` 同时返回。
         items:
           type: array
           maxItems: 10
