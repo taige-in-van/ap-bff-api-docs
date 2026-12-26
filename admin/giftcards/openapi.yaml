@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 礼卡代办 — 前端契约面
-  version: 2.5.0
+  version: 2.6.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -45,7 +45,7 @@ paths:
       description: |
         数据可见范围内商户的礼卡活动，分页；已删除的不返回。
 
-        固定次序：已启用且未过截止日的在前（其中库存不足的排前，再按截止日从近到远），其次是已停用而未过截止日的，最后是已过截止日的（不论启用还是停用）；后两组各按开始日期从新到旧（没填开始日期的排最后），同一天的按新建时刻从新到旧。
+        固定次序：进行中的在前（其中库存不足的排前，再按截止日从近到远），其次是草稿，最后是已结束的；后两组各按开始日期从新到旧（没填开始日期的排最后），同一天的按新建时刻从新到旧。
       parameters:
         - name: merchantId
           in: query
@@ -56,17 +56,13 @@ paths:
         - name: status
           in: query
           required: false
-          description: 按状态，可多选；不传 = 全部。`active` 已启用且未过截止日，`ended` 已启用但过了截止日，`disabled` 已停用。
+          description: 按状态，可多选；不传 = 全部。
           style: form
           explode: true
           schema:
             type: array
             items:
-              type: string
-              enum:
-                - active
-                - ended
-                - disabled
+              $ref: '#/components/schemas/GiftcardCampaignStatus'
         - name: keyword
           in: query
           required: false
@@ -112,6 +108,7 @@ paths:
                     availableCardCount: 140
                     lowStockRowCount: 1
                     enabled: true
+                    status: active
                     createdAt: '2026-10-15T10:00:00Z'
                     soldCount: 30
                     salesAmount:
@@ -158,7 +155,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 替商户新建礼卡活动
       description: |
-        新建页的初始值取 `getGiftcardCampaignDefaults`，支付方式取 `listGiftcardCheckoutOptions`，图片先用 `uploadGiftcardCampaignFile` 上传。不传 `enabled` 即建好就启用；启用时没有可售卡不拦，该面值档显示售罄。
+        新建页的初始值取 `getGiftcardCampaignDefaults`，支付方式取 `listGiftcardCheckoutOptions`，图片先用 `uploadGiftcardCampaignFile` 上传。不传 `enabled` 即建好就启用，传 `false` 建成草稿；启用时没有可售卡不拦，该面值档显示售罄。
 
         政策条款不在本请求里：新活动自动带上商户当前的默认条款。
 
@@ -168,7 +165,7 @@ paths:
         - `308411` 所选支付方式该商户未开通，或不支持标价币种。
         - `308412` 采集项缺了必填项，或自撰标题以 `sys:` 开头、去首尾空格后重复。
         - `400`·`904001` `campaignEndDate` 早于商户当地今天，`details` 指到字段。
-        - `400` 各项金额币种与 `currency` 不一致、`bonusTerms` 为 `custom` 却没给 `bonusNotes`、折扣额不小于标价、`campaignStartDate` 晚于 `campaignEndDate`，以及必填缺失、项数或长度超限。
+        - `400` 各项金额币种与 `currency` 不一致、`bonusTerms` 为 `custom` 却没给 `bonusNotes`、折扣额不小于标价、`campaignStartDate` 晚于 `campaignEndDate`、卡库模式没给 `lowStockThreshold`，以及必填缺失、项数或长度超限。
         - `404` 商户不存在或在数据可见范围外。
 
         幂等基准：`Idempotency-Key`。
@@ -269,6 +266,7 @@ paths:
                 name: Holiday Gift Card
                 currency: CAD
                 enabled: true
+                status: active
                 remainingDays: 7
                 createdAt: '2026-10-15T10:00:00Z'
                 timeZone: America/Toronto
@@ -1156,7 +1154,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按销售单号、平台订单号、礼卡名（`linkName`）、后台活动名（`campaignName`）、买家邮箱包含匹配，不区分大小写。
+          description: 按销售单号、平台订单号、礼卡名（`linkName`）、买家邮箱包含匹配，不区分大小写。
           schema:
             type: string
             minLength: 1
@@ -2089,7 +2087,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按销售单号、平台订单号、礼卡名、后台活动名、买家姓名、买家邮箱、付款人身份编号、下单 IP 包含匹配，不区分大小写。
+          description: 按销售单号、平台订单号、礼卡名、买家姓名、买家邮箱、付款人身份编号、下单 IP 包含匹配，不区分大小写。
           schema:
             type: string
             minLength: 1
@@ -2453,6 +2451,13 @@ components:
           - ascend
           - descend
   schemas:
+    GiftcardCampaignStatus:
+      type: string
+      enum:
+        - draft
+        - active
+        - ended
+      description: 活动状态，由启停与截止日算出：`draft` 草稿，停用着且从没启停过（不看截止日）/ `active` 进行中，启用着且未过截止日 / `ended` 已结束，其余（被停下的，或过了截止日的）。
     GiftcardCampaignListItem:
       type: object
       additionalProperties: false
@@ -2464,6 +2469,7 @@ components:
         - fulfillmentMode
         - campaignEndDate
         - enabled
+        - status
         - createdAt
         - soldCount
         - salesAmount
@@ -2474,7 +2480,7 @@ components:
           $ref: '#/components/schemas/MerchantBrief'
         name:
           type: string
-          description: 礼卡名，付款人看到的就是它。后台活动名 `campaignName` 在活动详情与订单里。
+          description: 礼卡名，付款人看到的就是它。
         currency:
           $ref: '#/components/schemas/Currency'
         fulfillmentMode:
@@ -2499,6 +2505,8 @@ components:
           description: 库存不足的库存行数（行见 `getGiftcardInventorySummary`）。只有卡库模式、且已启用未过截止日的活动返回。
         enabled:
           type: boolean
+        status:
+          $ref: '#/components/schemas/GiftcardCampaignStatus'
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         soldCount:
@@ -2650,7 +2658,7 @@ components:
           $ref: '#/components/schemas/LinkId'
         campaignName:
           type: string
-          description: 后台活动名。
+          description: 后台活动名，管理后台页面不显示。
         linkName:
           type: string
           minLength: 1
@@ -3276,7 +3284,7 @@ components:
           $ref: '#/components/schemas/LinkId'
         campaignName:
           type: string
-          description: 后台活动名。
+          description: 后台活动名，管理后台页面不显示。
         linkName:
           type: string
           description: 礼卡名。
@@ -3636,7 +3644,7 @@ components:
           type: string
           minLength: 1
           maxLength: 128
-          description: 后台活动名，不面向付款人。
+          description: 后台活动名，不面向付款人，管理后台页面不显示；新建时填成与 `name` 相同。
         promotionType:
           allOf:
             - $ref: '#/components/schemas/GiftcardPromotionType'
@@ -3687,7 +3695,7 @@ components:
         lowStockThreshold:
           type: integer
           minimum: 1
-          description: 低库存提醒线（张）。
+          description: 低库存提醒线（张），只对卡库模式起作用。
         supportPhone:
           type:
             - string
@@ -3711,7 +3719,7 @@ components:
           items:
             $ref: '#/components/schemas/GiftcardDenomination'
     GiftcardContentComplete:
-      description: 新建时的礼卡内容：多一个建成后不可改的 `fulfillmentMode`，并收紧必填。
+      description: 新建时的礼卡内容：多一个建成后不可改的 `fulfillmentMode`，并收紧必填；卡库模式还须给 `lowStockThreshold`。
       required:
         - brandName
         - campaignName
@@ -3720,7 +3728,6 @@ components:
         - campaignStartDate
         - campaignEndDate
         - purchaseLimitAmount
-        - lowStockThreshold
         - denominations
       allOf:
         - $ref: '#/components/schemas/GiftcardContent'
@@ -3774,7 +3781,7 @@ components:
         name:
           type: string
           minLength: 1
-          maxLength: 256
+          maxLength: 128
           description: 礼卡名，也是链接名。
         currency:
           $ref: '#/components/schemas/Currency'
@@ -3819,7 +3826,8 @@ components:
         name:
           type: string
           minLength: 1
-          maxLength: 256
+          maxLength: 128
+          description: 礼卡名。带了它而没带 `giftcard.campaignName` 时，后台活动名原来与礼卡名相同的一起改成新名，原来不同的不动。
         currency:
           $ref: '#/components/schemas/Currency'
           description: 可不传，传了须等于活动当前的标价币种。
@@ -3865,6 +3873,7 @@ components:
         - name
         - currency
         - enabled
+        - status
         - createdAt
         - paymentUrl
         - checkoutOptions
@@ -3885,6 +3894,8 @@ components:
           $ref: '#/components/schemas/Currency'
         enabled:
           type: boolean
+        status:
+          $ref: '#/components/schemas/GiftcardCampaignStatus'
         remainingDays:
           type: integer
           minimum: 0
