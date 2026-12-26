@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 商户后台 认证 — 前端契约面
-  version: 2.19.0
+  version: 2.20.0
   contact:
     name: 商户后台 BFF
   description: |
@@ -1414,7 +1414,7 @@ components:
           $ref: '#/components/schemas/OnboardingConfirmationSteps'
         terms:
           $ref: '#/components/schemas/OnboardingConfirmationTerms'
-          description: 申请上的议价条款，只读，总返回（费率行与合同所印一致，结算模式合同不印）：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行不返回，没有时为空数组；`billingModel` 总带，即通过后实际生效的模式：申请上约定了的取约定值；没约定的，代客建档为 `standard`（轧差），自助入驻取商户当前的手续费结算模式、商户也没设即 `standard`。`billingModel` 确认页不显示。所选支付方式没有条款行的按标准费率开通。
+          description: 申请上的议价条款，只读，总返回（费率行与合同所印一致，结算模式合同不印）：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行与停用的插件专用行不返回，没有时为空数组；`billingModel` 总带，即通过后实际生效的模式：申请上约定了的取约定值；没约定的，代客建档为 `standard`（轧差），自助入驻取商户当前的手续费结算模式、商户也没设即 `standard`。`billingModel` 确认页不显示。所选支付方式没有条款行的按标准费率开通。
         contractUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 待签合同的短时效访问地址，不要持久化、不要分享。
@@ -2342,7 +2342,7 @@ components:
       description: |
         Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；为已有主商户建的子商户（代客建档的，与自助入驻的关联商户），读写的是它自己的联系信息，没填的项回显 Owner 的（管理后台向导里四项必填，回显只对没经向导填过的子商户起作用）。
 
-        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
+        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（只在首次入驻的商户自己提交时；后台用户保存、发起确认与代提交都不要求，代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
       properties:
         email:
@@ -2531,6 +2531,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/FeeRateEntryPoint'
           description: 专用行所属的插件入口；不带即通用行。
+        entryPointEnabled:
+          type: boolean
+          description: 专用行是否启用，不带即启用；`false` 时只留着费率，再启用沿用。通用行不看本键。
         rate:
           $ref: '#/components/schemas/FeeRateWrite'
     BillingModel:
@@ -2544,7 +2547,7 @@ components:
       description: |
         入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
-        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`）同此。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
@@ -2997,7 +3000,7 @@ components:
         - $ref: '#/components/schemas/DocumentRef'
     DocumentsStepRead:
       type: object
-      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。docOther3–docOther5 只在管理后台代客建档时上传过才有；Owner 续填页的读取不返回这三位，只出 docOther1 / docOther2。'
+      description: '`DocumentsStep` 的前端读侧形态：未上传的文档位**不返回本键**、不返 `null`；已上传的必带元数据与 `previewUrl`。docOther3–docOther5 只在后台用户录过时才有；入驻向导与 Owner 续填页的读取不返回这三位，只出 docOther1 / docOther2。'
       additionalProperties: false
       properties:
         docStoreInside:
@@ -3142,7 +3145,7 @@ components:
 
         - docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传。
         - docOther1 / docOther2 可选。
-        - docOther3 / docOther4 / docOther5 可选，只用于管理后台代客建档（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
+        - docOther3 / docOther4 / docOther5 可选，只由后台用户在管理后台录入（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
       additionalProperties: false
       properties:
         docStoreInside:

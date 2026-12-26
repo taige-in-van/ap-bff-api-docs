@@ -1303,9 +1303,9 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 店铺码收款页设置
       description: |
-        店铺码收款页的付款人采集项、收款页说明与收款页支付方式。`checkoutOptionCandidates` 中 `opened` 为否的未开通、不能新加。
+        店铺码收款页的付款人采集项、收款页说明与收款页支付方式。`checkoutOptionCandidates` 中 `opened` 为否的未开通、不能新加；商户还没激活时不受此限。
 
-        采集项里的系统项是商户激活时按当时的系统目录固化的，已在列表里的此后不随目录变化，目录事后新增的项也不会自动补进来。商户还没激活时，采集项按当时的系统目录给出。
+        采集项里的系统项是收款页设置建立时（商户激活时，或激活前第一次保存时）按当时的系统目录固化的，已在列表里的此后不随目录变化，目录事后新增的项也不会自动补进来。还没有收款页设置时，采集项按当时的系统目录给出，`checkoutOptions` 给全部选项。
       responses:
         '200':
           description: OK
@@ -1364,17 +1364,17 @@ paths:
 
         - `logoFileId`：先用 `uploadMerchantPaymentPageLogoFile` 上传取得；`null` = 移除收款页自己的 Logo，之后付款人看到商户 Logo。
         - `payerInputKeys`：保存后的采集项，按 `key` 给全（要留的与要加入的系统项放其 `key`，新加的自撰项放标题），合计不超过 `inputLimit` 项，顺序即付款人页面的展示顺序；系统项的文案与必填性以服务端为准。
-        - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。
+        - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。商户还没激活时不看 `opened`，至少 1 项即可。
 
         置值写，不挂幂等键。
 
         **什么时候拒绝**：
 
         - `308206` `logoFileId` 引用的文件不可用（不存在、不是本商户的，或用途不符）。
-        - `308411` 新加的支付方式在该商户下未开通，或整组里没有一项已开通。
+        - `308411` 新加的支付方式在该商户下未开通，或整组里没有一项已开通；商户还没激活时不判。
         - `308412` 采集项缺了必填项、带了既不在 `payerInputs` 也不在 `addablePayerInputs` 里的 `sys:` 键，自撰标题以 `sys:` 开头、去首尾空格后重复，或列表里有必填项而关闭采集。
         - 项数或标题长度超限、`checkoutOptions` 为空 → `400`，`details` 定位字段。
-        - 商户还没激活、还没有收款页设置 → `404`。
+        - 商户刚激活、收款页设置还没建好 → `404`，稍后重试。商户还没激活的不拒，第一次保存即建好设置。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -2061,7 +2061,7 @@ paths:
         - name: sortField
           in: query
           required: false
-          description: 排序字段。不传 = 不排序。`lastLogAt` 按最近一次流转；`status` 只分库存中（在前）与不在库存中两档；`appVersion` 按版本号逐段比较。同值的按最近一次流转从新到旧。
+          description: 排序字段。不传 = 按最近一次流转从新到旧，此时 `sortOrder` 不起作用。`lastLogAt` 按最近一次流转；`status` 只分库存中（在前）与不在库存中两档；`appVersion` 按版本号逐段比较。同值的按最近一次流转从新到旧。
           schema:
             type: string
             enum:
@@ -4056,7 +4056,7 @@ components:
             $ref: '#/components/schemas/PayerInputEntry'
         addablePayerInputs:
           type: array
-          description: '可以加入的系统项：系统目录里启用中、当前 `payerInputs` 里没有的（包括之前删掉的），按系统目录当前的文案与必填性给出（恒为 `system: true`）。保存时把其中某项的 `key` 放进 `payerInputKeys` 即加入。没有可加入的、或商户还没激活时为空数组。'
+          description: '可以加入的系统项：系统目录里启用中、当前 `payerInputs` 里没有的（包括之前删掉的），按系统目录当前的文案与必填性给出（恒为 `system: true`）。保存时把其中某项的 `key` 放进 `payerInputKeys` 即加入。没有可加入的、或还没有收款页设置时为空数组。'
           items:
             $ref: '#/components/schemas/PayerInputEntry'
         inputLimit:

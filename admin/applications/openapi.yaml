@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户入驻审批与合规 — 前端契约面
-  version: 2.29.0
+  version: 2.30.0
   contact:
     name: 管理后台 BFF
   description: 管理后台 SPA 的审核中心与代客建档契约：四类申请的审核、代客建档、自助入驻待补料申请的代补料、发起确认与代提交、线上平台标识补录待办。
@@ -477,7 +477,7 @@ paths:
         **什么时候拒绝**（申请都不变，除 `503` 另说）：
 
         - `503` 通过时同步支付核心暂时失败，可原样重试：受理模式开通申请、入驻申请的决定未记录；结算信息变更的决定已记录、新周期未同步，列表与详情仍显示审核中，重发「通过」即补做同步。
-        - `500` 商户没签成最近一份确认的入驻申请，通过时开通支付方式被拒，决定未记录；原样重试无用，先处理被拒的原因（费率超过平台上限的改议价条款，通道配置不对的改配置）再通过，改了议价条款的须商户重新签署。
+        - `500` 商户没签成最近一份确认、或所选支付方式比签署时少的入驻申请，通过时开通支付方式被拒，决定未记录；原样重试无用，先处理被拒的原因（费率超过平台上限的改议价条款，通道配置不对的改配置）再通过，改了议价条款的须商户重新签署。
         - `308201` 申请已不在审核中，或同一申请另一决定正在处理（已通过、新周期未同步的结算信息变更再「通过」除外）；或通过处理期间商户刚签署、确认刚重发，重读详情后可再点「通过」。
         - `308207` 结算信息变更已通过、新周期尚未同步时拒绝。
         - `308209` 通过入驻申请时合规结论不是放行，`context.complianceGateStatus` 带当前结论。
@@ -639,7 +639,7 @@ paths:
 
         - `contact`：新建商户改了邮箱的，保存成功即使已发的继续填写链接失效。
         - `business`：未传的字段保持原值，`companyRegistration` 里未传的键也保持原值。改了 `country` 而已存结算账户的制式不再适用时，该账户整组视为未填，读申请不再返回 `bankAccount` / `bankName` / `storeId`。带 `expectedProfile` 的，资料保存成功后随之设为商户当前的预期交易画像（与当前一组相同不记新一组）。
-        - `principals`：负责人整组，代客建档的申请与自助入驻的申请（商户已提交的草稿、待补料与审核中）可用。带 `principalId` 的原地改该位，不带的新增，在册而没带的记为移除、不记原因；不判同一人，不触发换企业法人的限制。
+        - `principals`：负责人整组，代客建档的申请与自助入驻的申请（商户已提交的草稿、待补料与审核中）可用。带 `principalId` 的原地改该位，不带的新增，在册而没带的记为移除，移除原因放 `removals`（待补料与审核中页面必填，草稿不用），没给的记空；不判同一人，不触发换企业法人的限制。
         - `merchantType`：只代客建档的草稿可用；`parentMerchantCode` 带商户码 = 改为为该主商户建子商户，`null` = 改为新建商户（须同带 `contactEmail`）；与现状相同不做事。改了即使已发的继续填写链接失效。
         - `documents`：未传的文档位保持原绑定，传 `null` 移除。
         - `terms`：整组置换。比例费率是小数字符串（`"0.022"` = 2.2%），大于 0、至多 4 位小数；固定单笔费是结算币种的最小单位整数串。
@@ -652,10 +652,10 @@ paths:
         - `308201` 申请不在草稿、待补料或审核中；审核中的申请 `business` 步带了 `country` 或 `currency`；或 `merchantType` 用在不是草稿的申请上。
         - `403`·`906003` 当前用户不能改这份申请（谁能改同 `ApplicationSummary.editable`；审核中的照待补料判，另须 `mrev:application:manage`）。
         - `308204` 不是代客建档的申请、也不是自助入驻的入驻申请，或是自助入驻商户还没提交的草稿；或自助入驻的申请保存 `merchantType` 步。自助入驻的申请已决定或已撤回的回 `308201`。
-        - `304202` 字段格式或长度不对、不在候选内（含自助入驻的申请带第 3–5 份其他材料），`details[].field` 是字段路径。负责人步另判：某位标为受益所有人而持股不满 25%、居住街道是邮政信箱、出生日期在将来或不满 19 岁或超过 120 岁、居住国不是 `CA`、新行没带角色（指到 `principals.items[<n>].<field>`）；组内在册持股合计超过 100.01%、有同名同出生日期、不止一位主要负责人（指到 `principals.items`）。公司注册资料格式不对指到 `business.companyRegistration.<field>`；预期交易画像格式不对或金额项币种不同结算币种指到 `business.expectedProfile.<field>`；带 `expectedProfile` 而日均交易额与月交易额都没给的，也回 `304202`，`details` 指到 `business.expectedProfile`。
+        - `304202` 字段格式或长度不对、不在候选内，`details[].field` 是字段路径。负责人步另判：某位标为受益所有人而持股不满 25%、居住街道是邮政信箱、出生日期在将来或不满 19 岁或超过 120 岁、居住国不是 `CA`、新行没带角色（指到 `principals.items[<n>].<field>`）；组内在册持股合计超过 100.01%、有同名同出生日期、不止一位主要负责人（指到 `principals.items`）；`removals` 里的 `principalId` 不在册，或同时又在 `items` 里（指到 `principals.removals[<n>].principalId`）。公司注册资料格式不对指到 `business.companyRegistration.<field>`；预期交易画像格式不对或金额项币种不同结算币种指到 `business.expectedProfile.<field>`；带 `expectedProfile` 而日均交易额与月交易额都没给的，也回 `304202`，`details` 指到 `business.expectedProfile`。
         - `304204` 结算周期不在当前候选档位内。
         - `308206` 文档位引用的文件不可用，`details` 指到 `documents.<docKey>`。
-        - `308205` 改后的联系人邮箱、`merchantType` 改挂的主商户 Owner 账号或带的 `contactEmail` 不能成为 Owner；不保存。
+        - `308205` 改后的联系人邮箱、`merchantType` 改挂的主商户 Owner 账号或带的 `contactEmail` 不能成为 Owner；签署后给没设密码的 Owner 换邮箱时，新邮箱已属任何现有用户同此；不保存。
         - `308208` / `404` `merchantType` 所选主商户不能作主商户 / 不存在或不可挂靠，同 `createAssistedApplication`；按例外可挂靠的范围外主商户不能作主商户时回 `404`、不回 `308208`；不保存。
         - `503` `contact` 改邮箱或 `merchantType` 有改动时继续填写链接没能失效；什么都没改，可原样重试。
         - `503` `contact` 步写回 Owner 联系资料、或 `settlement` 步写结算周期暂未写成功；本步其余资料已保存，可原样重试。
@@ -1477,7 +1477,7 @@ components:
           $ref: '#/components/schemas/DocumentRef'
         docOther3:
           $ref: '#/components/schemas/DocumentRef'
-          description: 其他材料第 3–5 份（`docOther3`–`docOther5`）只出现在代客建档的申请。
+          description: 其他材料第 3–5 份（`docOther3`–`docOther5`）只由后台用户录入，录过才有。
         docOther4:
           $ref: '#/components/schemas/DocumentRef'
         docOther5:
@@ -2043,13 +2043,14 @@ components:
         代客建档逐步保存的 `contact` 步。字段同商户入驻向导的 Step 1 Contact，差别：
 
         - 新建商户、客户首次签署前：`email` 可写，邮箱、名、姓、职务、电话写申请上的联系人，不写任何账号；推荐来源一组写本商户的。
+        - 新建商户、签署后，与自助入驻代补的首次入驻商户：各项写 Owner 的账号资料；`email` 是 Owner 的登录邮箱，Owner 还没设密码的保存即换、不发信，已设密码的忽略（改用 `updateMerchantOwnerLoginEmail`）。
         - 子商户（为已有主商户建的，与自助入驻代补的关联商户）：`email` 只读、忽略；其余各项写子商户自己的（推荐来源一组为已有主商户建的，建档时取主商户的作默认）。
       properties:
         email:
           type: string
           format: email
           maxLength: 254
-          description: 联系人邮箱；只在新建商户首次签署前可改，其余情形忽略。
+          description: 联系人邮箱；子商户的与 Owner 已设密码的忽略，其余可改。
         firstName:
           type: string
           maxLength: 128
@@ -2213,7 +2214,7 @@ components:
     AssistedPrincipalsStep:
       type: object
       additionalProperties: false
-      description: '`principals` 步：负责人整组。带 `principalId` 的改该位（未传的键保持原值），不带的新增（须带角色），在册而没带的记为移除、不记原因。'
+      description: '`principals` 步：负责人整组。带 `principalId` 的改该位（未传的键保持原值），不带的新增（须带角色），在册而没带的记为移除，原因放 `removals`。'
       required:
         - items
       properties:
@@ -2222,6 +2223,24 @@ components:
           maxItems: 9
           items:
             $ref: '#/components/schemas/MerchantPrincipalGroupItem'
+        removals:
+          type: array
+          maxItems: 9
+          description: 本次移除的各位与移除原因，只记原因、不决定移除谁（谁被移除看 `items`）；不带或没列到的，原因记空。
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - principalId
+              - removedReason
+            properties:
+              principalId:
+                $ref: '#/components/schemas/MerchantPrincipalId'
+              removedReason:
+                type: string
+                minLength: 1
+                maxLength: 300
+                description: 移除原因。
     AssistedMerchantTypeStep:
       type: object
       additionalProperties: false
@@ -2947,7 +2966,7 @@ components:
       description: |
         Step 1 Contact。姓名、职务、电话是 Owner 的账号资料：本步回显当前值、可修改，保存即写回账号资料。两种例外，不写账号资料：代客建档新建的商户在客户首次签署前，读写的是入驻申请上记的联系人；为已有主商户建的子商户（代客建档的，与自助入驻的关联商户），读写的是它自己的联系信息，没填的项回显 Owner 的（管理后台向导里四项必填，回显只对没经向导填过的子商户起作用）。
 
-        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（商户自助入驻；代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
+        哪些字段只读看申请的 `readonlyFields`。referredBy = Moneris（大小写不敏感）时 monerisMid + monerisManagerName 必填（只在首次入驻的商户自己提交时；后台用户保存、发起确认与代提交都不要求，代客建档时这两项由管理后台按建档人与所选归属销售决定是否出现）。
       additionalProperties: false
       properties:
         email:
@@ -3331,6 +3350,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/FeeRateEntryPoint'
           description: 专用行所属的插件入口；不带即通用行。
+        entryPointEnabled:
+          type: boolean
+          description: 专用行是否启用，不带即启用；`false` 时只留着费率，再启用沿用。通用行不看本键。
         rate:
           $ref: '#/components/schemas/FeeRateWrite'
     BillingModel:
@@ -3344,7 +3366,7 @@ components:
       description: |
         入驻申请上的议价条款，读写共用：写即议价条款步的保存，读即申请上存的条款。下列置换、上下限只约束写入。
 
-        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式须在 Services 步所选的范围内。可为空数组，没有条款行的支付方式按标准费率开通。
+        - `feeTerms` 整组置换：每个支付方式至多一行通用行（不带 `entryPoint`），另可为插件入口各加一行专用行；支付方式不必在 Services 步所选的范围内，没选上的只留着费率行、不写进合同也不开通，停用的专用行（`entryPointEnabled` 为 `false`）同此。可为空数组，没有条款行的支付方式按标准费率开通。
         - 比例费率另须不超过保存时的平台上限；超了整步不保存，错误带当时的上限（`capPercentage`）。
         - 新建商户的比例费率另须不低于保存时的平台下限（等于下限放行；主商户为 KA 的子商户不判下限）；低了整步不保存，错误另带当时的下限（`floorPercentage`）。
         - `billingModel` 不传 = 未约定：代客建档按轧差开通；自助入驻不改商户的结算模式。
@@ -3602,7 +3624,7 @@ components:
 
         - docIncorporation / docOwnerId 必传；docVoidCheque 必传，所填国家平台不对该国商户出款（结算配置里该国没有银行账户制式）时不必传；docStoreInside / docStoreOutside 在 Services 步选了线下支付方式时必传。
         - docOther1 / docOther2 可选。
-        - docOther3 / docOther4 / docOther5 可选，只用于管理后台代客建档（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
+        - docOther3 / docOther4 / docOther5 可选，只由后台用户在管理后台录入（其他材料最多 5 份）。商户后台的入驻向导与 Owner 续填页只收 docOther1 / docOther2，带了 docOther3–docOther5（含 null）按字段校验失败回 400，保存本步时已有的第 3–5 份原样保留。
       additionalProperties: false
       properties:
         docStoreInside:

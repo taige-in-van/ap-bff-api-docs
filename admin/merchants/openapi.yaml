@@ -547,7 +547,7 @@ paths:
         **什么时候拒绝**：
 
         - `403`·`906003` 带了 `companyRegistration` 而不持 `mrev:compliance-gate:manage`。
-        - `308314` 商户未激活。
+        - `308314` 商户未激活；只带 `internalNote` 的除外，待激活商户也可单独改内部备注。
         - `308309` 别名商户码已被某商户的商户码或别名占用。
         - `308310` 家庭办公改为否、而商户还没有办公室照片。
         - 字段格式或组合不对（含时区不在所在省州的候选内） → `400`，`details` 定位字段。
@@ -699,14 +699,13 @@ paths:
       x-required-privilege: mops:refund-pin:create
       summary: 给商户 Owner 发退款 PIN 设置链接
       description: |
-        向该商户 Owner 的登录邮箱发一个退款 PIN 设置链接，再发即作废之前发出的链接。不要求动态码。只对已激活的商户（含关户、已冻结）。
+        向该商户 Owner 的登录邮箱发一个退款 PIN 设置链接，再发即作废之前发出的链接。不要求动态码。不看商户是否激活。
 
         每次发都产生一条新链接，不挂幂等键。无请求体。
 
         **什么时候拒绝**（不发信）：
 
-        - `308314` 商户未激活。
-        - `308315` 商户 Owner 账号不可用（已停用、已删除或没有登录邮箱）。
+        - `308315` 商户还没有 Owner（代客建档、客户还没签署），或 Owner 账号不可用（已停用、已删除或没有登录邮箱）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -715,7 +714,6 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
-        - 308314
         - 308315
   /merchants/{merchantId}/members:
     parameters:
@@ -785,10 +783,10 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活。
         - `968001` 登录名已被占用。
         - `304301` 角色不可分配（含 Owner 角色）。
         - 登录名或密码不合规 → `400`，`details` 定位字段。
+        - 商户还没有 Owner（代客建档、客户还没签署）→ `404`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -818,7 +816,6 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 304301
-        - 308314
         - 968001
   /merchants/{merchantId}/member-role-options:
     parameters:
@@ -993,13 +990,12 @@ paths:
         - `false`：在本商户为该成员生成过、没过期也没人扫过的二维码原样再返回，`expiresAt` 不延长；没有这样的（没生成过、已过期、已被扫过，或已被换掉）就生成一张。
         - `true`：总是生成新的。
 
-        只对已激活（含关户、冻结）商户的成员。二维码默认 24 小时内有效，以返回的 `expiresAt` 为准；每生成一张新的，之前为该成员生成、还没绑成的随即失效。不挂幂等键。
+        不看商户是否激活。二维码默认 24 小时内有效，以返回的 `expiresAt` 为准；每生成一张新的，之前为该成员生成、还没绑成的随即失效。不挂幂等键。
 
         **什么时候拒绝**（`regenerate` 两种取值都照判）：
 
         - `968003` 该成员已绑定微信。
         - `308313` 该成员同时是后台用户。
-        - `308314` 商户未激活。
         - 对象是 Owner 且其名下有不在你可见范围内的商户时按不存在处理（`404`）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
@@ -1026,7 +1022,6 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308313
-        - 308314
         - 968003
     delete:
       tags:
@@ -1163,7 +1158,7 @@ paths:
       description: |
         替 Owner 发起改登录邮箱：向新邮箱发确认链接，Owner 确认后才切换；再提交会顶掉上一笔未确认的。待确认的新邮箱见成员列表上 Owner 行的 `pendingLoginEmail`。
 
-        Owner 还在邀请中（未设密码）时不发确认链接：直接改登录邮箱，原邀请链接作废，向新邮箱重发开户设密邀请；凭链接设密即算新邮箱已验证。冷却同重发邀请，冷却内回 `966006`。
+        Owner 还在邀请中（未设密码）时不发确认链接：直接改登录邮箱，原邀请链接作废，向新邮箱重发开户设密邀请；凭链接设密即算新邮箱已验证。冷却同重发邀请，冷却内回 `966006`。Owner 名下还没有已激活的商户（含关户、冻结）时只换邮箱，不发信、不判冷却，开户设密邀请等商户激活时再发。
 
         Owner 已设密码但登录邮箱从未验证（自助注册未激活）时照常发确认链接，确认即切换并算新邮箱已验证。
 
@@ -1196,7 +1191,7 @@ paths:
               newLoginEmail: jane.new@example.com
       responses:
         '202':
-          description: 已向新邮箱发出确认链接，确认后生效；Owner 邀请中时为已改登录邮箱并向新邮箱重发邀请
+          description: 已向新邮箱发出确认链接，确认后生效；Owner 邀请中时为已改登录邮箱，名下有已激活商户的同时向新邮箱重发邀请
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
@@ -1343,7 +1338,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活。
+        - `308314` 商户未激活；`contract` 除外，待激活商户也可上传合同。
         - `308312` 该类型每个商户一份且已有在册的（改用 `updateMerchantDocument` 替换）。
         - `308206` 引用的文件不可用（不是本商户上传的，或用途与资料类型不符）。
         - `308320` 办公室照片已到张数上限。
@@ -1400,7 +1395,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308314` 商户未激活。
+        - `308314` 商户未激活；`contract` 除外，待激活商户也可替换合同。
         - `308206` 引用的文件不可用（不是本商户上传的，或用途与资料类型不符）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
