@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.27.0
+  version: 2.29.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -519,7 +519,7 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`、不改）：
 
         - 持 `chcfg:channel:manage`。
-        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -566,7 +566,7 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`、不改）：
 
         - 持 `chcfg:channel:manage`。
-        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+        - 商户详情的 `preActivationManageable` 为 `true`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -633,12 +633,17 @@ paths:
       tags:
         - entry-points
       operationId: updateMerchantEntryPointEnablement
-      x-required-privilege: chcfg:channel:manage
+      x-required-privilege: session
       summary: 开通或关闭一个受理入口
       description: |
-        **全量覆盖**：请求体就是目标开关态。关闭后该入口的受理被拒，已成功的支付不受影响。开关 AllValue 不写费率。
+        **全量覆盖**：请求体就是目标开关态。关闭后该入口的受理被拒，已成功的支付不受影响。开关 AllValue 不写费率。不看商户是否激活。
 
         与现状相同同样返回 `204`。天然幂等，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:channel:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且入口是店铺码（`checkout`）或开放 API（`open_api`）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -944,12 +949,17 @@ paths:
       tags:
         - fees
       operationId: updateMerchantSettlementTerms
-      x-required-privilege: chcfg:terms:edit
+      x-required-privilege: session
       summary: 改计费条款
       description: |
         只提交要改的字段。`escrowReleaseClearingDays` 传 `null` = 用平台默认。
 
         置值写，不挂幂等键。字段格式或取值不对 → `400`，`details` 定位字段。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:terms:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且只带 `customerServiceFeeEnabled`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -974,12 +984,17 @@ paths:
       tags:
         - fees
       operationId: updateMerchantCsfCoverage
-      x-required-privilege: chcfg:terms:edit
+      x-required-privilege: session
       summary: 设用户手续费适用范围
       description: |
         **全量覆盖**：请求体就是要排除的完整集合；列入的场景或支付方式不加收用户手续费，其余照加。空数组 = 全部加收。只在用户手续费开着时起作用。
 
         置值写，不挂幂等键。场景或支付方式不在目录内 → `400`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:terms:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1075,12 +1090,17 @@ paths:
       tags:
         - settings
       operationId: updateMerchantAcquiringParameter
-      x-required-privilege: chcfg:setting:edit
+      x-required-privilege: session
       summary: 改一个商户级收单参数的值，或恢复默认
       description: |
         把这个参数在该商户上的值设为 `value`；`value` 传 `null` 即恢复默认。对此后的判定生效。
 
         **全量覆盖**：请求体就是目标本身，`value` 与 `version` 都要传，缺省不代表保持原样。`version` 原样带回列表里读到的值；部分参数后写覆盖先写、`version` 恒为 0，不做比对。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:setting:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且改的是允许退款（`refund.enabled`）、退款最长天数（`refund.review.period-days`）、退款免审（`refund.review.exempt`）或订单有效期（`order.expiry.minutes`）。
 
         **什么时候拒绝**：
 
@@ -1144,12 +1164,17 @@ paths:
       tags:
         - settings
       operationId: updateMerchantCrossRefundPolicy
-      x-required-privilege: chcfg:setting:edit
+      x-required-privilege: session
       summary: 设跨主子退款两开关
       description: |
         **全量覆盖**：两个开关都要传。
 
         与现状相同同样返回 `204`。天然幂等，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:setting:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1212,7 +1237,7 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`、不改）：
 
         - 持 `chcfg:setting:edit`。
-        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -1255,7 +1280,7 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`、不收文件）：
 
         - 持 `chcfg:setting:edit`。
-        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -1357,7 +1382,7 @@ paths:
       tags:
         - settings
       operationId: updateMerchantPaymentPageSettings
-      x-required-privilege: chcfg:setting:edit
+      x-required-privilege: session
       summary: 代配店铺码收款页
       description: |
         **全量覆盖**：采集项、说明、支付方式三项都要传；`logoFileId`、`payerInputsEnabled` 不带 = 不改。
@@ -1367,6 +1392,11 @@ paths:
         - `checkoutOptions`：至少 1 项且其中至少一项 `opened` 为是。新加的项须是候选里 `opened` 为是的；已选着、后来停用的项可以原样带回。商户还没激活时不看 `opened`，至少 1 项即可。
 
         置值写，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:setting:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -1408,10 +1438,15 @@ paths:
       tags:
         - settings
       operationId: uploadMerchantPaymentPageLogoFile
-      x-required-privilege: chcfg:setting:edit
+      x-required-privilege: session
       summary: 上传收款页 Logo 文件
       description: |
         返回的 `fileId` 即 `updateMerchantPaymentPageSettings` 的 `logoFileId`，保存后才生效。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不收文件）：
+
+        - 持 `chcfg:setting:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -1479,12 +1514,17 @@ paths:
       tags:
         - settings
       operationId: updateMerchantTipSettings
-      x-required-privilege: chcfg:setting:edit
+      x-required-privilege: session
       summary: 代配小费
       description: |
         **全量覆盖**：开关与三档预设都要传；每档是 0–30 的整数百分比，不合 → `400`。
 
         置值写，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `chcfg:setting:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1705,7 +1745,7 @@ paths:
       operationId: listMerchantDevices
       x-required-privilege: chcfg:config:view
       summary: 商户设备
-      description: 该商户名下的设备，新入册在前；不带 `status` 时各状态都返回。
+      description: 该商户名下的设备，新入册在前；不带 `status` 时各状态都返回。商户详情页只列启用与停用两种，固定带这两个状态。
       parameters:
         - name: status
           in: query
@@ -1882,7 +1922,7 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`、不改）：
 
         - 持 `chcfg:device:manage`。
-        - 商户的入驻申请是草稿或待补料：持 `mrev:assisted-onboarding:manage`，且这份申请对当前用户可改（入驻申请详情的 `editable` 为 `true`）。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -4869,10 +4909,12 @@ components:
           maxLength: 32
           description: App 版本；页面查到这台设备当前的版本后写回。
         usdAppVersion:
-          type: string
+          type:
+            - string
+            - 'null'
           minLength: 1
           maxLength: 32
-          description: 美金版 App 的版本，写法同上。
+          description: 美金版 App 的版本，写法同上；查到了 App 版本而这台没有美金版 App 时传 `null` 清空。
         location:
           $ref: '#/components/schemas/DeviceLocation'
         condition:

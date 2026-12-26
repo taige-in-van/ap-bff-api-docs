@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.20.0
+  version: 2.21.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -2280,13 +2280,18 @@ paths:
       tags:
         - settlement-controls
       operationId: updateMerchantSettlementControls
-      x-required-privilege: clr:settlement-terms:edit
+      x-required-privilege: session
       summary: 暂停 / 恢复结算、改起结门槛
       description: |
-        只提交要改的字段，至少带一项。即时生效：
+        只提交要改的字段，至少带一项。不看商户是否激活。即时生效：
 
         - `settlementPaused`：`true` 暂停该商户结算，`false` 恢复。带本键时可另带 `note`（暂停或恢复的说明，选填）。
         - `minSettleAmount`：起结门槛。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `clr:settlement-terms:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -2498,14 +2503,19 @@ paths:
       tags:
         - merchant-funds
       operationId: updateMerchantCreditRefundSwitch
-      x-required-privilege: clr:credit-limit:edit
+      x-required-privilege: session
       summary: 设置商户启用授信退款开关
       description: |
-        设置该商户的启用授信退款开关，即时生效，默认关。开 = 商户发起的退款在可结算余额与准备金不足时可动用授信额度（授信额度须大于 0 才有授信可动用）；授信额度为 0 时也可开启。扣款与资损追回不看本开关，照授信额度判。不要动态码，不带说明。
+        设置该商户的启用授信退款开关，即时生效，默认关。开 = 商户发起的退款在可结算余额与准备金不足时可动用授信额度（授信额度须大于 0 才有授信可动用）；授信额度为 0 时也可开启。不看商户是否激活：激活前商户不能退款，这时开了到激活后才起作用。扣款与资损追回不看本开关，照授信额度判。不要动态码，不带说明。
 
         商户不存在、在本人数据范围外或已删除 → `404`。
 
         按目标值写，重复提交结果不变，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `clr:credit-limit:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:

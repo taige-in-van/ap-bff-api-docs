@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 商户运营管理 — 前端契约面
-  version: 2.26.0
+  version: 2.27.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -260,6 +260,7 @@ paths:
                   businessDayCutoffHour: 0
                   language: en
                   currency: CAD
+                preActivationManageable: false
                 owner:
                   userId: usr_m01
                   firstName: Jane
@@ -487,12 +488,17 @@ paths:
       tags:
         - merchants
       operationId: deleteMerchantParentLink
-      x-required-privilege: mops:merchant-parent-link:edit
+      x-required-privilege: session
       summary: 解绑子商户
       description: |
         路径里的商户是要解绑的子商户，即时生效。只断主子关系，它自己另记的联系信息一并清空。
 
         天然幂等，不挂幂等键：商户已是主商户（没有父商户）时同样返回 `204`、不改动。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:merchant-parent-link:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`（看要解绑的这家子商户）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -539,10 +545,15 @@ paths:
       tags:
         - merchants
       operationId: updateMerchantProfile
-      x-required-privilege: mops:profile:edit
+      x-required-privilege: session
       summary: 改运营资料（含锁定字段、家庭办公、别名商户码）
       description: |
         只提交要改的字段，一次提交全部生效或全部不生效。置值写，不挂幂等键。`companyRegistration` 是公司注册资料，里面未传的键保持原值；带了这个键的另须持 `mrev:compliance-gate:manage`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:profile:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且只带 `internalNote`。
 
         **什么时候拒绝**：
 
@@ -667,12 +678,17 @@ paths:
       tags:
         - merchants
       operationId: updateMerchantOperatingAttributes
-      x-required-privilege: mops:settings:edit
+      x-required-privilege: session
       summary: 改日切时刻或 KA 等级
       description: |
-        只提交要改的字段。`businessDayCutoffHour` 与商户时区组合校验。
+        只提交要改的字段。`businessDayCutoffHour` 与商户时区组合校验。不看商户是否激活。
 
         置值写，不挂幂等键。不合法 → `400`，`details` 定位字段。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:settings:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且只带 `businessDayCutoffHour`。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -696,12 +712,17 @@ paths:
       tags:
         - merchants
       operationId: createMerchantRefundPinReset
-      x-required-privilege: mops:refund-pin:create
+      x-required-privilege: session
       summary: 给商户 Owner 发退款 PIN 设置链接
       description: |
         向该商户 Owner 的登录邮箱发一个退款 PIN 设置链接，再发即作废之前发出的链接。不要求动态码。不看商户是否激活。
 
         每次发都产生一条新链接，不挂幂等键。无请求体。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不发信）：
+
+        - 持 `mops:refund-pin:create`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**（不发信）：
 
@@ -774,12 +795,17 @@ paths:
       tags:
         - members
       operationId: createMerchantMember
-      x-required-privilege: mops:member:manage
+      x-required-privilege: session
       summary: 新增成员（设初始密码）
       description: |
-        以邮箱或用户名为登录名新增成员，运营当场设初始密码：建成即为 `ACTIVE`，不发邀请或其他邮件。登录名属已删除的账号时沿用原账号，原被停用的仍为 `DISABLED`。
+        以邮箱或用户名为登录名新增成员，运营当场设初始密码：建成即为 `ACTIVE`，不发邀请或其他邮件。登录名属已删除的账号时沿用原账号，原被停用的仍为 `DISABLED`。不看商户是否激活。
 
         幂等基准：`Idempotency-Key`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不新增）：
+
+        - 持 `mops:member:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -861,10 +887,15 @@ paths:
       tags:
         - members
       operationId: deleteMerchantMember
-      x-required-privilege: mops:member:manage
+      x-required-privilege: session
       summary: 删除成员
       description: |
-        把该成员从本商户移除；该成员同时是后台用户时只移出本商户，其后台账号保留。已不在册 → `404`。不挂幂等键。
+        把该成员从本商户移除；该成员同时是后台用户时只移出本商户，其后台账号保留。已不在册 → `404`。不看商户是否激活。不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:member:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`。
 
         **什么时候拒绝**：
 
@@ -980,7 +1011,7 @@ paths:
       tags:
         - members
       operationId: initiateMerchantMemberWechatBinding
-      x-required-privilege: mops:member:manage
+      x-required-privilege: session
       summary: 为成员代绑微信 — 发起（返回二维码，成员本人扫码）
       description: |
         为该成员取商户后台微信登录的绑定二维码，返回二维码内容与轮询票据；成员用本人微信扫码并在微信里确认后建立绑定，该微信同时成为本商户的微信通知接收方，结果用 `pollMerchantMemberWechatBinding` 轮询。
@@ -991,6 +1022,11 @@ paths:
         - `true`：总是生成新的。
 
         不看商户是否激活。二维码默认 24 小时内有效，以返回的 `expiresAt` 为准；每生成一张新的，之前为该成员生成、还没绑成的随即失效。不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不生成二维码）：
+
+        - 持 `mops:member:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`；对象是 Owner 的，还须其名下与同组（同一主商户及其子商户）都没有已激活的商户（含关户、冻结）。
 
         **什么时候拒绝**（`regenerate` 两种取值都照判）：
 
@@ -1027,10 +1063,15 @@ paths:
       tags:
         - members
       operationId: deleteMerchantMemberWechatBinding
-      x-required-privilege: mops:member:manage
+      x-required-privilege: session
       summary: 解绑成员的微信登录
       description: |
-        解除该成员的微信登录绑定（全局生效），此后不能再用该微信扫码登录（商户后台）。同一微信同时从本商户的微信通知接收方里移除。之前为该成员生成、还没绑成的绑定二维码随即失效。本无绑定同样返回 `204`。天然幂等，不挂幂等键。
+        解除该成员的微信登录绑定（全局生效），此后不能再用该微信扫码登录（商户后台）。同一微信同时从本商户的微信通知接收方里移除。之前为该成员生成、还没绑成的绑定二维码随即失效。本无绑定同样返回 `204`。不看商户是否激活。天然幂等，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:member:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`；对象是 Owner 的，还须其名下与同组（同一主商户及其子商户）都没有已激活的商户（含关户、冻结）。
 
         **什么时候拒绝**：
 
@@ -1061,10 +1102,12 @@ paths:
       tags:
         - members
       operationId: pollMerchantMemberWechatBinding
-      x-required-privilege: mops:member:manage
+      x-required-privilege: session
       summary: 为成员代绑微信 — 结果轮询
       description: |
         轮询这次代绑的结果，成员在册时恒返回 `200` + 状态。未扫、未确认、扫码后被拒（如该微信已绑别的账号）、在微信里取消、确认后没能写入，都显示 `WAITING`；到发起时给的 `expiresAt` 仍未绑定的、或已因重新生成、解绑而失效的回 `EXPIRED`，票据不存在或不属该成员同样回 `EXPIRED`。同一成员经另一商户的路径轮询看到的是同一份绑定。
+
+        **谁能调**：同 `initiateMerchantMemberWechatBinding`，否则 `403`·`906003`。
       responses:
         '200':
           description: 轮询结果
@@ -1111,7 +1154,7 @@ paths:
       tags:
         - members
       operationId: createMerchantMemberPasswordReset
-      x-required-privilege: mops:member-credential:manage
+      x-required-privilege: session
       summary: 给成员发重置密码链接
       description: |
         发一个一次性设密链接：成员此刻有登录邮箱的发到其登录邮箱，没有的发到本商户登记的 Owner 的登录邮箱。按成员状态分两种：
@@ -1120,6 +1163,11 @@ paths:
         - 代为建档的 Owner 尚未设密（邀请中）、且商户已激活：补发开户设密链接，之前的链接失效。
 
         返回冷却秒数。按流程语义不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不发信）：
+
+        - 持 `mops:member-credential:manage`。
+        - 商户详情的 `preActivationManageable` 为 `true`；对象是 Owner 的，还须其名下与同组（同一主商户及其子商户）都没有已激活的商户（含关户、冻结）。
 
         **什么时候拒绝**：
 
@@ -1153,7 +1201,7 @@ paths:
       tags:
         - members
       operationId: updateMerchantOwnerLoginEmail
-      x-required-privilege: mops:owner-email:edit
+      x-required-privilege: session
       summary: 代改 Owner 登录邮箱
       description: |
         替 Owner 发起改登录邮箱：向新邮箱发确认链接，Owner 确认后才切换；再提交会顶掉上一笔未确认的。待确认的新邮箱见成员列表上 Owner 行的 `pendingLoginEmail`。
@@ -1164,12 +1212,17 @@ paths:
 
         **全量覆盖**：请求体就是目标本身。置值写，不挂幂等键。
 
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:owner-email:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且该 Owner 名下与同组（同一主商户及其子商户）都没有已激活的商户（含关户、冻结）。
+
         **什么时候拒绝**：
 
         - `968001` 新邮箱已被占用。
         - `308313` Owner 同时是后台用户。
         - `966006` 该 Owner 冷却未过：不发链接、在途一笔不顶掉，剩余秒数见 `context.cooldownSeconds`。
-        - Owner 名下有不在你可见范围内的商户时按不存在处理（`404`）。
+        - 商户还没有 Owner，或 Owner 名下有不在你可见范围内的商户时按不存在处理（`404`）。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -1246,10 +1299,15 @@ paths:
       tags:
         - documents
       operationId: uploadMerchantFile
-      x-required-privilege: mops:profile:edit
+      x-required-privilege: session
       summary: 上传商户文件（随新增 / 替换资料时引用）
       description: |
         返回的 `fileId` 在新增或替换资料（`createMerchantDocument` / `updateMerchantDocument`）时引用；直改结算账户的 Void Cheque 走 `uploadMerchantSettlementVoidChequeFile`。允许的格式与大小上限见 `MerchantFilePurpose` 用途表，前端照表先拦。每次上传产生新 `fileId`，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不收文件）：
+
+        - 持 `mops:profile:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且 `purpose` 是 `onboarding_document`。
 
         **什么时候拒绝**：
 
@@ -1329,12 +1387,17 @@ paths:
       tags:
         - documents
       operationId: createMerchantDocument
-      x-required-privilege: mops:profile:edit
+      x-required-privilege: session
       summary: 新增一份资料
       description: |
         把一个已上传的文件作为一份资料挂到商户上，可填到期日。
 
         幂等基准：`Idempotency-Key`。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:profile:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且 `documentType` 是 `contract`。
 
         **什么时候拒绝**：
 
@@ -1388,10 +1451,15 @@ paths:
       tags:
         - documents
       operationId: updateMerchantDocument
-      x-required-privilege: mops:profile:edit
+      x-required-privilege: session
       summary: 替换资料文件或改到期日
       description: |
         只提交要改的字段：`fileId` 换成新上传的文件；`expiresAt` 改到期日，传 `null` 清空。置值写，不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:profile:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且这份资料是合同（`contract`）。
 
         **什么时候拒绝**：
 
@@ -1420,10 +1488,15 @@ paths:
       tags:
         - documents
       operationId: deleteMerchantDocument
-      x-required-privilege: mops:profile:edit
+      x-required-privilege: session
       summary: 移除一份资料
       description: |
         只能移除可多份的资料（其他、办公室照片）与合同；记录不删除，详情里不再出现。不挂幂等键。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:profile:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且这份资料是合同（`contract`）。
 
         **什么时候拒绝**：
 
@@ -1562,11 +1635,11 @@ paths:
         - 换企业法人：在册的那位改为主要（`isPrimaryPrincipal: true`，可同时改其他字段），否则新增一位并标为主要（`createMerchantPrincipal`）。原主要负责人在同一次保存里改为非主要、资料不动、留在册中。
         - 改主要负责人自己的资料时，改后按同一人判据（姓名规整后相同，且出生日期相同或有一方为空）仍是同一人的原地改；不是同一人的按上一条换人：在册另有同一人的把那位改为主要并按本次提交改其资料，没有的以本次提交的资料新增一位并标为主要（本次没提交的字段不沿用原主要负责人，必填同 `createMerchantPrincipal`），原主要负责人在同一次保存里改为非主要、资料不动、留在册中。
 
-        改主要负责人（含把某位改为主要、按上一条换人）另须持 `mops:profile:edit`。
+        改主要负责人（含把某位改为主要、按上一条换人）另须持 `mops:profile:edit`；请求只带 `ownershipPercent` 的不用。
 
         **什么时候拒绝**：
 
-        - `403`·`906003` 改主要负责人而不持 `mops:profile:edit`。
+        - `403`·`906003` 改主要负责人的持股以外的内容而不持 `mops:profile:edit`，整个请求不改。
         - `308314` 商户未激活。
         - `308321` 改后在册持股合计超过 100.01%。
         - `308322` 改后与在册另一位同名同出生日期。
@@ -1687,12 +1760,17 @@ paths:
       tags:
         - settings
       operationId: updateMerchantSetting
-      x-required-privilege: mops:settings:edit
+      x-required-privilege: session
       summary: 改一个商户级设置的值，或恢复默认
       description: |
-        把这个参数在该商户上的值设为 `value`；`value` 传 `null` 即恢复默认。对此后的判定生效。
+        把这个参数在该商户上的值设为 `value`；`value` 传 `null` 即恢复默认。对此后的判定生效。不看商户是否激活。
 
         **全量覆盖**：请求体就是目标本身，`value` 与 `version` 都要传，缺省不代表保持原样。
+
+        **谁能调**（满足其一，否则 `403`·`906003`、不改）：
+
+        - 持 `mops:settings:edit`。
+        - 商户详情的 `preActivationManageable` 为 `true`，且改的是收银台可查天数（`transaction.cashier-query-days`）。
 
         **什么时候拒绝**：
 
@@ -2126,7 +2204,11 @@ components:
             - documents
             - children
             - pendingSalesAssignments
+            - preActivationManageable
           properties:
+            preActivationManageable:
+              type: boolean
+              description: 当前用户能否在这家商户激活前办它的账号与配置：入驻申请是草稿或待补料、且当前用户可办时为 `true`，其余为 `false`。只供各接口「谁能调」里引它的那一条用，不看当前用户持不持该接口的权限点；页面上两者满足其一即可操作。
             internalNote:
               type: string
               minLength: 1
