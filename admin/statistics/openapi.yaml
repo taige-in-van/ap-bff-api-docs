@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.14.0
+  version: 2.15.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -111,7 +111,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页交易趋势
       description: |
-        截至昨天的近 N 个完整日（N 由平台设定，默认 30），今天不在趋势里。
+        截至昨天的近 N 个完整日（N 由平台设定，默认 30）每日的净额与成功收款笔数，今天不在趋势里。
       responses:
         '200':
           description: OK
@@ -124,12 +124,12 @@ paths:
                   - settleCurrency: CAD
                     days:
                       - date: '2026-11-06'
-                        paymentAmount:
+                        netAmount:
                           amount: '1180000'
                           currency: CAD
                         paymentCount: 402
                       - date: '2026-11-07'
-                        paymentAmount:
+                        netAmount:
                           amount: '0'
                           currency: CAD
                         paymentCount: 0
@@ -229,7 +229,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页支付方式族分布
       description: |
-        所选区间按支付方式族的成功收款金额。
+        所选区间按支付方式族的净额；各族之和等于交易总览的净额。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -246,7 +246,7 @@ paths:
                 items:
                   - settleCurrency: CAD
                     paymentMethodFamily: wechat
-                    paymentAmount:
+                    netAmount:
                       amount: '900000'
                       currency: CAD
         default:
@@ -260,7 +260,7 @@ paths:
       x-required-privilege: stat:dashboard-trade:view
       summary: 运营首页交易排行
       description: |
-        所选区间按成功收款金额降序的前 N 个商户（N 由平台设定，默认 10），每个结算币种各一份排行；有成交的商户不足 N 家时有几家出几家。
+        所选区间按净额降序的前 N 个商户（N 由平台设定，默认 10），每个结算币种各一份排行。区间内有收款、退款或回冲的商户都参与排序，不足 N 家时有几家出几家。
       parameters:
         - $ref: '#/components/parameters/Period'
         - $ref: '#/components/parameters/PeriodMonth'
@@ -281,7 +281,7 @@ paths:
                           merchantId: mch_8801
                           merchantName: Maple Tea House
                         merchantCode: C3BM68
-                        paymentAmount:
+                        netAmount:
                           amount: '260000'
                           currency: CAD
                         paymentCount: 57
@@ -335,11 +335,11 @@ paths:
                 trendDays: 14
                 trend:
                   - date: '2026-11-07'
-                    paymentAmount:
+                    netAmount:
                       amount: '9800'
                       currency: CAD
                   - date: '2026-11-08'
-                    paymentAmount:
+                    netAmount:
                       amount: '0'
                       currency: CAD
                 familyDistribution:
@@ -1745,16 +1745,18 @@ components:
                   additionalProperties: false
                   required:
                     - date
-                    - paymentAmount
+                    - netAmount
                     - paymentCount
                   properties:
                     date:
                       $ref: '#/components/schemas/LocalDate'
-                    paymentAmount:
+                    netAmount:
                       $ref: '#/components/schemas/Money'
+                      description: 当日净额 = 成功收款金额减退款金额；退款计在退款自己的日子，不回到原收款那天，可以为负。
                     paymentCount:
                       type: integer
                       minimum: 0
+                      description: 成功收款笔数。
     DashboardMerchantCounts:
       type: object
       additionalProperties: false
@@ -1839,14 +1841,15 @@ components:
             required:
               - settleCurrency
               - paymentMethodFamily
-              - paymentAmount
+              - netAmount
             properties:
               settleCurrency:
                 $ref: '#/components/schemas/Currency'
               paymentMethodFamily:
                 $ref: '#/components/schemas/PaymentMethodFamily'
-              paymentAmount:
+              netAmount:
                 $ref: '#/components/schemas/Money'
+                description: 该族净额 = 成功收款金额减退款金额，可以为负。
     DashboardMerchantRanking:
       type: object
       additionalProperties: false
@@ -1867,25 +1870,27 @@ components:
                 $ref: '#/components/schemas/Currency'
               ranks:
                 type: array
-                description: 按成功收款金额从高到低。
+                description: 按净额从高到低。
                 items:
                   type: object
                   additionalProperties: false
                   required:
                     - merchant
                     - merchantCode
-                    - paymentAmount
+                    - netAmount
                     - paymentCount
                   properties:
                     merchant:
                       $ref: '#/components/schemas/MerchantBrief'
                     merchantCode:
                       $ref: '#/components/schemas/MerchantCode'
-                    paymentAmount:
+                    netAmount:
                       $ref: '#/components/schemas/Money'
+                      description: 净额 = 成功收款金额减退款金额，可以为负。
                     paymentCount:
                       type: integer
                       minimum: 0
+                      description: 成功收款笔数。
     MerchantTradeOverview:
       type: object
       additionalProperties: false
@@ -1937,12 +1942,13 @@ components:
             additionalProperties: false
             required:
               - date
-              - paymentAmount
+              - netAmount
             properties:
               date:
                 $ref: '#/components/schemas/LocalDate'
-              paymentAmount:
+              netAmount:
                 $ref: '#/components/schemas/Money'
+                description: 当日净额 = 成功收款金额减退款金额；退款计在退款自己的日子，不回到原收款那天，可以为负。
         familyDistribution:
           type: array
           description: 窗内按支付方式族的成功收款笔数；无收款为空数组。

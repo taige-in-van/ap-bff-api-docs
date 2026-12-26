@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.16.0
+  version: 2.17.0
   contact:
     name: 收银台
   description: |
@@ -780,7 +780,7 @@ paths:
         - name: amount
           in: query
           required: false
-          description: 店铺码是付款人当前输入的金额，商品、票务是所选各项售价 × 数量之和，礼卡是所选面值档的 `price`；最小币种单位的整数字符串，币种即入口返回的 `storeQr.currency`、`product.currency`、`ticket.currency` 或 `giftcard.currency`。
+          description: 店铺码是付款人当前输入的金额，商品、票务是所选各项售价 × 数量之和，礼卡是所选面值档的 `price`，接着付待付款订单时是 `giftcard.pendingOrder.amount`；最小币种单位的整数字符串，币种即入口返回的 `storeQr.currency`、`product.currency`、`ticket.currency` 或 `giftcard.currency`。
           schema:
             type: string
             pattern: ^[1-9][0-9]*$
@@ -866,6 +866,8 @@ paths:
         以所选方式发起支付，返回订单此刻的状态与拉起动作，形状同 `getCheckoutOrder`，最终结果以它为准。请求体怎么带见 `CheckoutPaymentRequest`。一个会话只有一笔订单，换方式、失败后重试都在这笔订单上。
 
         一张账单同时至多有一笔在途订单：账单会话还没有订单、而这张账单已有一笔还能付的订单（之前一次进入发起的）时，不另建订单，本会话改用那笔订单，这次是它的又一次付款；请求里 `invoice` 块的备注写到这笔订单上、替换原有的（没填即清空），订单已付成或已到终态的不写。这次发起请求体不合规（`400`）或命中下面第 4 条的拒绝时（如账单已付清、已过到期时刻、已删除，`108103`、`108102`），本会话不改用、不写备注，仍没有订单，再发起照常带 `invoice` 块；没被拒才改用并写备注，之后本会话再发起不带 `invoice` 块，同「会话已有订单」处理。
+
+        礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。
 
         请求体不合规（见各字段说明）返回 `400`，`details` 指到字段；所选方式要求的 `card.holderName`、`card.payerEmail` 没带也是 `400`，但要定下所选方式才判得出，下面第 1、2 条命中时不判。之后按顺序判：
 
@@ -1825,6 +1827,17 @@ components:
           description: 商户为这个页面写的说明与条款，按请求语言给出；一项都没有时不返回本键。
           items:
             $ref: '#/components/schemas/SalesPolicyEntry'
+        pendingOrder:
+          allOf:
+            - $ref: '#/components/schemas/CheckoutOrder'
+          description: |
+            本付款人在这条链接下还能付的订单里最新的一笔，形状同 `getCheckoutOrder`，不带 `nextAction`。页面据此提醒付款人还有订单没付；接着付它时，发起支付带 `pendingOrderId`（见 `createCheckoutPayment`）。
+
+            `state` 为 `PAYABLE`、本会话认得出付款人且还没有订单、并且有这样的订单时返回，其余不返回本键。普通浏览器里要在本会话验证过邮箱才认得出付款人，验证通过后带着会话令牌再调一次入口取得。
+        pendingOrderCount:
+          type: integer
+          minimum: 1
+          description: 这样的订单一共几笔；与 `pendingOrder` 同时返回。
     SalesEntryItem:
       type: object
       description: |
@@ -2163,7 +2176,7 @@ components:
       description: |
         `checkoutOption` 与 `expectedPayable` 每次都带。
 
-        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信（账单会话改用在途订单的那次例外，见 `createCheckoutPayment`）；别的产品的块一律不采信。
+        会话还没有订单时带本产品那一块（块名同入口返回的内容块），订单的金额、选购与采集内容取自这一块，账单的金额取账单；账单没有要填的内容时可以不带，订单入口的会话没有产品块。该带的产品块没带 → `400`。会话已有订单后不带，带了不采信（账单会话改用在途订单的那次例外，见 `createCheckoutPayment`）；别的产品的块一律不采信。礼卡会话接着付待付款订单时带 `pendingOrderId`，不带产品块。
 
         所选方式带 `cardForm` 时带 `card` 块，没带 → `400`；其余方式不带，带了不采信。
       required:
@@ -2194,6 +2207,9 @@ components:
           description: 票务会话所选的票档与采集内容；采集内容的键取 `ticket.payerInputs[].key`。
         giftcard:
           $ref: '#/components/schemas/GiftcardPaymentInput'
+        pendingOrderId:
+          $ref: '#/components/schemas/OrderId'
+          description: 礼卡会话接着付待付款订单时带，取入口返回的 `giftcard.pendingOrder.orderId`，用法见 `createCheckoutPayment`。会话已有订单后不带，带了不采信；其他产品的会话不采信。
     CollectedFields:
       type: object
       description: |
@@ -3327,11 +3343,6 @@ components:
         - discount
         - bonus_card
       description: 礼卡的促销方式：`discount` 折扣 / `bonus_card` 买赠，另送一张赠卡。
-    MerchantOrderNo:
-      type: string
-      minLength: 1
-      maxLength: 64
-      description: 商户单号，同一商户内不可重复。
     CheckoutOption:
       type: string
       minLength: 1
@@ -3348,6 +3359,11 @@ components:
       minLength: 1
       maxLength: 64
       description: 券号；实体礼卡为卡号。
+    MerchantOrderNo:
+      type: string
+      minLength: 1
+      maxLength: 64
+      description: 商户单号，同一商户内不可重复。
     PayerCardId:
       type: string
       minLength: 1

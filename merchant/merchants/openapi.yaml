@@ -187,6 +187,8 @@ paths:
                 readonlyFields:
                   - contact.email
                   - contact.referredBy
+                  - business.country
+                  - business.currency
                 steps:
                   contact:
                     email: jane@example.com
@@ -446,7 +448,7 @@ paths:
 
         - 首次提交（申请为 `DRAFT`、还没提交过）：记下提交，申请仍为 `DRAFT`，不生成合同、不发确认邮件，由工作人员跟进；此后读申请带 `submittedAt`，向导只读。工作人员补齐资料后发起确认，确认链接发到 Owner 登录邮箱，Owner 在确认页签署后申请才进入 `UNDER_REVIEW`；关联商户与主商户为同一公司主体的，工作人员发起时直接进入审核、不发确认邮件。
         - 待补料的申请，签署过、且签署关键字段的现值与最近一次签署时相同（改了又改回来的也算）的：申请从 `MORE_INFO_REQUIRED` 进入 `UNDER_REVIEW`，同时清空待补项。开通准备暂时没做成（可稍后重试的失败）回 `503`，申请未提交、状态不变，重发本请求即可。
-        - 待补料的申请，关联商户与主商户为同一公司主体（法定名相同，主商户有注册号时注册号也相同）、且 Owner 就是主商户的 Owner、提交的人是这张申请所属商户登记的 Owner（同组的其他 Owner 提交的照签），且签署关键字段（议价条款、结算币种、法定名、注册号、企业法人）与最近一次签署或免签进审核时相比没有改动的：不用签署，申请直接进入 `UNDER_REVIEW`，不发确认邮件；开通准备暂时没做成回 `503`，申请不变，重发即可。
+        - 待补料的申请，关联商户与主商户为同一公司主体（法定名相同，主商户有注册号时注册号也相同）、且 Owner 就是主商户的 Owner、提交的人是这张申请所属商户登记的 Owner（同组的其他 Owner 提交的照签），且签署关键字段（议价条款、结算币种、法定名、注册号、企业法人）与最近一次签署或免签进审核时相比没有改动的：不用签署，申请直接进入 `UNDER_REVIEW`，不发确认邮件；开通准备没做成的申请不变：暂时没做成回 `503`，重发即可；被拒回 `500`·`905001`，由工作人员处理后再提交。
         - 其余待补料重提（签署关键字段的现值与最近一次签署或免签进审核时不同，或比不出）：生成合同，向 Owner 登录邮箱发确认邮件，申请状态不变；Owner 在确认页签署后申请才进入 `UNDER_REVIEW`。再次提交换发一封新的确认邮件，旧链接失效。
 
         以上结果都回 `204`，页面重读申请区分：进了审核的 `status` 为 `UNDER_REVIEW`，等签的带 `pendingConfirmation`，首次提交后等工作人员跟进的为 `DRAFT` 且带 `submittedAt`。申请已是 `UNDER_REVIEW`，或是已提交的 `DRAFT`（带 `submittedAt`）时再次提交返回 `204`、不做任何事。
@@ -633,7 +635,7 @@ components:
         readonlyFields:
           type: array
           readOnly: true
-          description: 本申请只读的字段，写作 `<step>.<field>`（如 `contact.referredBy`）。首次入驻 = 登录邮箱与已有值的推荐来源；新增的关联商户（`entryMode` 为 `BRANCH` / `NEW_LEGAL_ENTITY`）= Contact 步全部字段。
+          description: 本申请只读的字段，写作 `<step>.<field>`（如 `contact.referredBy`）。首次入驻 = 登录邮箱与已有值的推荐来源；新增的关联商户（`entryMode` 为 `BRANCH` / `NEW_LEGAL_ENTITY`）= Contact 步全部字段。申请为 `MORE_INFO_REQUIRED` 时另含 `business.country` 与 `business.currency`。
           items:
             type: string
         steps:
@@ -1417,7 +1419,7 @@ components:
         入驻申请的待补项（要求补料时审核标记、商户补料页按它标红），是待补项清单的唯一出处：管理后台的勾选项与商户后台补料页都取本枚举，各端不另抄一份。
 
         - 写作 `<step>.<field>`，取入驻五步 step schema（`ContactStep`、`BusinessStep`、`ServicesStep`、`SettlementStep`）的顶层字段；嵌套对象整组算一项（如 `settlement.bankAccount`）。文档写作 `documents.<docKey>`，docKey 取 `DocumentsStep` 的文档位。
-        - 对所有申请都只读的字段（登录邮箱）与退款密码不在其内；只对部分申请只读的字段照列，能不能改按各申请的只读规则。
+        - 对所有申请都只读的字段（登录邮箱）与退款密码不在其内；只对部分申请只读的字段照列，能不能改按各申请的只读规则；国家与结算币种（`business.country`、`business.currency`）进过审核后只读，勾选项不列、标了即拒。
         - 与校验错误 `details` 的字段路径无关：那是定位用的，可细到嵌套字段。
       enum:
         - contact.firstName
