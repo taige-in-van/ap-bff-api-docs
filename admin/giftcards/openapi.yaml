@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 礼卡代办 — 前端契约面
-  version: 2.8.0
+  version: 2.9.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1336,7 +1336,7 @@ paths:
                       score: 45
                       counted: true
                       matchedCategory: client_ip
-                      matchedContent: 203.0.113.10
+                      matchedContent: 203.0.113.10 US
                   lastAction:
                     action: RISK_AUDIT_PASSED
                     actor: Merchant Staff
@@ -1685,6 +1685,13 @@ paths:
                 customerIps:
                   - 203.0.113.10
                 reviewRecords:
+                  - action: CUSTOMER_UNBLACKLISTED
+                    at: '2026-12-21T01:20:00Z'
+                    actor:
+                      userId: usr_a91
+                      displayName: Alice Ops
+                    actorEmail: ops@example.com
+                    salesOrderId: SO2026122000014
                   - action: RISK_LEVEL_CHANGED
                     note: ip_region,unpaid
                     at: '2026-12-20T09:41:00Z'
@@ -1759,7 +1766,7 @@ paths:
                         score: 20
                         counted: true
                         matchedCategory: client_ip
-                        matchedContent: 203.0.113.10
+                        matchedContent: 203.0.113.10 US
                       - label: unpaid
                         score: 15
                         counted: true
@@ -1955,7 +1962,7 @@ paths:
                     enum:
                       - no_email
                       - campaign_unavailable
-                    description: 没发的原因：`no_email` 最近一张中风险订单没有买家邮箱，`campaign_unavailable` 那张订单的活动已停用、删除或过了截止日；发了不返回本键。
+                    description: 没发的原因：`no_email` 最近一张中风险订单没有买家邮箱，`campaign_unavailable` 那张订单的活动已停用、删除或过了截止日，或商户当前不能收款；发了不返回本键。
               example:
                 customerNotified: true
                 notifiedEmail: buyer@example.com
@@ -2195,6 +2202,7 @@ paths:
                     value: buyer@example.com
                     source: risk
                     sourceSalesOrderId: SO2026122000015
+                    riskScore: 65
                     createdAt: '2026-12-21T02:10:41Z'
                     updatedAt: '2026-12-21T02:10:41Z'
                   - listType: block
@@ -2843,7 +2851,7 @@ components:
         score:
           type: integer
           minimum: 0
-          description: 订单风险分；未评估不返回本键。
+          description: 订单风险分；因已在黑名单而直接拦下的为 0；未评估不返回本键。
         hits:
           type: array
           description: 命中项；未评估或未命中为空数组。
@@ -2894,10 +2902,12 @@ components:
         - velocity_new_24h
         - velocity_24h_hard
         - name
+        - long_cn_name
         - disposable_email
         - qq
         - order_time
         - recipient_fanin
+        - blocklist_hard
       description: |
         命中原因：
 
@@ -2911,10 +2921,12 @@ components:
         | `velocity_new_24h` | 新客 24 小时内频繁成交 |
         | `velocity_24h_hard` | 24 小时成交过多 |
         | `name` | 姓名格式可疑 |
+        | `long_cn_name` | 中文姓名过长 |
         | `disposable_email` | 一次性邮箱 |
         | `qq` | QQ 邮箱 |
         | `order_time` | 深夜下单 |
         | `recipient_fanin` | 同一收卡邮箱多人下单 |
+        | `blocklist_hard` | 黑名单直接拦截 |
     GiftcardRiskHit:
       type: object
       additionalProperties: false
@@ -2937,7 +2949,7 @@ components:
           description: 命中维度：`buyer_email` 买家邮箱 / `recipient_email` 收件人邮箱 / `buyer_name` 买家姓名 / `client_ip` 下单 IP。
         matchedContent:
           type: string
-          description: 命中内容：命中的姓名、邮箱或 IP，或个数、金额、钟点（如 `24h 5 / 30m 3`、`3:00`，这几种不带 `matchedCategory`），原样显示；没有内容的不返回本键。
+          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱，都在的用逗号隔开）。没有内容的不返回本键。
     PayerId:
       type: string
       minLength: 1
@@ -3117,7 +3129,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 最近一张中风险或被拦下订单的风险分；没有这样的订单不返回本键。
+          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而直接拦下的；没有这样的订单不返回本键。
         remark:
           type: string
           minLength: 1
@@ -3178,6 +3190,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/UserRef'
           description: 处理人；系统记的不返回本键，页面显示系统。
+        actorEmail:
+          type: string
+          format: email
+          maxLength: 254
+          description: 处理人的登录邮箱，悬停显示；没有处理人，或其账号没有邮箱的不返回本键。
         note:
           type: string
           description: 说明；没填不返回本键。系统评出的那种是命中原因代码（同 `GiftcardRiskLabel`），多个用半角逗号隔开。
@@ -3218,7 +3235,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 最近一张中风险或被拦下订单的风险分；没有这样的订单不返回本键。
+          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而直接拦下的；没有这样的订单不返回本键。
         interceptCount:
           type: integer
           minimum: 0
@@ -3325,7 +3342,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 订单风险分；未评估不返回本键。
+          description: 订单风险分；因已在黑名单而直接拦下的为 0；未评估不返回本键。
         hits:
           type: array
           description: 命中项；没有为空数组。
@@ -3433,6 +3450,10 @@ components:
         reason:
           type: string
           description: 原因；没填不返回本键。
+        riskScore:
+          type: integer
+          minimum: 1
+          description: 系统评为高风险而记入的行，被评为高风险那张订单的风险分；其他行不返回本键。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         updatedAt:

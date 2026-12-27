@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.18.0
+  version: 2.19.0
   contact:
     name: 收银台
   description: |
@@ -14,7 +14,7 @@ info:
       - 带着本入口的有效会话令牌：认回同一会话（`state` 不是 `PAYABLE` 也认回），返回 `200`、不带 `grant`；
       - 带着有效的 `resumeCode`：认回付款前的那个会话（`state` 不是 `PAYABLE` 也认回），返回 `200` 与 `grant`（为这个会话另给一枚令牌，原来的令牌仍可用）；原会话已过期，或付完被带回来时没有付款前的会话（商户在渠道内或在自己的 App / 小程序里调起的那次），改为按这笔订单建立一个会话，返回内容同认回；凭 `resumeCode` 按订单建立的会话没有付款人标识，也不返回 `reauthorizeUrl`；同时带了会话令牌时以 `resumeCode` 为准；`resumeCode` 无效、已用过或已过期时按没带处理；
       - 否则签发新会话，返回 `201` 与 `grant`；`state` 不是 `PAYABLE`，或需要付款人标识而没拿到（此时带 `reauthorizeUrl`）时不签发，返回 `200`、不带 `grant`。礼卡例外：入口 `state` 为 `INACTIVE`、`EXPIRED` 时照样签发，这样的会话只能用礼卡组接口（见 `openQrcodeCheckout`）。
-    - 除入口接口与 `getCheckoutLaunch` 外，一个请求作用于哪个商户、哪个入口、哪笔订单都由会话决定（`getCheckoutLaunch` 作用于哪次支付由 `launchRef` 决定）；请求体里不用带这些标识，带了也不采信。令牌无效或已过期时返回 `404`，要访问的对象不是本会话能访问的时同样返回 `404`：订单类接口只能访问本会话的订单；礼卡的「我的订单」与存入支付宝卡包按本会话付款人认订单，规则在各接口说明里。
+    - 除入口接口与 `getCheckoutLaunch` 外，一个请求作用于哪个商户、哪个入口、哪笔订单都由会话决定（`getCheckoutLaunch` 作用于哪次支付由 `launchRef` 决定）；请求体里不用带这些标识，带了也不采信。令牌无效或已过期时返回 `404`，要访问的对象不是本会话能访问的时同样返回 `404`：订单类接口只能访问本会话的订单；礼卡的「我的订单」、取消待付款订单与存入支付宝卡包按本会话付款人认订单，规则在各接口说明里。
 
     ## 金额
 
@@ -42,7 +42,7 @@ tags:
     description: 在微信里选了要到浏览器付款的方式后，浏览器那一侧凭编号取唤起地址。
   - name: giftcard
     x-displayName: 礼卡
-    description: 礼卡专用：买家邮箱验证、「我的订单」与存入支付宝卡包。
+    description: 礼卡专用：买家邮箱验证、「我的订单」、取消待付款订单与存入支付宝卡包。
 paths:
   /sessions/qrcode/{qrcodeId}:
     post:
@@ -888,9 +888,11 @@ paths:
         - 商品、票务、礼卡的链接已停用或已删除，账单已删除，或商户当前不能收这一产品 `108300`；
         - 账单已付清 `108301`，已过到期时刻 `108302`；礼卡还没到开始日期或已过活动截止日 `108303`；
         - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），要先验证买家邮箱 `108309`，付款人不能购买这张礼卡 `108325`，本次购买要经人工核实 `108329`；
-        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；礼卡入口返回了 `giftcard.purchaseWallets`、会话还没有订单，而不在其中的钱包里打开、或没有付款人标识的，同样 `108102`，先于上面礼卡的 `108307`、`108308`、`108309`、`108325`、`108329` 判；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
+        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；礼卡入口返回了 `giftcard.purchaseWallets`、会话还没有订单，而不在其中的钱包里打开、或没有付款人标识的，同样 `108102`，先于上面礼卡的 `108304`、`108307`、`108308`、`108309`、`108325`、`108329` 判；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
 
         `108307`、`108308` 分两种情形：额度是被还没付成的订单占住、它们失效后本次就买得成（张数与累计面值两条都算）时，`context` 带 `limitEarliestReleaseAt`（最早几时释放），认得出付款人的另带 `limitPendingOrderCount`（本付款人有几笔这样的订单）；两项都不带就是真的买满。认不出付款人的，额度由本链接下认不出的付款人合用，占着的可能是别人的订单，只提示有未完成的付款占着额度。
+
+        带了 `limitPendingOrderCount` 的，页面在提示处给出取消：带会话令牌重新调入口取 `giftcard.pendingOrder`，付款人确认后取消这一笔（`cancelGiftcardOrder`），再重新下单；入口没返回 `pendingOrder` 的不给取消。
 
         礼卡的下面三个码不带 `context`，页面按此引导：
 
@@ -1406,6 +1408,39 @@ paths:
                         qrContent: '{"voucherNo":"730194826501","pin":"58210437"}'
         default:
           $ref: '#/components/responses/DefaultError'
+  /giftcard/orders/{orderId}/cancellation:
+    post:
+      tags:
+        - giftcard
+      operationId: cancelGiftcardOrder
+      summary: 取消一笔待付款的礼卡订单
+      description: |
+        付款人取消自己在这条礼卡链接下还没付款的订单，取消后它占着的余量与限购额度随即释放。只在礼卡会话可用，`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行，其余会话 `404`；礼卡链接已删除时也是 `404`。
+
+        不是本会话付款人在这条礼卡链接下的订单（含会话认不出付款人）：`404`。
+
+        - 取消成功，或订单本来就已关闭、已过期、已失败：`204`。
+        - 订单已付成：`409`·`108109`。取消时才向渠道查到已付款的也是这样，订单随即转为已付款、照常发放。重新调入口取最新内容，在「我的订单」里看这一笔。
+        - 渠道还没给出结论：`409`·`108110`，订单不变，请付款人稍后再取消，或等它到付款截止时刻失效。
+
+        取消成功后，带着会话令牌重新调入口（`openQrcodeCheckout`）取最新的 `giftcard.pendingOrder` 与各面值档的余量。取消的就是本会话自己那笔订单时，本会话不能再下单，要不带会话令牌重新调入口、换一个新会话。
+
+        不需要幂等键：重复取消结果相同。
+      x-error-codes:
+        - 108109
+        - 108110
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          description: 要取消的订单号：取自入口返回的 `giftcard.pendingOrder.orderId`；取消本会话自己那笔时，取自 `getCheckoutOrder` 返回的 `orderId`。
+          schema:
+            $ref: '#/components/schemas/OrderId'
+      responses:
+        '204':
+          description: 已取消，或这笔订单本来就已结束
+        default:
+          $ref: '#/components/responses/DefaultError'
   /giftcard/orders/{orderId}/alipay-pass:
     post:
       tags:
@@ -1845,14 +1880,14 @@ components:
 
             - 所在的钱包在列表里且 `available` 为 `true`：照常购买；
             - 否则列表里有 `available` 为 `true` 的：不能下单，提示付款人到这些钱包里打开本页，活动内容与「我的订单」照常可看；
-            - 一个 `available` 为 `true` 的都没有：提示暂无可用支付方式。
+            - 一个 `available` 为 `true` 的都没有：提示暂无可用支付方式；还没到开始日期的（面值档 `saleStatus` 为 `NOT_STARTED`）按没开始呈现，不提示这句。
           items:
             $ref: '#/components/schemas/GiftcardPurchaseWallet'
         pendingOrder:
           allOf:
             - $ref: '#/components/schemas/CheckoutOrder'
           description: |
-            本付款人在这条链接下还能付的订单里最新的一笔，形状同 `getCheckoutOrder`，不带 `nextAction`。页面据此提醒付款人还有订单没付；接着付它时，发起支付带 `pendingOrderId`（见 `createCheckoutPayment`）。
+            本付款人在这条链接下还能付的订单里最新的一笔，形状同 `getCheckoutOrder`，不带 `nextAction`。页面据此提醒付款人还有订单没付；接着付它时，发起支付带 `pendingOrderId`（见 `createCheckoutPayment`）。买到上限、额度被它占着时，付款人可以取消它（`cancelGiftcardOrder`，见 `createCheckoutPayment` 的 `108307`、`108308`）。
 
             `state` 为 `PAYABLE`、本会话认得出付款人且还没有订单、并且有这样的订单时返回，其余不返回本键；返回了 `purchaseWallets` 而本会话所在的钱包不在其中、或它的 `available` 不是 `true` 的，也不返回。普通浏览器里要在本会话验证过邮箱才认得出付款人，验证通过后带着会话令牌再调一次入口取得。
         pendingOrderCount:
@@ -1874,7 +1909,7 @@ components:
           description: '`wechat` 微信 · `alipay` 支付宝。遇到未列出的值忽略这一项。'
         available:
           type: boolean
-          description: 此刻在这个钱包里打开本页，能不能用它付款；`state` 不是 `PAYABLE` 时为 `false`。
+          description: 此刻在这个钱包里打开本页，能不能用它付款；`state` 不是 `PAYABLE`，或还没到开始日期时为 `false`。
     SalesEntryItem:
       type: object
       description: |
