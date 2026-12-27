@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.17.0
+  version: 2.18.0
   contact:
     name: 收银台
   description: |
@@ -348,6 +348,9 @@ paths:
                       campaignStartDate: '2026-12-01'
                       supportPhone: EXAMPLE-SUPPORT-PHONE
                       supportEmail: support@example.com
+                      purchaseWallets:
+                        - wallet: alipay
+                          available: true
                       items:
                         - itemId: it_7Gp2cW4zRn8Ld1Sx
                           cardValue:
@@ -418,6 +421,9 @@ paths:
                       promotionType: bonus_card
                       platformSupportPhone: EXAMPLE-SUPPORT-PHONE
                       platformSupportEmail: support@example.com
+                      purchaseWallets:
+                        - wallet: alipay
+                          available: false
                       items:
                         - itemId: it_7Gp2cW4zRn8Ld1Sx
                           cardValue:
@@ -772,6 +778,8 @@ paths:
 
         每项带选这一方式时的总应付，发起支付时会重算；此刻算不出总应付的方式不出现在列表里。人民币标价时，换算成商户结算币种后不足其最小单位的方式也不出现：金额已定的按已定金额判，金额由付款人选定的按 `amount` 判，还没传 `amount` 时不判这一项。没有可用方式时返回 `{ items: [] }`，不是错误；礼卡会话还没有订单而 `state` 不是 `PAYABLE` 时同样返回空列表。
 
+        礼卡入口返回了 `giftcard.purchaseWallets` 的，在其中的钱包里打开只列这个钱包的方式，会话已有订单的也一样；会话还没有订单，而不在其中的钱包里打开、或没有付款人标识的，返回空列表。
+
         凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）：商户在渠道内自行调起支付、付完被带回来的订单，当前那次付款不是本会话发起、仍在等结果时，返回空列表；没有付款人标识，列表照常列出要付款人标识的方式，选它发起的结果见 `createCheckoutPayment`。付款人重新打开入口地址进来的会话不受此限。
 
         `amount` / `tip` 只在会话还没有订单、金额由付款人选定时（店铺码、商品、票务、礼卡）采信，各项总应付按它算；`tip` 只对店铺码采信，其余情形带了不采信。采信时格式不对，或商户没开小费却带了 `tip`，返回 `400`。
@@ -867,7 +875,7 @@ paths:
 
         一张账单同时至多有一笔在途订单：账单会话还没有订单、而这张账单已有一笔还能付的订单（之前一次进入发起的）时，不另建订单，本会话改用那笔订单，这次是它的又一次付款；请求里 `invoice` 块的备注写到这笔订单上、替换原有的（没填即清空），订单已付成或已到终态的不写。这次发起请求体不合规（`400`）或命中下面第 4 条的拒绝时（如账单已付清、已过到期时刻、已删除，`108103`、`108102`），本会话不改用、不写备注，仍没有订单，再发起照常带 `invoice` 块；没被拒才改用并写备注，之后本会话再发起不带 `invoice` 块，同「会话已有订单」处理。
 
-        礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。
+        礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。礼卡入口返回了 `giftcard.purchaseWallets` 的，接着付也要在其中的钱包里打开，否则 `108102`。
 
         请求体不合规（见各字段说明）返回 `400`，`details` 指到字段；所选方式要求的 `card.holderName`、`card.payerEmail` 没带也是 `400`，但要定下所选方式才判得出，下面第 1、2 条命中时不判。之后按顺序判：
 
@@ -880,7 +888,7 @@ paths:
         - 商品、票务、礼卡的链接已停用或已删除，账单已删除，或商户当前不能收这一产品 `108300`；
         - 账单已付清 `108301`，已过到期时刻 `108302`；礼卡还没到开始日期或已过活动截止日 `108303`；
         - 会话还没有订单时另判：票务所选票档不在销售期 `108303`；商品、票务所选某项余量不够 `108304`；礼卡所选面值档已售罄 `108304`，已达张数上限 `108307`，已达累计面值上限 `108308`（`context.purchaseLimit` 带上限），要先验证买家邮箱 `108309`，付款人不能购买这张礼卡 `108325`，本次购买要经人工核实 `108329`；
-        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
+        - 页面显示的总应付与服务端此刻重算的不一致 `108103`（`context.payable` 带此刻的总应付）；所选方式已不在当前可用方式里（含订单入口的商户已不是 `ACTIVE` 或已标为高风险、此刻没有可用方式；含此刻算不出这一方式的总应付，或人民币金额换算成结算币种后不足其最小单位）`108102`；凭 `resumeCode` 按订单建立的会话（原会话已过期，或付完被带回来时没有付款前的会话）没有付款人标识，所选方式要付款人标识（在微信或支付宝内用该渠道的应用内支付）时同样 `108102`；商户在渠道内自行调起支付、付完被带回来按订单建立的会话，订单当前那次付款不是本会话发起、仍在等结果时，不另起，同样 `108102`；礼卡入口返回了 `giftcard.purchaseWallets`、会话还没有订单，而不在其中的钱包里打开、或没有付款人标识的，同样 `108102`，先于上面礼卡的 `108307`、`108308`、`108309`、`108325`、`108329` 判；`card.savedCardId` 不是本会话付款人在这一方式下可用的已存卡 `108107`。
 
         `108307`、`108308` 分两种情形：额度是被还没付成的订单占住、它们失效后本次就买得成（张数与累计面值两条都算）时，`context` 带 `limitEarliestReleaseAt`（最早几时释放），认得出付款人的另带 `limitPendingOrderCount`（本付款人有几笔这样的订单）；两项都不带就是真的买满。认不出付款人的，额度由本链接下认不出的付款人合用，占着的可能是别人的订单，只提示有未完成的付款占着额度。
 
@@ -888,7 +896,7 @@ paths:
 
         - `108309` 有两种情形。本会话认不出付款人（`acceptanceEnv` 不是 `wechat_internal` / `alipay_internal`，且本会话没有验证过邮箱）：引导验证邮箱（`requestGiftcardEmailOtp`），通过后再发起支付。否则是本付款人在这条链接下有一笔已付款、因买家邮箱没验证而没发放的订单：引导到「我的订单」完成验证。
         - `108325`：提示下单失败、请付款人联系客服（客服电话与邮箱的取法同下一条），`detail` 不含原因。
-        - `108329`：提示订单需要人工核实，请付款人联系客服、核实通过后重新下单，放行前再发起仍是本码。客服电话与邮箱取入口的 `giftcard.supportPhone`、`giftcard.supportEmail`，两项都没返回时取 `giftcard.platformSupportPhone`、`giftcard.platformSupportEmail`。`detail` 是固定文字。
+        - `108329`：提示订单需要人工核实，请付款人联系客服、核实通过后重新下单；没核实就再次发起的重新评估，可能仍是本码。客服电话与邮箱取入口的 `giftcard.supportPhone`、`giftcard.supportEmail`，两项都没返回时取 `giftcard.platformSupportPhone`、`giftcard.platformSupportEmail`。`detail` 是固定文字。
 
         会话还没有订单时，总应付超过单笔上限返回 `409`·`108111`（`context.orderAmountCeiling` 带生效的单笔上限，币种是商户结算币种）：不发起支付，这次尝试记一笔被拒订单，不占用本会话，付款人改了可再发起。
 
@@ -1827,17 +1835,46 @@ components:
           description: 商户为这个页面写的说明与条款，按请求语言给出；一项都没有时不返回本键。
           items:
             $ref: '#/components/schemas/SalesPolicyEntry'
+        purchaseWallets:
+          type: array
+          minItems: 1
+          description: |
+            活动只配了微信、支付宝时返回，列出所配的钱包：付款人要在其中一个钱包的 App 里打开本页才能下单。不返回本键的活动在哪里打开都按方式列表付。
+
+            本会话还没有订单时，页面按此判断（本会话所在的钱包看 `acceptanceEnv`：`wechat_internal` 即 `wechat`，`alipay_internal` 即 `alipay`）：
+
+            - 所在的钱包在列表里且 `available` 为 `true`：照常购买；
+            - 否则列表里有 `available` 为 `true` 的：不能下单，提示付款人到这些钱包里打开本页，活动内容与「我的订单」照常可看；
+            - 一个 `available` 为 `true` 的都没有：提示暂无可用支付方式。
+          items:
+            $ref: '#/components/schemas/GiftcardPurchaseWallet'
         pendingOrder:
           allOf:
             - $ref: '#/components/schemas/CheckoutOrder'
           description: |
             本付款人在这条链接下还能付的订单里最新的一笔，形状同 `getCheckoutOrder`，不带 `nextAction`。页面据此提醒付款人还有订单没付；接着付它时，发起支付带 `pendingOrderId`（见 `createCheckoutPayment`）。
 
-            `state` 为 `PAYABLE`、本会话认得出付款人且还没有订单、并且有这样的订单时返回，其余不返回本键。普通浏览器里要在本会话验证过邮箱才认得出付款人，验证通过后带着会话令牌再调一次入口取得。
+            `state` 为 `PAYABLE`、本会话认得出付款人且还没有订单、并且有这样的订单时返回，其余不返回本键；返回了 `purchaseWallets` 而本会话所在的钱包不在其中、或它的 `available` 不是 `true` 的，也不返回。普通浏览器里要在本会话验证过邮箱才认得出付款人，验证通过后带着会话令牌再调一次入口取得。
         pendingOrderCount:
           type: integer
           minimum: 1
           description: 这样的订单一共几笔；与 `pendingOrder` 同时返回。
+    GiftcardPurchaseWallet:
+      type: object
+      description: 礼卡活动所配的一个钱包。
+      required:
+        - wallet
+        - available
+      properties:
+        wallet:
+          type: string
+          enum:
+            - wechat
+            - alipay
+          description: '`wechat` 微信 · `alipay` 支付宝。遇到未列出的值忽略这一项。'
+        available:
+          type: boolean
+          description: 此刻在这个钱包里打开本页，能不能用它付款；`state` 不是 `PAYABLE` 时为 `false`。
     SalesEntryItem:
       type: object
       description: |
