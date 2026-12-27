@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.29.0
+  version: 2.30.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -157,7 +157,7 @@ paths:
       x-required-privilege: chcfg:channel:manage
       summary: 加支付方式（新建签约）
       description: |
-        为商户新增一个尚未签约的支付方式，通道只能选 `availableMethods` 里给出的。响应的 `enabled` 即建成后的启停；填了子商户号而同组其他签约都还没有的，一并写入、随之启用。
+        为商户新增一个尚未签约的支付方式，通道只能选 `availableMethods` 里给出的。响应的 `enabled` 即建成后的启停；填了子商户号而同组其他签约都还没有的，一并写入、随之启用（场景整组关着的除外，见 `updateMerchantChannelContract`）。
 
         幂等基准：`Idempotency-Key`。
 
@@ -208,11 +208,13 @@ paths:
         - channels
       operationId: updateMerchantChannelContract
       x-required-privilege: chcfg:channel:manage
-      summary: 改签约（启停、子商户号、MCC、银联 Express）
+      summary: 改签约（启停、随场景整组开关、子商户号、MCC、银联 Express）
       description: |
         只提交要改的字段，并带上读到的 `updatedAt`；一次提交全部生效或全部不生效。
 
-        - `subMerchantId`：同一通道商户号下该商户的其他签约共用子商户号，一并写入。由空录入为有值，这些签约随之启用（本次同时带了 `enabled: false` 的除外）；已有子商户号再改值不改启停；`null` = 清空，这些签约随之停用。
+        - `enabled`：单独启停这份签约，同时清掉它的 `enabledBeforeSceneClose`。
+        - `sceneOpen`：整组关掉或打开门店、网站场景时，对该场景的每份签约各提交一次，只能单独带（连同 `updatedAt`）。`false` = 把此刻是否启用记进 `enabledBeforeSceneClose` 并停用，已有记录的按此刻重记；`true` = 按记录恢复并清掉记录，没有记录的不变。
+        - `subMerchantId`：同一通道商户号下该商户的其他签约共用子商户号，一并写入。由空录入为有值，这些签约随之启用并清掉记录（本次同时带了 `enabled` 的，这份签约按带的值；其余的，场景整组关着，即有记录、且该场景没有一份签约启用着，不启用、只把记录改为 `true`）；已有子商户号再改值不改启停；`null` = 清空，这些签约随之停用，有记录的把记录改为 `false`。
         - `mcc`：`null` = 清空。
         - `expressPayEnabled`：只改本签约；签约未启用时开关值保留但不生效。
 
@@ -221,9 +223,9 @@ paths:
         **什么时候拒绝**：
 
         - `308401` 签约在你读取后已被他人改过，签约不变。
-        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用。
-        - `308410` 要启用，而该签约的出款方式与该商户其他已启用签约不一致。
-        - 非银联在线签约带了 `expressPayEnabled`、不需要报备的通道上的签约带了 `subMerchantId`、字段格式不对 → `400`，`details` 定位字段。
+        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用，也不能按记录恢复为启用。
+        - `308410` 要启用（含按记录恢复为启用），而该签约的出款方式与该商户其他已启用签约不一致。
+        - `sceneOpen` 与其他要改的字段同时带、或用在信用卡签约上，非银联在线签约带了 `expressPayEnabled`、不需要报备的通道上的签约带了 `subMerchantId`、字段格式不对 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -243,6 +245,11 @@ paths:
                 value:
                   subMerchantId: '1612345679'
                   mcc: '5812'
+                  updatedAt: '2026-10-16T08:00:00.123456Z'
+              closeWithScene:
+                summary: 随场景整组关掉
+                value:
+                  sceneOpen: false
                   updatedAt: '2026-10-16T08:00:00.123456Z'
       responses:
         '204':
@@ -406,7 +413,7 @@ paths:
       x-required-privilege: chcfg:config:view
       summary: 刷新一条报备的状态
       description: |
-        向通道查询这条报备的当前状态并返回。在共用子商户号的组内任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。`maintain` 类报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约），微信 H5 支付权限不回写；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。微信 H5 支付权限查到没有权限、也没有申请在途的，`status` 返回 `UNDER_REVIEW`、`channelStatus` 为 `UNAUTHORIZED`；它是组内现号最近一条时，总览不列这一类，按未申请显示、可再提。按流程语义不挂幂等键，重复刷新无副作用。
+        向通道查询这条报备的当前状态并返回。在共用子商户号的组内任一条签约上都可刷新；报备不属于该签约所在组的按不存在处理。`maintain` 类报备因此由审核中转为成功时，系统回写子商户号（首次时并启用签约，场景整组关着的除外），微信 H5 支付权限不回写；已有结果的报备再刷新只更新状态与原因，不回写子商户号、不改启停。微信 H5 支付权限查到没有权限、也没有申请在途的，`status` 返回 `UNDER_REVIEW`、`channelStatus` 为 `UNAUTHORIZED`；它是组内现号最近一条时，总览不列这一类，按未申请显示、可再提。按流程语义不挂幂等键，重复刷新无副作用。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       responses:
@@ -3503,6 +3510,9 @@ components:
         enabled:
           type: boolean
           description: 运营启停。
+        enabledBeforeSceneClose:
+          type: boolean
+          description: 场景整组关掉时记下的、这份签约原来是否启用；没有记录不返回本键。
         merchantEnabled:
           type: boolean
           description: 商户在商户后台对该支付方式的开关。
@@ -3640,6 +3650,9 @@ components:
         enabled:
           type: boolean
           description: 运营启停。
+        sceneOpen:
+          type: boolean
+          description: 随所在场景整组关掉（`false`）或打开（`true`）；只能单独带。
         subMerchantId:
           type:
             - string
