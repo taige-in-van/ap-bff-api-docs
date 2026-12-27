@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.30.0
+  version: 2.31.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1713,8 +1713,31 @@ paths:
                     items:
                       $ref: '#/components/schemas/MerchantProductLink'
               example:
-                total: 2
+                total: 3
                 data:
+                  - productLinkId: pl_5503
+                    productLinkType: ticket
+                    productLinkName: Autumn Tasting
+                    currency: CAD
+                    enabled: true
+                    paymentUrl: https://checkout.example.com/q/7be20f46
+                    createdAt: '2026-10-22T14:00:00Z'
+                    checkoutOptions:
+                      - wechat
+                      - card
+                    eventDate: '2026-11-28'
+                    items:
+                      - name: General
+                        price:
+                          amount: '3000'
+                          currency: CAD
+                        quantityLimit: 200
+                        soldQuantity: 46
+                      - name: VIP
+                        price:
+                          amount: '8000'
+                          currency: CAD
+                        soldQuantity: 5
                   - productLinkId: pl_5502
                     productLinkType: product
                     productLinkName: Coffee Beans
@@ -1730,10 +1753,13 @@ paths:
                         price:
                           amount: '1800'
                           currency: CAD
+                        quantityLimit: 120
+                        soldQuantity: 31
                       - name: Single Origin 250g
                         price:
                           amount: '2400'
                           currency: CAD
+                        soldQuantity: 8
                   - productLinkId: pl_5501
                     productLinkType: giftcard
                     productLinkName: Holiday Gift Card
@@ -1744,6 +1770,11 @@ paths:
                     checkoutOptions:
                       - wechat
                     alipayPassTemplateId: '2021000123456789'
+                    denominations:
+                      - amount: '2500'
+                        currency: CAD
+                      - amount: '5000'
+                        currency: CAD
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -4290,6 +4321,16 @@ components:
           description: 在售的商品项或票档，按创建顺序；礼卡链接不返回本键。
           items:
             $ref: '#/components/schemas/MerchantProductLinkItem'
+        eventDate:
+          allOf:
+            - $ref: '#/components/schemas/LocalDate'
+          description: 活动日，只票务链接返回。
+        denominations:
+          type: array
+          maxItems: 10
+          description: 在售面值档的主卡面值，按创建顺序；只礼卡链接返回。
+          items:
+            $ref: '#/components/schemas/PositiveMoney'
     MerchantProductLinkItem:
       type: object
       additionalProperties: false
@@ -4304,6 +4345,14 @@ components:
         price:
           $ref: '#/components/schemas/PositiveMoney'
           description: 售价，标价币种。
+        quantityLimit:
+          type: integer
+          minimum: 0
+          description: 数量上限：商品即库存总量、票档即容量，卖出后不减；不限不返回本键。
+        soldQuantity:
+          type: integer
+          minimum: 0
+          description: 已售出的数量，不含还没付款的订单；退款回补过的已减去。
     MerchantDeviceStatus:
       type: string
       enum:
