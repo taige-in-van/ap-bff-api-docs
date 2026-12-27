@@ -639,7 +639,7 @@ paths:
         - `merchantType`：只代客建档的草稿可用；`parentMerchantCode` 带商户码 = 改为为该主商户建子商户，`null` = 改为新建商户（须同带 `contactEmail`）；与现状相同不做事。改了即使已发的继续填写链接失效。
         - `documents`：未传的文档位保持原绑定，传 `null` 移除。
         - `terms`：整组置换。比例费率是小数字符串（`"0.022"` = 2.2%），大于 0、至多 4 位小数；固定单笔费是结算币种的最小单位整数串。
-        - 本次改动使确认请求作废时响应 `signatureInvalidated = true`，须重新发起确认（签署前资料有变化即作废，签署后改了签署关键字段才作废；自助入驻待补料的申请与审核中的申请同此）。审核中作废的，商户重签后才能通过。改回签署时的值则不用重签。
+        - 本次改动使确认请求作废时响应 `signatureInvalidated = true`，须重新发起确认。还没签的确认：草稿的资料有变化即作废；待补料与审核中的，改到议价条款、结算币种、法定名、注册号、企业法人或结算账户才作废。已签的确认：改到前述除结算账户外的几项才作废。不分开户来源。审核中作废的，商户重签后才能通过。改回签署时的值则不用重签。
 
         置值写，不挂幂等键。
 
@@ -1606,7 +1606,7 @@ components:
         - SIGNED
         - DISPUTED
         - SUPERSEDED
-      description: 确认请求的状态：`PENDING` 已发链接、Owner 还没处理 / `SIGNED` Owner 已签署 / `DISPUTED` Owner 提了异议 / `SUPERSEDED` 已作废（再次发起确认、签署前改了资料、运营点编辑作废、签署后改了签署关键字段或撤回）。
+      description: 确认请求的状态：`PENDING` 已发链接、Owner 还没处理 / `SIGNED` Owner 已签署 / `DISPUTED` Owner 提了异议 / `SUPERSEDED` 已作废（再次发起确认、改了使确认作废的资料、运营点编辑作废或撤回）。
     SignatureRequest:
       type: object
       additionalProperties: false

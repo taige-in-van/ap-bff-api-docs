@@ -794,7 +794,7 @@ paths:
       description: |
         链接形如 `/confirm-onboarding#token=…`：确认页从页面地址的 fragment 取确认令牌，放在请求头 `X-Confirmation-Token` 里调用本页三个接口。本接口返回申请资料、议价条款与待签合同。打开页面、刷新与重复读取都不消费令牌。
 
-        资料文件只给文件名、不给访问地址；合同用 `contractUrl` 预览或下载，地址短时有效，过期后重新读取本接口拿新的。
+        资料文件只给文件名、不给访问地址；合同用 `contractUrl` 预览或下载，地址短时有效，过期后重新读取本接口拿新的。合同是发起确认时的那一份，之后资料有改动的，以本接口返回的为准。
 
         申请上录了负责人、公司注册资料或预期交易与营业时间的，一并返回（`principals`、`companyRegistration`、`expectedProfile`），没有的组不返回该键，合同上对应行印「-」，不影响签署。负责人的证件号与结算账号给整号，只供 Owner 逐字核对：不要缓存、不要写进日志或埋点。
 
@@ -951,6 +951,7 @@ paths:
         - `drawn` 没带 `signatureImage` 或带了 `signatureText`、`typed` 没带 `signatureText` 或带了 `signatureImage`、签名图不是 PNG、`signatureText` 去首尾空白后为空 → `400`，`details` 定位字段。
         - 没填签署人职位、`agreeVerificationConsent` 不为 `true`，或合规声明不合 `declaration` 的校验（见 `OnboardingDeclaration`）→ `400`·`904001`，`details` 定位字段；签署不生效、令牌不消费。
         - `208077` 联系人邮箱已不能成为 Owner（只在新建商户首次签署时判）：不建账号、不留签名，链接仍有效。
+        - `204001`、`204002`、`204017` 申请资料此刻不满足提交要求（等签期间必填项或必传文件被删，或结算周期已不可选）：不留签名，链接仍有效，工作人员补齐后可再签。
       security:
         - onboardingConfirmationToken: []
       requestBody:
@@ -1021,6 +1022,9 @@ paths:
         default:
           $ref: '#/components/responses/MerchantBffDefaultError'
       x-error-codes:
+        - 204001
+        - 204002
+        - 204017
         - 206018
         - 208077
   /auth/onboarding-confirmation/dispute:
@@ -1414,7 +1418,7 @@ components:
           $ref: '#/components/schemas/OnboardingConfirmationSteps'
         terms:
           $ref: '#/components/schemas/OnboardingConfirmationTerms'
-          description: 申请上的议价条款，只读，总返回（费率行与合同所印一致，结算模式合同不印）：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行与停用的插件专用行不返回，没有时为空数组；`billingModel` 总带，即通过后实际生效的模式：申请上约定了的取约定值；没约定的，代客建档为 `standard`（轧差），自助入驻取商户当前的手续费结算模式、商户也没设即 `standard`。`billingModel` 确认页不显示。所选支付方式没有条款行的按标准费率开通。
+          description: 申请上的议价条款，只读，总返回（费率行与签署后合同所印一致，结算模式合同不印）：`feeTerms` 只含所选支付方式上的条款行，未选的支付方式上留着的条款行与停用的插件专用行不返回，没有时为空数组；`billingModel` 总带，即通过后实际生效的模式：申请上约定了的取约定值；没约定的，代客建档为 `standard`（轧差），自助入驻取商户当前的手续费结算模式、商户也没设即 `standard`。`billingModel` 确认页不显示。所选支付方式没有条款行的按标准费率开通。
         contractUrl:
           $ref: '#/components/schemas/WebUrl'
           description: 待签合同的短时效访问地址，不要持久化、不要分享。
