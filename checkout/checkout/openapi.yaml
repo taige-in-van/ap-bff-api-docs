@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.19.0
+  version: 2.20.0
   contact:
     name: 收银台
   description: |
@@ -788,7 +788,7 @@ paths:
         - name: amount
           in: query
           required: false
-          description: 店铺码是付款人当前输入的金额，商品、票务是所选各项售价 × 数量之和，礼卡是所选面值档的 `price`，接着付待付款订单时是 `giftcard.pendingOrder.amount`；最小币种单位的整数字符串，币种即入口返回的 `storeQr.currency`、`product.currency`、`ticket.currency` 或 `giftcard.currency`。
+          description: 店铺码是付款人当前输入的金额，商品、票务是所选各项售价 × 数量之和，礼卡是所选面值档的 `price`，接着付待付款订单时是那笔订单的 `amount`；最小币种单位的整数字符串，币种即入口返回的 `storeQr.currency`、`product.currency`、`ticket.currency` 或 `giftcard.currency`。
           schema:
             type: string
             pattern: ^[1-9][0-9]*$
@@ -875,7 +875,9 @@ paths:
 
         一张账单同时至多有一笔在途订单：账单会话还没有订单、而这张账单已有一笔还能付的订单（之前一次进入发起的）时，不另建订单，本会话改用那笔订单，这次是它的又一次付款；请求里 `invoice` 块的备注写到这笔订单上、替换原有的（没填即清空），订单已付成或已到终态的不写。这次发起请求体不合规（`400`）或命中下面第 4 条的拒绝时（如账单已付清、已过到期时刻、已删除，`108103`、`108102`），本会话不改用、不写备注，仍没有订单，再发起照常带 `invoice` 块；没被拒才改用并写备注，之后本会话再发起不带 `invoice` 块，同「会话已有订单」处理。
 
-        礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。礼卡入口返回了 `giftcard.purchaseWallets` 的，接着付也要在其中的钱包里打开，否则 `108102`。
+        礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。
+
+        那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。礼卡入口返回了 `giftcard.purchaseWallets` 的，接着付也要在其中的钱包里打开，否则 `108102`。会话已有的是另一笔订单时，先不带会话令牌重新调入口、换一个新会话，再带 `pendingOrderId` 发起。
 
         请求体不合规（见各字段说明）返回 `400`，`details` 指到字段；所选方式要求的 `card.holderName`、`card.payerEmail` 没带也是 `400`，但要定下所选方式才判得出，下面第 1、2 条命中时不判。之后按顺序判：
 
@@ -1275,11 +1277,18 @@ paths:
       tags:
         - giftcard
       operationId: listGiftcardOrders
-      summary: 我的订单：付款人在这条礼卡链接下已付款的订单
+      summary: 我的订单：付款人在这条礼卡链接下的订单
       description: |
-        列出本会话付款人在这条礼卡链接下已付款的订单，按付款时刻从新到旧，不带卡号与 PIN。只在礼卡会话可用（`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行），其余会话 `404`；礼卡链接已删除时也是 `404`，已有订单而被认回的会话同样如此。
+        列出本会话付款人在这条礼卡链接下的订单，按下单时刻从新到旧，不带卡号与 PIN。列两类：
 
-        带 `statusGroup` 时只列发放状态属于这一组的订单，`total` 是筛选后的条数；不带时列全部。
+        - 已付款的：带 `paidAt` 与 `fulfillmentStatus`；
+        - 还能付的待付款订单（还没付成、没关闭、没过付款截止时刻）：带 `expiresAt`，不带 `paidAt` 与 `fulfillmentStatus`。可以取消（`cancelGiftcardOrder`）；入口的 `state` 为 `PAYABLE`、已到开始日期（面值档的 `saleStatus` 不是 `NOT_STARTED`）、且按 `giftcard.purchaseWallets` 能在本会话所在的地方购买的，还可以接着付（`createCheckoutPayment` 带 `pendingOrderId`）。
+
+        没付成就已结束的、过了付款截止时刻的不列。
+
+        只在礼卡会话可用（`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行），其余会话 `404`；礼卡链接已删除时也是 `404`，已有订单而被认回的会话同样如此。
+
+        带 `statusGroup` 时只列这一组的订单，`total` 是筛选后的条数；不带时列全部。
 
         会话认不出付款人：`409`·`108309`，先验证邮箱再取。
       x-error-codes:
@@ -1291,16 +1300,18 @@ paths:
           in: query
           required: false
           description: |
-            按发放状态分组筛，只给一组；不带时列全部。每组包含的发放状态（取值同列表行的 `fulfillmentStatus`）：
+            分组筛，只给一组；不带时列全部：
 
-            - `completed` 已完成：`SENT`、`REDEEMED`；
-            - `processing` 处理中：`VERIFICATION_REQUIRED`、`PROCESSING`、`ON_HOLD`；
-            - `refunded` 已退款：`REFUNDED`。
+            - `unpaid` 待付款：还能付的待付款订单；
+            - `completed` 已完成：发放状态为 `SENT`、`REDEEMED`；
+            - `processing` 处理中：发放状态为 `VERIFICATION_REQUIRED`、`PROCESSING`、`ON_HOLD`；
+            - `refunded` 已退款：发放状态为 `REFUNDED`。
 
-            `VOIDED`（已作废）不属于任何一组，只在不带本参数时列出。
+            发放状态的取值同列表行的 `fulfillmentStatus`。`VOIDED`（已作废）不属于任何一组，只在不带本参数时列出。
           schema:
             type: string
             enum:
+              - unpaid
               - completed
               - processing
               - refunded
@@ -1312,8 +1323,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/GiftcardOrderListPage'
               example:
-                total: 2
+                total: 3
                 data:
+                  - orderId: '202612121530003015'
+                    expiresAt: '2026-12-12T15:45:00Z'
+                    name: Holiday Gift Card
+                    cardValue:
+                      amount: '5000'
+                      currency: CAD
+                    amount:
+                      amount: '4500'
+                      currency: CAD
+                    purchaseMode: self
                   - orderId: '202612101030003008'
                     paidAt: '2026-12-10T10:31:12Z'
                     name: Holiday Gift Card
@@ -1347,7 +1368,7 @@ paths:
       description: |
         「我的订单」里一笔订单的详情；`sales.giftcard` 与 `getCheckoutOrder` 的同名块相同，凭证的返回条件也相同。只在礼卡会话可用（`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行），其余会话 `404`；礼卡链接已删除时也是 `404`，已有订单而被认回的会话同样如此。
 
-        不是本会话付款人在这条礼卡链接下的已付款订单（含会话认不出付款人）：`404`。
+        能取的订单同 `listGiftcardOrders` 所列的两类；其余（含会话认不出付款人）`404`。待付款的订单过了付款截止时刻或被关闭后，再取也是 `404`；付成后再取就是已付款的内容。
       x-error-codes: []
       parameters:
         - name: orderId
@@ -1423,7 +1444,7 @@ paths:
         - 订单已付成：`409`·`108109`。取消时才向渠道查到已付款的也是这样，订单随即转为已付款、照常发放。重新调入口取最新内容，在「我的订单」里看这一笔。
         - 渠道还没给出结论：`409`·`108110`，订单不变，请付款人稍后再取消，或等它到付款截止时刻失效。
 
-        取消成功后，带着会话令牌重新调入口（`openQrcodeCheckout`）取最新的 `giftcard.pendingOrder` 与各面值档的余量。取消的就是本会话自己那笔订单时，本会话不能再下单，要不带会话令牌重新调入口、换一个新会话。
+        取消成功后，带着会话令牌重新调入口（`openQrcodeCheckout`）取最新的 `giftcard.pendingOrder` 与各面值档的余量。取消的就是本会话自己那笔订单时，本会话还能看「我的订单」，但不能再下单，要下单得不带会话令牌重新调入口、换一个新会话。
 
         不需要幂等键：重复取消结果相同。
       x-error-codes:
@@ -1433,7 +1454,7 @@ paths:
         - name: orderId
           in: path
           required: true
-          description: 要取消的订单号：取自入口返回的 `giftcard.pendingOrder.orderId`；取消本会话自己那笔时，取自 `getCheckoutOrder` 返回的 `orderId`。
+          description: 要取消的订单号：取自入口返回的 `giftcard.pendingOrder.orderId`，或「我的订单」里待付款那一行的 `orderId`；取消本会话自己那笔时，取自 `getCheckoutOrder` 返回的 `orderId`。
           schema:
             $ref: '#/components/schemas/OrderId'
       responses:
@@ -1450,7 +1471,7 @@ paths:
       description: |
         返回一个把这笔订单的一张凭证存入支付宝卡包的地址 `redirectUrl`，每次调用一个新地址；主卡与赠卡分开的订单，两张各调一次。只在礼卡会话可用，`state` 为 `PAYABLE`、`INACTIVE`、`EXPIRED` 都行；其余会话 `404`。
 
-        可操作的订单：本会话的订单（会话认不出付款人时也可以），或本会话付款人在这条礼卡链接下的已付款订单（认订单的规则同 `getGiftcardOrder`）；其余 `404`。礼卡链接已删除时只有本会话的订单可用。
+        可操作的订单：本会话的订单（会话认不出付款人时也可以），或本会话付款人在这条礼卡链接下的已付款订单（认人规则同 `getGiftcardOrder`）；其余 `404`。礼卡链接已删除时只有本会话的订单可用。
 
         订单此刻不能存入返回 `409`·`108326`：不是自购、凭证还没发放或不向付款人出示、有退款在处理、已作废、已退款、这张礼卡没有开通支付宝卡包、本会话没有认出付款人的支付宝身份（不在支付宝里打开的会话都属此类），或这笔订单没有请求里指明的那张凭证。能存入的订单在 `sales.giftcard.alipayPassAvailable` 为 `true`。
 
@@ -2281,7 +2302,7 @@ components:
           $ref: '#/components/schemas/GiftcardPaymentInput'
         pendingOrderId:
           $ref: '#/components/schemas/OrderId'
-          description: 礼卡会话接着付待付款订单时带，取入口返回的 `giftcard.pendingOrder.orderId`，用法见 `createCheckoutPayment`。会话已有订单后不带，带了不采信；其他产品的会话不采信。
+          description: 礼卡会话接着付待付款订单时带，取入口返回的 `giftcard.pendingOrder.orderId`，或「我的订单」里待付款那一行的 `orderId`，用法见 `createCheckoutPayment`。会话已有订单后不带，带了不采信；其他产品的会话不采信。
     CollectedFields:
       type: object
       description: |
@@ -3017,12 +3038,10 @@ components:
       description: 「我的订单」列表的一行。
       required:
         - orderId
-        - paidAt
         - name
         - cardValue
         - amount
         - purchaseMode
-        - fulfillmentStatus
       properties:
         orderId:
           $ref: '#/components/schemas/OrderId'
@@ -3030,7 +3049,11 @@ components:
         paidAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: 付款成功的时刻。
+          description: 付款成功的时刻；待付款的订单不返回。
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 付款截止时刻；只有待付款的订单返回。
         name:
           type: string
           minLength: 1
@@ -3050,13 +3073,12 @@ components:
         fulfillmentStatus:
           allOf:
             - $ref: '#/components/schemas/GiftcardFulfillmentStatus'
-          description: 发放状态，取值与含义同 `GiftcardOrderBlock.fulfillmentStatus`。
+          description: 发放状态，取值与含义同 `GiftcardOrderBlock.fulfillmentStatus`；待付款的订单不返回。
     GiftcardOrderDetail:
       type: object
       description: 「我的订单」里一笔订单的详情。
       required:
         - orderId
-        - paidAt
         - amount
         - payable
         - sales
@@ -3066,7 +3088,11 @@ components:
         paidAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: 付款成功的时刻。
+          description: 付款成功的时刻；待付款的订单不返回。
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 付款截止时刻；只有待付款的订单返回。
         amount:
           allOf:
             - $ref: '#/components/schemas/PositiveMoney'
@@ -3074,11 +3100,11 @@ components:
         payable:
           allOf:
             - $ref: '#/components/schemas/PositiveMoney'
-          description: 付款人实际付的总额，含客户服务费。
+          description: 总应付，含客户服务费，含义同 `getCheckoutOrder` 的 `payable`；已付款的订单就是实际付的总额。
         checkoutOption:
           allOf:
             - $ref: '#/components/schemas/CheckoutOption'
-          description: 付款成功所用的方式；没有记录时不返回。
+          description: 已付款的是付款成功所用的方式，待付款的是最近一次发起支付所用的方式；没有记录时不返回。
         checkoutOptionDisplayName:
           type: string
           minLength: 1

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 礼卡代办 — 前端契约面
-  version: 2.9.0
+  version: 2.11.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -10,6 +10,8 @@ info:
     **数据可见范围**：活动、订单、顾客列表、顾客订单与风险订单只见本人数据可见范围内商户的，看不到的 KA 商户不出现；按标识访问范围外的商户、活动或订单 → `404`。
 
     风险用户、黑白名单与对付款人的处置是平台一份，不按可见范围过滤行；其中由订单汇总出来的购买次数、金额、发卡数与 IP，以及审核记录，仍只计可见商户的订单。处置对全平台生效。
+
+    风控规则与风控通知邮箱是平台一份，不按可见范围过滤，规则的近 30 天数字计全部商户的订单。
 servers:
   - url: /api/admin/v1
     description: 管理后台 BFF（浏览器经边缘网关 admin.* 可达；cookieAuth 会话 + CSRF）
@@ -34,6 +36,9 @@ tags:
   - name: blocklist
     x-displayName: 黑白名单
     description: 礼卡购买黑名单与白名单的查询、添加与移除。
+  - name: risk-rules
+    x-displayName: 风控规则
+    description: 评分规则、两档起点、自动拉黑时长与风控通知邮箱。
 paths:
   /giftcard-campaigns:
     get:
@@ -1814,7 +1819,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 风险用户列表
       description: |
-        待核实、已放行与高风险的付款人，分页。平台一份，不按可见范围过滤行；行上的购买次数与金额只计可见商户的订单，被拦次数与标记时间是全平台的。
+        进过待核实、且当前是下面三种状态之一的付款人，分页；从高风险移出黑名单后三种都不是的不列；没进过待核实、直接被评为高风险或设为高风险的不在这里，在黑白名单里看。平台一份，不按可见范围过滤行；行上的购买次数与金额只计可见商户的订单，被拦次数与标记时间是全平台的。
 
         - `pending_review` 待核实：风险等级为中、没放行过；付款前评为中被拦下的、付款后评为中而照常发卡的都算。
         - `released` 已放行：放行过（以后评为中风险不再拦）。
@@ -1918,7 +1923,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 放行付款人
       description: |
-        只对 `actions.canRelease` 为真（待核实）的付款人。放行后这位付款人以后评为中风险不再拦、也不再通知运营，评为高风险照拦；风险等级与分不动；不碰任何冻结中的订单。顾客自己回活动页重新下单。
+        只对 `actions.canRelease` 为真（待核实）的付款人。放行后这位付款人以后评为中风险不再拦、也不再通知运营，评为高风险照拦；正被系统自动拉黑的，一并解除，只因此冻结的订单随之恢复发放；风险等级与分不动；订单自身评为高风险而冻结的不受影响。顾客自己回活动页重新下单。
 
         放行后给他最近一张中风险订单的买家邮箱发一封可以继续购买的邮件；没有发时 `notNotifiedReason` 给原因，放行照常生效。
 
@@ -1980,7 +1985,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 设为高风险（加入礼卡购买黑名单）
       description: |
-        对 `actions.canBlock` 为真（风险等级不是高，或在白名单里）的付款人。付款人进入礼卡购买黑名单、同时取消白名单、放行记录清掉，记下他最近一张中风险或被拦订单的买家与收件人邮箱（没有这样的订单则只设付款人），他还没付款的礼卡订单随后关闭。已付款、发放中的订单不在这里动。对全平台生效。
+        对 `actions.canBlock` 为真（风险等级不是高，或在白名单里）的付款人，正被系统自动拉黑的也可以设、设后一直有效。付款人进入礼卡购买黑名单、同时取消白名单、放行记录清掉，记下他最近一张中风险或被拦订单的买家与收件人邮箱（没有这样的订单则只设付款人），他还没付款的礼卡订单随后关闭。已付款、发放中的订单不在这里动。对全平台生效。
 
         **什么时候拒绝**：
 
@@ -2013,11 +2018,11 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 移出黑名单
       description: |
-        对 `actions.canUnblock` 为真（高风险）的付款人。风险等级与分重置，他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响；移出不算放行过，以后评为中风险照样要先核实。
+        对在礼卡购买黑名单里的付款人：`actions.canUnblock` 为真（高风险）的，或正被系统自动拉黑的。他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响。高风险的，风险等级与分重置，移出不算放行过，以后评为中风险照样要先核实；只是被自动拉黑的，当即失效，等级、分与放行记录不动。
 
         **什么时候拒绝**：
 
-        - 付款人当前不是高风险 → `108316`。
+        - 付款人不在礼卡购买黑名单里 → `108316`。
         - 付款人不存在 → `404`。
 
         幂等基准：`Idempotency-Key`。
@@ -2158,7 +2163,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 黑白名单列表
       description: |
-        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按最近改动从新到旧。行有三类：黑名单里的付款人（高风险）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP）。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行：在白名单的只出白名单行。
+        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按最近改动从新到旧。行有三类：黑名单里的付款人（高风险，或被系统自动拉黑还没到期）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP）。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行：在白名单的只出白名单行。
 
         按读处理，不落库、不挂幂等键。搜索词可能是名单里的值，走请求体。
       parameters:
@@ -2203,6 +2208,7 @@ paths:
                     source: risk
                     sourceSalesOrderId: SO2026122000015
                     riskScore: 65
+                    expiresAt: '2026-12-23T02:10:41Z'
                     createdAt: '2026-12-21T02:10:41Z'
                     updatedAt: '2026-12-21T02:10:41Z'
                   - listType: block
@@ -2318,6 +2324,167 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 108316
+  /giftcard-risk-rules:
+    get:
+      tags:
+        - risk-rules
+      operationId: getGiftcardRiskRules
+      x-required-privilege: hub:campaign:manage
+      summary: 风控规则
+      description: |
+        返回两档起点、自动拉黑时长与 13 条评分规则当前在用的值，每条规则另带过去 30 天命中的订单数、其中已发放的与被拦下的。订单分达到高档起点为高风险，达到中档起点为中风险，其余正常；两个起点里较大的作高档、较小的作中档。
+      responses:
+        '200':
+          description: 当前规则
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GiftcardRiskRules'
+              examples:
+                excerpt:
+                  summary: 节选三条规则（实际返回全部 13 条）
+                  value:
+                    mediumMinScore: 20
+                    highMinScore: 60
+                    autoBlockHours: 48
+                    rules:
+                      - label: info_matched
+                        enabled: true
+                        score: 60
+                        parameters: []
+                        last30Days:
+                          hitOrderCount: 4
+                          releasedOrderCount: 1
+                          interceptedOrderCount: 3
+                      - label: ip
+                        enabled: true
+                        score: 20
+                        parameters:
+                          - name: ipCount24h
+                            value: 5
+                          - name: ipCount30m
+                            value: 3
+                        last30Days:
+                          hitOrderCount: 12
+                          releasedOrderCount: 9
+                          interceptedOrderCount: 2
+                      - label: long_cn_name
+                        enabled: true
+                        score: 10
+                        parameters:
+                          - name: maxLength
+                            value: 4
+                          - name: scorePerExtraCharacter
+                            value: 10
+                        last30Days:
+                          hitOrderCount: 0
+                          releasedOrderCount: 0
+                          interceptedOrderCount: 0
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+    put:
+      tags:
+        - risk-rules
+      operationId: updateGiftcardRiskRules
+      x-required-privilege: hub:campaign:manage
+      summary: 整页保存风控规则
+      description: |
+        全量覆盖两档起点、自动拉黑时长与 13 条评分规则，每条规则与它的全部参数都要给齐。后保存的覆盖先保存的。只对之后的评估生效，已评过的订单与付款人不重算。每个变了的值记一条操作审计。
+
+        **什么时候拒绝**：规则或某条规则的参数缺、重复或多出，或任一值超出上下限 → `400`，`details` 指到是哪一项，一项都不保存。
+
+        置值写，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GiftcardRiskRulesWrite'
+            examples:
+              excerpt:
+                summary: 节选两条规则（实际须给全 13 条）
+                value:
+                  mediumMinScore: 20
+                  highMinScore: 60
+                  autoBlockHours: 48
+                  rules:
+                    - label: ip
+                      enabled: true
+                      score: 20
+                      parameters:
+                        - name: ipCount24h
+                          value: 6
+                        - name: ipCount30m
+                          value: 3
+                    - label: qq
+                      enabled: true
+                      score: 0
+                      parameters: []
+      responses:
+        '204':
+          description: 已保存
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /giftcard-risk-notification-recipients:
+    get:
+      tags:
+        - risk-rules
+      operationId: getGiftcardRiskNotificationRecipients
+      x-required-privilege: hub:campaign:manage
+      summary: 风控通知邮箱
+      description: |
+        收礼卡订单待人工复核邮件与风险用户待审核每日汇总的邮箱。没设过返回空数组，这两种邮件没有人收、不发。
+      responses:
+        '200':
+          description: 当前邮箱
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GiftcardRiskNotificationRecipients'
+              example:
+                emails:
+                  - risk@example.com
+                  - ops@example.com
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+    put:
+      tags:
+        - risk-rules
+      operationId: updateGiftcardRiskNotificationRecipients
+      x-required-privilege: hub:campaign:manage
+      summary: 保存风控通知邮箱
+      description: |
+        整组覆盖，至多 10 个；保存时转小写、去重。空数组即清空，之后没有人收、不发。值变了记一条操作审计。
+
+        **什么时候拒绝**：
+
+        - 超过 10 个，或有不是邮箱地址的（前后带空格的也算）→ `400`。
+        - 保存的同一刻别人改过 → `308103`，重读再决定是否重改。
+
+        置值写，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GiftcardRiskNotificationRecipients'
+            example:
+              emails:
+                - risk@example.com
+      responses:
+        '204':
+          description: 已保存
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308103
 components:
   securitySchemes:
     cookieAuth:
@@ -2927,6 +3094,224 @@ components:
         | `order_time` | 深夜下单 |
         | `recipient_fanin` | 同一收卡邮箱多人下单 |
         | `blocklist_hard` | 黑名单直接拦截 |
+    GiftcardRiskRuleLabel:
+      type: string
+      enum:
+        - info_matched
+        - ip_region
+        - ip
+        - unpaid
+        - velocity_new_15m
+        - velocity_new_24h
+        - velocity_24h_hard
+        - name
+        - disposable_email
+        - long_cn_name
+        - qq
+        - order_time
+        - recipient_fanin
+      description: |
+        评分规则。取值与意思同命中原因（`GiftcardRiskLabel`），不含黑名单直接拦截；展示顺序即本枚举顺序。
+    GiftcardRiskRuleParameter:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - value
+      description: |
+        规则的一个参数。金额是主单位的整数，不分币种。
+
+        | 规则 | `name` | 含义 | 下限–上限 |
+        |---|---|---|---|
+        | `ip` | `ipCount24h` | 24 小时内不同下单 IP 达到几个即命中 | 1–100 |
+        | `ip` | `ipCount30m` | 30 分钟内不同下单 IP 达到几个即命中 | 1–100 |
+        | `unpaid` | `historyPaidAmount` | 过去 30–180 天付款总额达到这个数的算老客 | 0–1000000 |
+        | `unpaid` | `orderCount15m` | 不是老客的，15 分钟内未付款单达到几单即命中 | 1–100 |
+        | `unpaid` | `orderCount24h` | 不是老客的，24 小时内未付款单达到几单即命中 | 1–100 |
+        | `unpaid` | `returningOrderCount24h` | 老客 24 小时内未付款单达到几单即命中 | 1–1000 |
+        | `velocity_new_15m` | `historyPaidAmount` | 过去 1–31 天付款总额不超过这个数的才判本条 | 0–1000000 |
+        | `velocity_new_15m` | `orderCount` | 窗口内付成几笔即命中 | 1–1000 |
+        | `velocity_new_15m` | `paidAmount` | 窗口内付款合计超过这个数即命中 | 0–10000000 |
+        | `velocity_new_24h` | `historyPaidAmount` | 过去 1–31 天付款总额不超过这个数的才判本条 | 0–1000000 |
+        | `velocity_new_24h` | `orderCount` | 窗口内付成几笔即命中 | 1–1000 |
+        | `velocity_new_24h` | `paidAmount` | 窗口内付款合计超过这个数即命中 | 0–10000000 |
+        | `velocity_24h_hard` | `orderCount` | 24 小时内付成几笔即命中 | 1–10000 |
+        | `velocity_24h_hard` | `paidAmount` | 24 小时内付款合计超过这个数即命中 | 0–100000000 |
+        | `long_cn_name` | `maxLength` | 中文姓名超过几个字即命中 | 1–20 |
+        | `long_cn_name` | `scorePerExtraCharacter` | 每多一个字再加几分 | 0–100 |
+        | `order_time` | `fromHour` | 从几点起（含） | 0–23 |
+        | `order_time` | `toHour` | 到几点止（含该钟点整小时） | 0–23 |
+        | `recipient_fanin` | `payerCount` | 同一投递邮箱收到几个不同付款人的礼卡即命中（含本单） | 2–100 |
+        | `recipient_fanin` | `windowDays` | 往前数几天 | 1–180 |
+      properties:
+        name:
+          type: string
+          enum:
+            - ipCount24h
+            - ipCount30m
+            - historyPaidAmount
+            - orderCount15m
+            - orderCount24h
+            - returningOrderCount24h
+            - orderCount
+            - paidAmount
+            - maxLength
+            - scorePerExtraCharacter
+            - fromHour
+            - toHour
+            - payerCount
+            - windowDays
+          description: 参数名。
+        value:
+          type: integer
+          minimum: 0
+          maximum: 100000000
+          description: 参数值；各参数自己的上下限见上表。
+    GiftcardRiskRule:
+      type: object
+      additionalProperties: false
+      required:
+        - label
+        - enabled
+        - score
+        - parameters
+        - last30Days
+      properties:
+        label:
+          $ref: '#/components/schemas/GiftcardRiskRuleLabel'
+        enabled:
+          type: boolean
+          description: 关掉的规则不评、不留命中。
+        score:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: 命中加几分；0 为观察，照评并留命中、不加分。
+        parameters:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/GiftcardRiskRuleParameter'
+          description: 本规则的全部参数；没有参数的规则为空数组。
+        last30Days:
+          type: object
+          additionalProperties: false
+          required:
+            - hitOrderCount
+            - releasedOrderCount
+            - interceptedOrderCount
+          description: 过去 30 天命中本规则的订单，按订单去重。
+          properties:
+            hitOrderCount:
+              type: integer
+              minimum: 0
+              description: 命中的订单数。
+            releasedOrderCount:
+              type: integer
+              minimum: 0
+              description: 其中已发放的订单数。
+            interceptedOrderCount:
+              type: integer
+              minimum: 0
+              description: 其中被拦下的订单数。
+    GiftcardRiskRuleWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - label
+        - enabled
+        - score
+        - parameters
+      properties:
+        label:
+          $ref: '#/components/schemas/GiftcardRiskRuleLabel'
+        enabled:
+          type: boolean
+          description: 关掉的规则不评、不留命中。
+        score:
+          type: integer
+          minimum: 0
+          maximum: 1000
+          description: 命中加几分；0 为观察，照评并留命中、不加分。
+        parameters:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/GiftcardRiskRuleParameter'
+          description: 本规则的全部参数；没有参数的规则给空数组。
+    GiftcardRiskRules:
+      type: object
+      additionalProperties: false
+      required:
+        - mediumMinScore
+        - highMinScore
+        - autoBlockHours
+        - rules
+      properties:
+        mediumMinScore:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 中档起点。
+        highMinScore:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 高档起点。
+        autoBlockHours:
+          type: integer
+          minimum: 0
+          maximum: 8760
+          description: 付款前评为高风险的自动拉黑时长（小时）；0 为不自动拉黑。
+        rules:
+          type: array
+          maxItems: 13
+          items:
+            $ref: '#/components/schemas/GiftcardRiskRule'
+          description: 13 条评分规则，按 `GiftcardRiskRuleLabel` 的取值顺序。
+    GiftcardRiskRulesWrite:
+      type: object
+      additionalProperties: false
+      required:
+        - mediumMinScore
+        - highMinScore
+        - autoBlockHours
+        - rules
+      properties:
+        mediumMinScore:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 中档起点。两个起点里较大的作高档、较小的作中档，保存时不校验谁大谁小。
+        highMinScore:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: 高档起点。
+        autoBlockHours:
+          type: integer
+          minimum: 0
+          maximum: 8760
+          description: 付款前评为高风险的自动拉黑时长（小时）；0 为不自动拉黑。
+        rules:
+          type: array
+          maxItems: 13
+          items:
+            $ref: '#/components/schemas/GiftcardRiskRuleWrite'
+          description: 13 条评分规则全给，顺序不限。
+    GiftcardRiskNotificationRecipients:
+      type: object
+      additionalProperties: false
+      required:
+        - emails
+      properties:
+        emails:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: email
+          description: 风控通知邮箱。
     GiftcardRiskHit:
       type: object
       additionalProperties: false
@@ -3194,7 +3579,7 @@ components:
           type: string
           format: email
           maxLength: 254
-          description: 处理人的登录邮箱，悬停显示；没有处理人，或其账号没有邮箱的不返回本键。
+          description: 处理人的登录邮箱；没有处理人，或其账号没有邮箱的不返回本键。
         note:
           type: string
           description: 说明；没填不返回本键。系统评出的那种是命中原因代码（同 `GiftcardRiskLabel`），多个用半角逗号隔开。
@@ -3251,7 +3636,7 @@ components:
         flaggedAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: 标记时间：最近一次进入待核实的时刻，之后放行或设为高风险都不变；没进过待核实的（如手工拉黑、系统直接评为高风险）不返回本键。
+          description: 标记时间：最近一次进入待核实的时刻，之后放行或设为高风险都不变。
         actions:
           $ref: '#/components/schemas/GiftcardCustomerActions'
     GiftcardCustomerDispositionRequest:
@@ -3454,6 +3839,10 @@ components:
           type: integer
           minimum: 1
           description: 系统评为高风险而记入的行，被评为高风险那张订单的风险分；其他行不返回本键。
+        expiresAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 有效期至：系统自动拉黑的到期时刻，到期后这一行不再列出；一直有效的不返回本键。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         updatedAt:
