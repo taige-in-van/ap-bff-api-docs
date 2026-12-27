@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 收银台 — 付款人契约面
-  version: 2.20.0
+  version: 2.21.0
   contact:
     name: 收银台
   description: |
@@ -894,7 +894,7 @@ paths:
 
         `108307`、`108308` 分两种情形：额度是被还没付成的订单占住、它们失效后本次就买得成（张数与累计面值两条都算）时，`context` 带 `limitEarliestReleaseAt`（最早几时释放），认得出付款人的另带 `limitPendingOrderCount`（本付款人有几笔这样的订单）；两项都不带就是真的买满。认不出付款人的，额度由本链接下认不出的付款人合用，占着的可能是别人的订单，只提示有未完成的付款占着额度。
 
-        带了 `limitPendingOrderCount` 的，页面在提示处给出取消：带会话令牌重新调入口取 `giftcard.pendingOrder`，付款人确认后取消这一笔（`cancelGiftcardOrder`），再重新下单；入口没返回 `pendingOrder` 的不给取消。
+        带了 `limitPendingOrderCount` 的，页面要显示是哪一笔占着额度时，带会话令牌重新调入口取 `giftcard.pendingOrder`；付款人在「我的订单」的订单详情里取消这一笔（`cancelGiftcardOrder`）后，可以重新下单。
 
         礼卡的下面三个码不带 `context`，页面按此引导：
 
@@ -1334,6 +1334,9 @@ paths:
                     amount:
                       amount: '4500'
                       currency: CAD
+                    discountAmount:
+                      amount: '500'
+                      currency: CAD
                     purchaseMode: self
                   - orderId: '202612101030003008'
                     paidAt: '2026-12-10T10:31:12Z'
@@ -1343,6 +1346,9 @@ paths:
                       currency: CAD
                     amount:
                       amount: '4500'
+                      currency: CAD
+                    discountAmount:
+                      amount: '500'
                       currency: CAD
                     purchaseMode: self
                     fulfillmentStatus: SENT
@@ -1354,6 +1360,9 @@ paths:
                       currency: CAD
                     amount:
                       amount: '9000'
+                      currency: CAD
+                    discountAmount:
+                      amount: '1000'
                       currency: CAD
                     purchaseMode: gift
                     fulfillmentStatus: REDEEMED
@@ -3066,6 +3075,14 @@ components:
           allOf:
             - $ref: '#/components/schemas/PositiveMoney'
           description: 这笔订单的标价金额，不含客户服务费。
+        discountAmount:
+          allOf:
+            - $ref: '#/components/schemas/PositiveMoney'
+          description: 折扣金额，含义同 `GiftcardOrderBlock.discountAmount`，取下单时的值；只在折扣活动且这一档有折扣时返回。
+        bonusAmount:
+          allOf:
+            - $ref: '#/components/schemas/PositiveMoney'
+          description: 另送的赠卡面值，含义同 `GiftcardOrderBlock.bonusAmount`，取下单时的值；只在买赠活动返回。
         purchaseMode:
           allOf:
             - $ref: '#/components/schemas/GiftcardPurchaseMode'
