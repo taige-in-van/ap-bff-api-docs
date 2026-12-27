@@ -14,7 +14,7 @@ info:
       - 带着本入口的有效会话令牌：认回同一会话（`state` 不是 `PAYABLE` 也认回），返回 `200`、不带 `grant`；
       - 带着有效的 `resumeCode`：认回付款前的那个会话（`state` 不是 `PAYABLE` 也认回），返回 `200` 与 `grant`（为这个会话另给一枚令牌，原来的令牌仍可用）；原会话已过期，或付完被带回来时没有付款前的会话（商户在渠道内或在自己的 App / 小程序里调起的那次），改为按这笔订单建立一个会话，返回内容同认回；凭 `resumeCode` 按订单建立的会话没有付款人标识，也不返回 `reauthorizeUrl`；同时带了会话令牌时以 `resumeCode` 为准；`resumeCode` 无效、已用过或已过期时按没带处理；
       - 否则签发新会话，返回 `201` 与 `grant`；`state` 不是 `PAYABLE`，或需要付款人标识而没拿到（此时带 `reauthorizeUrl`）时不签发，返回 `200`、不带 `grant`。礼卡例外：入口 `state` 为 `INACTIVE`、`EXPIRED` 时照样签发，这样的会话只能用礼卡组接口（见 `openQrcodeCheckout`）。
-    - 除入口接口与 `getCheckoutLaunch` 外，一个请求作用于哪个商户、哪个入口、哪笔订单都由会话决定（`getCheckoutLaunch` 作用于哪次支付由 `launchRef` 决定）；请求体里不用带这些标识，带了也不采信。令牌无效或已过期时返回 `404`，要访问的对象不是本会话能访问的时同样返回 `404`：订单类接口只能访问本会话的订单；礼卡的「我的订单」、取消待付款订单与存入支付宝卡包按本会话付款人认订单，规则在各接口说明里。
+    - 除入口接口与 `getCheckoutLaunch` 外，一个请求作用于哪个商户、哪个入口、哪笔订单都由会话决定（`getCheckoutLaunch` 作用于哪次支付由 `launchRef` 决定）；请求体里不用带这些标识，带了也不采信，礼卡接着付待付款订单时带的 `pendingOrderId` 除外（见 `createCheckoutPayment`）。令牌无效或已过期时返回 `404`，要访问的对象不是本会话能访问的时同样返回 `404`：订单类接口只能访问本会话的订单；礼卡的「我的订单」、取消待付款订单与存入支付宝卡包按本会话付款人认订单，规则在各接口说明里。
 
     ## 金额
 
@@ -877,7 +877,9 @@ paths:
 
         礼卡会话还没有订单时，付款人可以接着付自己在这条链接下的待付款订单：请求带 `pendingOrderId`，不带 `giftcard` 块（带了不采信）。不另建订单，本会话改用那笔订单，这次是它的又一次付款；金额、选购、采集内容与下单语言都取那笔订单、不改写，下面各条按会话已有订单判。请求体不合规或被拒时，本会话不改用、仍没有订单。
 
-        那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。礼卡入口返回了 `giftcard.purchaseWallets` 的，接着付也要在其中的钱包里打开，否则 `108102`。会话已有的是另一笔订单时，先不带会话令牌重新调入口、换一个新会话，再带 `pendingOrderId` 发起。
+        那笔订单不是本付款人在这条链接下还能付的订单（含已付成、已过时限、已关闭）→ `404`，重新调入口取最新内容。礼卡入口返回了 `giftcard.purchaseWallets` 的，接着付也要在其中的钱包里打开，否则 `108102`。
+
+        会话已有订单而请求仍带 `pendingOrderId` 的：就是会话那一笔时，按下面各条判；是另一笔时（含同一会话的两页同时发起、另一页先占了本会话）返回 `404`，先于下面第 1 至 4 条判，不付会话已有的那一笔。要接着付另一笔，先不带会话令牌重新调入口、换一个新会话，再带 `pendingOrderId` 发起。
 
         请求体不合规（见各字段说明）返回 `400`，`details` 指到字段；所选方式要求的 `card.holderName`、`card.payerEmail` 没带也是 `400`，但要定下所选方式才判得出，下面第 1、2 条命中时不判。之后按顺序判：
 
@@ -2311,7 +2313,7 @@ components:
           $ref: '#/components/schemas/GiftcardPaymentInput'
         pendingOrderId:
           $ref: '#/components/schemas/OrderId'
-          description: 礼卡会话接着付待付款订单时带，取入口返回的 `giftcard.pendingOrder.orderId`，或「我的订单」里待付款那一行的 `orderId`，用法见 `createCheckoutPayment`。会话已有订单后不带，带了不采信；其他产品的会话不采信。
+          description: 礼卡会话接着付待付款订单时带，取入口返回的 `giftcard.pendingOrder.orderId`，或「我的订单」里待付款那一行的 `orderId`，用法见 `createCheckoutPayment`。会话已有订单后不用带；带了的，与会话订单是同一笔的照常处理，不是同一笔的返回 `404`、不发起。其他产品的会话不采信。
     CollectedFields:
       type: object
       description: |
