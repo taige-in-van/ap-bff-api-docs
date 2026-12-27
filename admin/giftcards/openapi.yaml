@@ -2018,7 +2018,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 移出黑名单
       description: |
-        对在礼卡购买黑名单里的付款人：`actions.canUnblock` 为真（高风险）的，或正被系统自动拉黑的。他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响。高风险的，风险等级与分重置，移出不算放行过，以后评为中风险照样要先核实；只是被自动拉黑的，当即失效，等级、分与放行记录不动。
+        对在礼卡购买黑名单里的付款人（`actions.canUnblock` 为真）：高风险的，或正被系统自动拉黑的。他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响。高风险的，风险等级与分重置，移出不算放行过，以后评为中风险照样要先核实；只是被自动拉黑的，当即失效，等级、分与放行记录不动。
 
         **什么时候拒绝**：
 
@@ -3334,7 +3334,7 @@ components:
           description: 命中维度：`buyer_email` 买家邮箱 / `recipient_email` 收件人邮箱 / `buyer_name` 买家姓名 / `client_ip` 下单 IP。
         matchedContent:
           type: string
-          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱，都在的用逗号隔开）。没有内容的不返回本键。
+          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱，都在的用逗号隔开）。没有内容的不返回本键。
     PayerId:
       type: string
       minLength: 1
@@ -3392,7 +3392,7 @@ components:
           description: 可设为高风险（等级不是高，或在白名单里）。
         canUnblock:
           type: boolean
-          description: 可移出黑名单（高风险）。
+          description: 可移出黑名单（在礼卡购买黑名单里：高风险，或正被系统自动拉黑）。
     GiftcardCustomer:
       type: object
       additionalProperties: false
@@ -3730,7 +3730,7 @@ components:
           description: 订单风险分；因已在黑名单而直接拦下的为 0；未评估不返回本键。
         hits:
           type: array
-          description: 命中项；没有为空数组。
+          description: 命中项；未评估或未命中为空数组。
           items:
             $ref: '#/components/schemas/GiftcardRiskHit'
         paymentIntercepted:
