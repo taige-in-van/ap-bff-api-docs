@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 礼卡代办 — 前端契约面
-  version: 2.12.0
+  version: 2.13.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -2047,9 +2047,9 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 风险订单列表
       description: |
-        数据可见范围内商户的礼卡订单里，风险等级为中或高的，含付款前被风控拦下、没有付款的订单（`paymentIntercepted` 为真）。分页，按下单时间从新到旧。订单详情与处置见 `getGiftcardOrder`、`disposeGiftcardOrderRisk`。
+        数据可见范围内商户的礼卡订单里，风险等级为中或高的，含首次下单就被风控拦下的（`paymentIntercepted` 为真）与再付时被拦下而关闭的（`status` 为 `closed`）。分页，按下单时间从新到旧。订单详情与处置见 `getGiftcardOrder`、`disposeGiftcardOrderRisk`。
 
-        **按状态筛**：`status` 选的是没有被拦下的订单；`paymentIntercepted=true` 选被拦下的订单；`status` 与 `paymentIntercepted=true` 同传时取并集，都不传列全部。`paymentIntercepted=false` 只排除被拦下的订单：单传时列全部没有被拦下的，与 `status` 同传时结果同只传 `status`。
+        **按状态筛**：`paymentIntercepted=true` 选首次下单就被拦下的订单，`status` 选其余的订单，再付时被拦下而关闭的按 `closed` 选；两个同传时取并集，都不传列全部。`paymentIntercepted=false` 只排除首次下单就被拦下的：单传时列其余全部，与 `status` 同传时结果同只传 `status`。
 
         **什么时候拒绝**：`from` / `to` 缺一端、`to` 早于 `from`、跨度超过 90 天 → `400`。
       parameters:
@@ -2087,7 +2087,7 @@ paths:
         - name: status
           in: query
           required: false
-          description: 按订单状态，可多选，不含被拦下的订单；与 `paymentIntercepted` 的合用见上。
+          description: 按订单状态，可多选，不含首次下单就被拦下的订单；与 `paymentIntercepted` 的合用见上。
           style: form
           explode: true
           schema:
@@ -2097,7 +2097,7 @@ paths:
         - name: paymentIntercepted
           in: query
           required: false
-          description: 是否付款前被拦下；与 `status` 的合用见上。
+          description: 是否首次下单就被拦下；与 `status` 的合用见上。
           schema:
             type: boolean
         - name: keyword
@@ -2787,7 +2787,7 @@ components:
         | `expired` | 超过付款有效期未付 |
         | `failed` | 下单支付失败 |
         | `rejected` | 平台未受理；不在订单列表里，只在详情出现 |
-        | `closed` | 未付款即关闭；付款前被风控拦下的订单也是它（`paymentIntercepted` 为真），其中首次下单就被拦下的不在订单列表里，只在风险订单与顾客订单里出现 |
+        | `closed` | 未付款即关闭，原因见订单详情的 `closeReason`；首次下单就被风控拦下的订单也是它（`paymentIntercepted` 为真），不在订单列表里，只在风险订单与顾客订单里出现 |
     GiftcardOrderActions:
       type: object
       additionalProperties: false
@@ -2897,7 +2897,14 @@ components:
           properties:
             paymentIntercepted:
               type: boolean
-              description: 付款前被风控拦下、没有付款的订单。此时 `amount` 是订单金额，付款与发卡时间不返回，`paymentMethodFamily` 与 `payerChannelUserId` 见各自说明。
+              description: 首次下单就被风控拦下、没有支付订单的订单；再付时被拦下的为 `false`。为 `true` 时 `amount` 是订单金额，付款与发卡时间不返回，`paymentMethodFamily` 与 `payerChannelUserId` 见各自说明。
+            closeReason:
+              type: string
+              enum:
+                - buyer_cancelled
+                - buyer_blocked
+                - risk_recheck
+              description: 关闭原因：`buyer_cancelled` 买家自己取消 / `buyer_blocked` 买家被拉黑 / `risk_recheck` 再付时复核命中风控。`status` 为 `closed` 时才可能返回；首次下单就被拦下的、没有记下原因的（如商户经开放接口关闭）不返回本键。
             cardValue:
               allOf:
                 - $ref: '#/components/schemas/Money'
@@ -3345,7 +3352,13 @@ components:
           description: 命中维度：`buyer_email` 买家邮箱 / `recipient_email` 收件人邮箱 / `buyer_name` 买家姓名 / `client_ip` 下单 IP。
         matchedContent:
           type: string
-          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`、`设备买家 4`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱 / `device` 设备标识，多样按这个顺序用逗号隔开）。没有内容的不返回本键。
+          description: |
+            命中内容，原样显示；没有内容的不返回本键。
+
+            - 带 `matchedCategory` 的：买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）。
+            - 不带的：个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`、`设备买家 4`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱 / `device` 设备标识，多样按这个顺序用逗号隔开）。
+
+            首次下单时记的到此为止；再付时拦下新记的，前面加「进收银台复核 」，付款后评估新记的，前面加「付款复核 」，如 `付款复核 ip`。
     PayerId:
       type: string
       minLength: 1
@@ -3765,7 +3778,7 @@ components:
             $ref: '#/components/schemas/GiftcardRiskHit'
         paymentIntercepted:
           type: boolean
-          description: '`true` = 付款前被风控拦下、没付款；`false` 且状态为 `pending_review` = 付款后冻结。'
+          description: '`true` = 首次下单就被风控拦下，没有支付订单；再付时被拦下的为 `false`。'
         paymentMethodFamily:
           allOf:
             - $ref: '#/components/schemas/PaymentMethodFamily'
