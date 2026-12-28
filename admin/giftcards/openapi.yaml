@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 礼卡代办 — 前端契约面
-  version: 2.11.0
+  version: 2.12.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -167,7 +167,7 @@ paths:
         **什么时候拒绝**（不建活动）：
 
         - `308206` `bannerFileId` 或 `giftcard.brandLogoFileId` 引用的文件不可用（不存在、不是本商户的，或用途不符），`details` 指到字段。
-        - `308411` 所选支付方式该商户未开通，或不支持标价币种。
+        - `308411` 所选支付方式不是 `wechat`、`alipay`，或该商户未开通，或不支持标价币种。
         - `308412` 采集项缺了必填项，或自撰标题以 `sys:` 开头、去首尾空格后重复。
         - `400`·`904001` `campaignEndDate` 早于商户当地今天，`details` 指到字段。
         - `400` 各项金额币种与 `currency` 不一致、`bonusTerms` 为 `custom` 却没给 `bonusNotes`、折扣额不小于标价、`campaignStartDate` 晚于 `campaignEndDate`、卡库模式没给 `lowStockThreshold`，以及必填缺失、项数或长度超限。
@@ -350,7 +350,7 @@ paths:
         **什么时候拒绝**（整次不生效）：
 
         - `308206` `bannerFileId` 或 `giftcard.brandLogoFileId` 引用的文件不可用，`details` 指到字段。
-        - `308411` 新加的支付方式该商户未开通或不支持标价币种，或带了 `checkoutOptions` 时整组里没有一项已开通。
+        - `308411` 带了 `wechat`、`alipay` 以外的支付方式，新加的支付方式该商户未开通或不支持标价币种，或带了 `checkoutOptions` 时整组里没有一项已开通。
         - `308412` 采集项缺了必填项，或自撰标题以 `sys:` 开头、去首尾空格后重复。
         - `308414` 活动在你读取后已被删除。
         - `400`·`904001`（`details` 指到字段）：`itemId` 不是本活动未下架的面值档；`quantityLimit` 低于该项 `committedQuantity`（另带 `context.committedQuantity`，只报第一处）；`currency` 与活动当前的标价币种不同，或面值档的金额币种与之不一致；`campaignEndDate` 早于商户当地今天（没带即不校验）；只改开始日期或截止日其中一个，与已存的另一个比出现开始晚于截止。
@@ -591,7 +591,7 @@ paths:
       description: |
         该商户礼卡活动能选的支付方式，每项带展示名、图标、所属支付方式族、是否已开通、可标价币种。顺序即展示顺序。
 
-        支付宝合并为一项 `alipay`（线下或线上任一已开通即算已开通；`pricingCurrencies` 两个都开通时取线下的），不出现 `alipay_online`。
+        只返回 `wechat`、`alipay`。支付宝合并为一项 `alipay`（线下或线上任一已开通即算已开通；`pricingCurrencies` 两个都开通时取线下的），不出现 `alipay_online`。
 
         商户不存在或在数据可见范围外 → `404`。
       parameters:
@@ -1321,6 +1321,7 @@ paths:
                 paymentMethodFamily: alipay
                 payerChannelUserId: 20****3456
                 customerIp: 203.0.113.10
+                customerDeviceId: d_7Kq2mX9wPfL4sT8b
                 deliveryEmail: friend@example.com
                 deliveredAt: '2026-12-20T09:42:05Z'
                 recipient:
@@ -1541,7 +1542,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 礼卡顾客列表
       description: |
-        一行一位付款人，分页，按最近购买从新到旧。认不出付款人的订单不列。
+        一行一位付款人，分页，按最近购买从新到旧。
 
         **谁进列表**：`from` / `to`（下单日，平台运营时区，两端必填、跨度最长 90 天）内下过单、且那笔单计入购买的付款人。购买只计卡密或券已经生成过、且没有退款成功过（重复付款等系统自动原路退的不算）的订单。
 
@@ -1558,7 +1559,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按付款人身份编号（微信 openid、支付宝用户号或邮箱）、买家姓名包含匹配，不区分大小写。
+          description: 按付款人身份编号（微信 openid、支付宝用户号）、买家姓名包含匹配，不区分大小写。
           schema:
             type: string
             minLength: 1
@@ -1594,8 +1595,6 @@ paths:
                         appId: wx0000000000000000
                         identityValue: oExampleOpenId0000000000001
                         nickname: Buyer
-                      - identityType: EMAIL
-                        identityValue: buyer@example.com
                     paymentMethodFamilies:
                       - wechat
                     purchaseCount: 3
@@ -1654,7 +1653,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 付款人详情（身份、风控状态、汇总与审核记录）
       description: |
-        顾客抽屉与风险用户抽屉共用。订单列表另取 `listGiftcardCustomerOrders`。付款人身份、风控状态（含风险分与说明）、被拦次数、填过的姓名与邮箱不按可见范围过滤；购买次数、金额、活动数、发卡数、支付方式、IP 与审核记录只计可见商户的订单，可能为 0 或为空而此人在别处有订单。
+        顾客抽屉与风险用户抽屉共用。订单列表另取 `listGiftcardCustomerOrders`。付款人身份、风控状态（含风险分与说明）、被拦次数、填过的姓名与邮箱、设备台数不按可见范围过滤；购买次数、金额、活动数、发卡数、支付方式、IP 与审核记录只计可见商户的订单，可能为 0 或为空而此人在别处有订单。
 
         **什么时候拒绝**：付款人不存在，或已并入另一位付款人（重新查列表取现在的编号）→ `404`。
       responses:
@@ -1689,6 +1688,7 @@ paths:
                 issuedCardCount: 2
                 customerIps:
                   - 203.0.113.10
+                customerDeviceCount: 1
                 reviewRecords:
                   - action: CUSTOMER_UNBLACKLISTED
                     at: '2026-12-21T01:20:00Z'
@@ -1823,7 +1823,7 @@ paths:
 
         - `pending_review` 待核实：风险等级为中、没放行过；付款前评为中被拦下的、付款后评为中而照常发卡的都算。
         - `released` 已放行：放行过（以后评为中风险不再拦）。
-        - `high_risk` 高风险：风险等级为高，含手工设的；同时在白名单的不受拦。
+        - `high_risk` 高风险：风险等级为高，含手工设的。
 
         **次序**：待核实的排前；同组内按标记时间从新到旧，没有标记时间的排最后。
 
@@ -1856,7 +1856,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 按付款人身份编号（含已验证邮箱）、买家姓名、下单时填的买家邮箱、销售单号包含匹配，不区分大小写。
+          description: 按付款人身份编号、买家姓名、下单时填的买家邮箱、销售单号包含匹配，不区分大小写。
           schema:
             type: string
             minLength: 1
@@ -1923,7 +1923,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 放行付款人
       description: |
-        只对 `actions.canRelease` 为真（待核实）的付款人。放行后这位付款人以后评为中风险不再拦、也不再通知运营，评为高风险照拦；正被系统自动拉黑的，一并解除，只因此冻结的订单随之恢复发放；风险等级与分不动；订单自身评为高风险而冻结的不受影响。顾客自己回活动页重新下单。
+        只对 `actions.canRelease` 为真（待核实）的付款人。放行后这位付款人以后评为中风险不再拦、也不再通知运营，评为高风险照拦；正被限时拉黑的，一并解除，只因此冻结的订单随之恢复发放；风险等级与分不动；订单自身评为高风险而冻结的不受影响。顾客自己回活动页重新下单。
 
         放行后给他最近一张中风险订单的买家邮箱发一封可以继续购买的邮件；没有发时 `notNotifiedReason` 给原因，放行照常生效。
 
@@ -1985,11 +1985,14 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 设为高风险（加入礼卡购买黑名单）
       description: |
-        对 `actions.canBlock` 为真（风险等级不是高，或在白名单里）的付款人，正被系统自动拉黑的也可以设、设后一直有效。付款人进入礼卡购买黑名单、同时取消白名单、放行记录清掉，记下他最近一张中风险或被拦订单的买家与收件人邮箱（没有这样的订单则只设付款人），他还没付款的礼卡订单随后关闭。已付款、发放中的订单不在这里动。对全平台生效。
+        页面按 `actions.canBlock` 给这个动作（风险等级不是高）；接口本身不看它来拒绝。正被限时拉黑的也可以设、设后一直有效；已是高风险的，只更新说明与操作人、内容照记。
+
+        付款人进入礼卡购买黑名单、同时取消白名单、放行记录清掉。记下他最近一张中风险或被拦订单的买家与收件人邮箱（没有这样的订单则不记邮箱）；`blockDevices` 为真时另记下他用过的设备标识，取他最近 500 张礼卡订单。
+
+        他还没付款的礼卡订单随后关闭，记下设备标识的，同一设备标识上别人还没付款的礼卡订单也关闭。已付款、发放中的订单不在这里动。对全平台生效。
 
         **什么时候拒绝**：
 
-        - 付款人已经是高风险且不在白名单 → `108316`。
         - 付款人不存在 → `404`。
 
         幂等基准：`Idempotency-Key`。
@@ -2001,16 +2004,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/GiftcardCustomerDispositionRequest'
+              $ref: '#/components/schemas/GiftcardCustomerBlockRequest'
             example:
               remark: 多次用不同卡下单
+              blockDevices: true
       responses:
         '204':
           description: 已设为高风险
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 108316
+      x-error-codes: []
     delete:
       tags:
         - customers
@@ -2018,7 +2021,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 移出黑名单
       description: |
-        对在礼卡购买黑名单里的付款人（`actions.canUnblock` 为真）：高风险的，或正被系统自动拉黑的。他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响。高风险的，风险等级与分重置，移出不算放行过，以后评为中风险照样要先核实；只是被自动拉黑的，当即失效，等级、分与放行记录不动。
+        对在礼卡购买黑名单里的付款人（`actions.canUnblock` 为真）：高风险的，或正被限时拉黑的。他名下由风控记入的名单内容一并解除，运营手工加的内容不受影响。高风险的，风险等级与分重置，移出不算放行过，以后评为中风险照样要先核实；只是被限时拉黑的，当即失效，等级、分与放行记录不动。
 
         **什么时候拒绝**：
 
@@ -2163,7 +2166,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 黑白名单列表
       description: |
-        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按最近改动从新到旧。行有三类：黑名单里的付款人（高风险，或被系统自动拉黑还没到期）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP）。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行：在白名单的只出白名单行。
+        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按最近改动从新到旧。行有三类：黑名单里的付款人（高风险，或被限时拉黑还没到期）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP、设备标识）。到期的行不再列出。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行。
 
         按读处理，不落库、不挂幂等键。搜索词可能是名单里的值，走请求体。
       parameters:
@@ -2237,19 +2240,20 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 添加黑名单或白名单
       description: |
-        `entryKind=payer` 按付款人身份找人：`identityType` 与 `value` 必填，邮箱不分大小写，同一个值对应几位付款人时都设，加黑名单时已经是高风险且不在白名单的跳过；`listType=block` 效果同 `blockGiftcardCustomer`，`allow` 为设白名单。`reason` 记为处置说明。
+        两种名单都可带 `validHours` 选有效期，不给就一直有效。
 
-        `entryKind` 为 `email` / `buyer_name` / `client_ip` 只能加黑名单（`listType=block`）：邮箱同时按买家邮箱与收件人邮箱记；同种类同值已手工加过时改原因、恢复生效，算成功。
+        `entryKind=payer` 按付款人身份找人：`identityType` 与 `value` 必填，同一个值对应几位付款人时都设；`allow` 为设白名单，`listType=block` 不给 `validHours` 时效果同 `blockGiftcardCustomer` 但不拉黑设备，给了的是限时拉黑。同一个付款人再加，以最新一次为准，不跳过、不拒绝。`reason` 记为处置说明。
 
-        加进黑名单后，还没付款的礼卡订单随后关闭：加付款人的是他名下的，加邮箱、姓名、IP 的是值相同的。关闭结果不随本接口返回；关不掉而付成的订单照常过付款后的评估与发放闸。
+        `entryKind` 为 `email` / `buyer_name` / `client_ip` / `client_device` 只能加黑名单（`listType=block`）：邮箱同时按买家邮箱与收件人邮箱记；设备标识先按清洗规则处理（只留字母、数字、下划线、短横，取前 64 个字符）；同种类同值已手工加过时，原因与有效期都改成这次的、恢复生效，算成功。
 
-        按付款人加进黑名单的，同时取消他的白名单。
+        加进黑名单后，还没付款的礼卡订单随后关闭：加付款人的是他名下的，加邮箱、姓名、IP、设备标识的是值相同的。关闭结果不随本接口返回；关不掉而付成的订单照常过付款后的评估与发放闸。
+
+        付款人只在一张名单里：加进黑名单的同时取消白名单，加进白名单的同时移出黑名单、效果同 `unblockGiftcardCustomer`。
 
         **什么时候拒绝**：
 
         - 按身份找不到付款人 → `404`。
-        - 加黑名单时，按身份找到的付款人都已经是高风险且不在白名单 → `108316`。
-        - 白名单用了非 `payer` 的种类、`payer` 缺 `identityType`、值格式不对（邮箱、IP）→ `400`。
+        - 白名单用了非 `payer` 的种类、`payer` 缺 `identityType`、值格式不对（邮箱、IP，或设备标识清洗后为空）→ `400`。
 
         幂等基准：`Idempotency-Key`。
       parameters:
@@ -2281,8 +2285,7 @@ paths:
           description: 已添加
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
-      x-error-codes:
-        - 108316
+      x-error-codes: []
   /giftcard-blocklist-entry-removals:
     post:
       tags:
@@ -2332,7 +2335,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 风控规则
       description: |
-        返回两档起点、自动拉黑时长与 13 条评分规则当前在用的值，每条规则另带过去 30 天命中的订单数、其中已发放的与被拦下的。订单分达到高档起点为高风险，达到中档起点为中风险，其余正常；两个起点里较大的作高档、较小的作中档。
+        返回两档起点、自动拉黑时长与 14 条评分规则当前在用的值，每条规则另带过去 30 天命中的订单数、其中已发放的与被拦下的。订单分达到高档起点为高风险，达到中档起点为中风险，其余正常；两个起点里较大的作高档、较小的作中档。
       responses:
         '200':
           description: 当前规则
@@ -2342,7 +2345,7 @@ paths:
                 $ref: '#/components/schemas/GiftcardRiskRules'
               examples:
                 excerpt:
-                  summary: 节选三条规则（实际返回全部 13 条）
+                  summary: 节选三条规则（实际返回全部 14 条）
                   value:
                     mediumMinScore: 20
                     highMinScore: 60
@@ -2390,7 +2393,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 整页保存风控规则
       description: |
-        全量覆盖两档起点、自动拉黑时长与 13 条评分规则，每条规则与它的全部参数都要给齐。后保存的覆盖先保存的。只对之后的评估生效，已评过的订单与付款人不重算。每个变了的值记一条操作审计。
+        全量覆盖两档起点、自动拉黑时长与 14 条评分规则，每条规则与它的全部参数都要给齐。后保存的覆盖先保存的。只对之后的评估生效，已评过的订单与付款人不重算。每个变了的值记一条操作审计。
 
         **什么时候拒绝**：规则或某条规则的参数缺、重复或多出，或任一值超出上下限 → `400`，`details` 指到是哪一项，一项都不保存。
 
@@ -2405,7 +2408,7 @@ paths:
               $ref: '#/components/schemas/GiftcardRiskRulesWrite'
             examples:
               excerpt:
-                summary: 节选两条规则（实际须给全 13 条）
+                summary: 节选两条规则（实际须给全 14 条）
                 value:
                   mediumMinScore: 20
                   highMinScore: 60
@@ -2776,7 +2779,7 @@ components:
         |---|---|
         | `pending_payment` | 待付款 |
         | `pending_review` | 已付款，风控冻结、等放行 |
-        | `pending_issuance` | 已付款，卡密或券还没发到（含等付款人验证邮箱、配卡中、发送中） |
+        | `pending_issuance` | 已付款，卡密或券还没发到（含配卡中、发送中） |
         | `completed` | 已完成：卡密或券已送达；或没送达但可重发；或券已核销、已作废 |
         | `refunding` | 退款处理中 |
         | `partially_refunded` | 已部分退款 |
@@ -2935,6 +2938,9 @@ components:
             customerIp:
               type: string
               description: 下单 IP；没取到时不返回本键。
+            customerDeviceId:
+              type: string
+              description: 下单设备标识；没有不返回本键。
             deliveryEmail:
               type: string
               description: 当前投递邮箱；没有不返回本键。
@@ -3073,6 +3079,7 @@ components:
         - disposable_email
         - qq
         - order_time
+        - linked_identities
         - recipient_fanin
         - blocklist_hard
       description: |
@@ -3092,6 +3099,7 @@ components:
         | `disposable_email` | 一次性邮箱 |
         | `qq` | QQ 邮箱 |
         | `order_time` | 深夜下单 |
+        | `linked_identities` | 一台设备多个付款人 |
         | `recipient_fanin` | 同一收卡邮箱多人下单 |
         | `blocklist_hard` | 黑名单直接拦截 |
     GiftcardRiskRuleLabel:
@@ -3109,6 +3117,7 @@ components:
         - long_cn_name
         - qq
         - order_time
+        - linked_identities
         - recipient_fanin
       description: |
         评分规则。取值与意思同命中原因（`GiftcardRiskLabel`），不含黑名单直接拦截；展示顺序即本枚举顺序。
@@ -3141,6 +3150,8 @@ components:
         | `long_cn_name` | `scorePerExtraCharacter` | 每多一个字再加几分 | 0–100 |
         | `order_time` | `fromHour` | 从几点起（含） | 0–23 |
         | `order_time` | `toHour` | 到几点止（含该钟点整小时） | 0–23 |
+        | `linked_identities` | `payerCount` | 同一设备标识上有几个不同付款人下过单即命中（含本单） | 2–100 |
+        | `linked_identities` | `windowDays` | 往前数几天 | 1–180 |
         | `recipient_fanin` | `payerCount` | 同一投递邮箱收到几个不同付款人的礼卡即命中（含本单） | 2–100 |
         | `recipient_fanin` | `windowDays` | 往前数几天 | 1–180 |
       properties:
@@ -3265,10 +3276,10 @@ components:
           description: 付款前评为高风险的自动拉黑时长（小时）；0 为不自动拉黑。
         rules:
           type: array
-          maxItems: 13
+          maxItems: 14
           items:
             $ref: '#/components/schemas/GiftcardRiskRule'
-          description: 13 条评分规则，按 `GiftcardRiskRuleLabel` 的取值顺序。
+          description: 14 条评分规则，按 `GiftcardRiskRuleLabel` 的取值顺序。
     GiftcardRiskRulesWrite:
       type: object
       additionalProperties: false
@@ -3295,10 +3306,10 @@ components:
           description: 付款前评为高风险的自动拉黑时长（小时）；0 为不自动拉黑。
         rules:
           type: array
-          maxItems: 13
+          maxItems: 14
           items:
             $ref: '#/components/schemas/GiftcardRiskRuleWrite'
-          description: 13 条评分规则全给，顺序不限。
+          description: 14 条评分规则全给，顺序不限。
     GiftcardRiskNotificationRecipients:
       type: object
       additionalProperties: false
@@ -3334,7 +3345,7 @@ components:
           description: 命中维度：`buyer_email` 买家邮箱 / `recipient_email` 收件人邮箱 / `buyer_name` 买家姓名 / `client_ip` 下单 IP。
         matchedContent:
           type: string
-          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱，都在的用逗号隔开）。没有内容的不返回本键。
+          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`、`设备付款人 4`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱 / `device` 设备标识，多样按这个顺序用逗号隔开）。没有内容的不返回本键。
     PayerId:
       type: string
       minLength: 1
@@ -3345,13 +3356,13 @@ components:
       enum:
         - WECHAT
         - ALIPAY
-        - EMAIL
-      description: 付款人身份类型：`WECHAT` 微信 / `ALIPAY` 支付宝 / `EMAIL` 邮箱。
+      description: 付款人身份类型：`WECHAT` 微信 / `ALIPAY` 支付宝。
     GiftcardCustomerIdentity:
       type: object
       additionalProperties: false
       required:
         - identityType
+        - appId
         - identityValue
       properties:
         identityType:
@@ -3359,11 +3370,11 @@ components:
         appId:
           type: string
           minLength: 1
-          description: 身份所属的应用（微信 / 支付宝 appid）；邮箱不返回本键。
+          description: 身份所属的应用（微信 / 支付宝 appid）。
         identityValue:
           type: string
           minLength: 1
-          description: 身份值：微信 openid、支付宝用户号或邮箱（已转小写）。
+          description: 身份值：微信 openid 或支付宝用户号。
         nickname:
           type: string
           minLength: 1
@@ -3374,7 +3385,7 @@ components:
         - pending_review
         - released
         - high_risk
-      description: '`pending_review` 待核实 / `released` 已放行 / `high_risk` 高风险（风险等级为高；同时在白名单的不受拦）。'
+      description: '`pending_review` 待核实 / `released` 已放行 / `high_risk` 高风险（风险等级为高）。'
     GiftcardCustomerActions:
       type: object
       additionalProperties: false
@@ -3389,10 +3400,10 @@ components:
           description: 可放行付款人（待核实）。
         canBlock:
           type: boolean
-          description: 可设为高风险（等级不是高，或在白名单里）。
+          description: 可设为高风险（等级不是高）。
         canUnblock:
           type: boolean
-          description: 可移出黑名单（在礼卡购买黑名单里：高风险，或正被系统自动拉黑）。
+          description: 可移出黑名单（在礼卡购买黑名单里：高风险，或正被限时拉黑）。
     GiftcardCustomer:
       type: object
       additionalProperties: false
@@ -3487,6 +3498,7 @@ components:
         - paymentMethodFamilies
         - issuedCardCount
         - customerIps
+        - customerDeviceCount
         - reviewRecords
         - actions
       properties:
@@ -3551,6 +3563,10 @@ components:
           description: 下单用过的 IP，去重；含被拦订单的。
           items:
             type: string
+        customerDeviceCount:
+          type: integer
+          minimum: 0
+          description: 下单用过几台设备，取最近 500 张礼卡订单、去重，含被拦订单的；没有为 0。
         reviewRecords:
           type: array
           description: 审核记录，时间倒序；只含可见商户的订单。
@@ -3649,6 +3665,20 @@ components:
           maxLength: 256
           pattern: ^[\s\S]*\S[\s\S]*$
           description: 说明，不能全为空白。
+    GiftcardCustomerBlockRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        remark:
+          type: string
+          minLength: 1
+          maxLength: 256
+          pattern: ^[\s\S]*\S[\s\S]*$
+          description: 说明，不能全为空白。
+        blockDevices:
+          type: boolean
+          default: true
+          description: 是否同时拉黑他用过的设备。
     GiftcardCustomerOrderPage:
       type: object
       additionalProperties: false
@@ -3705,7 +3735,7 @@ components:
           description: 没填不返回本键。
         identities:
           type: array
-          description: 付款人的身份；认不出付款人的订单为空数组。
+          description: 付款人的身份。
           items:
             $ref: '#/components/schemas/GiftcardCustomerIdentity'
         amount:
@@ -3760,7 +3790,8 @@ components:
         - email
         - buyer_name
         - client_ip
-      description: '`payer` 付款人 / `email` 邮箱 / `buyer_name` 买家姓名 / `client_ip` IP。'
+        - client_device
+      description: '`payer` 付款人 / `email` 邮箱 / `buyer_name` 买家姓名 / `client_ip` IP / `client_device` 设备标识。'
     GiftcardBlocklistQuery:
       type: object
       additionalProperties: false
@@ -3823,9 +3854,9 @@ components:
           description: |
             来源：
 
-            - `manual` 手动：手工添加的内容、白名单，以及没进过待核实而由平台运营设为高风险的付款人。
+            - `manual` 手动：手工添加的内容、白名单，以及没进过待核实而由平台运营设为高风险或手工加入黑名单的付款人。
             - `risk` 自动：系统评为高风险，或商户在订单上升为高风险而记入的。
-            - `review` 审核：平台运营把进过待核实的付款人设为高风险，以及处置付款人时连带记入的内容。
+            - `review` 审核：平台运营把进过待核实的付款人设为高风险或手工加入黑名单，以及处置付款人时连带记入的内容。
 
             同一内容有几种来源的，先取 `manual`、再取 `review`。
         sourceSalesOrderId:
@@ -3842,7 +3873,7 @@ components:
         expiresAt:
           allOf:
             - $ref: '#/components/schemas/Timestamp'
-          description: 有效期至：系统自动拉黑的到期时刻，到期后这一行不再列出；一直有效的不返回本键。
+          description: 有效期至：加名单时选的，或系统自动拉黑的到期时刻；到期后这一行不再列出；一直有效的不返回本键。
         createdAt:
           $ref: '#/components/schemas/Timestamp'
         updatedAt:
@@ -3876,13 +3907,21 @@ components:
           type: string
           minLength: 1
           maxLength: 254
-          description: 付款人身份值，或邮箱、姓名、IP。
+          description: 付款人身份值，或邮箱、姓名、IP、设备标识。
         reason:
           type: string
           minLength: 1
           maxLength: 256
           pattern: ^[\s\S]*\S[\s\S]*$
           description: 原因，选填。
+        validHours:
+          type: integer
+          enum:
+            - 24
+            - 48
+            - 168
+            - 720
+          description: 有效多少小时，从服务端受理时起算：24 小时、48 小时、7 天、30 天；不给就一直有效。
     GiftcardBlocklistEntryRemoval:
       type: object
       additionalProperties: false
@@ -4959,7 +4998,7 @@ components:
             limitPendingOrderCount:
               type: integer
               minimum: 1
-              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。认不出付款人时不带。
+              description: 命中礼卡限购、且额度是被本付款人还没付成的订单占住时，这样的订单有几笔（页面据此说「有 N 笔待付款订单占着额度」）。
             limitEarliestReleaseAt:
               $ref: '#/components/schemas/Timestamp'
               description: 命中礼卡限购、且额度是被还没付成的订单占住时，这些订单里最早的付款截止时刻，到点仍没付成就释放额度（页面据此说几分钟后再试）。可能已过，按马上释放处理。真的买满时不带。
