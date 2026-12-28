@@ -2166,7 +2166,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 黑白名单列表
       description: |
-        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按最近改动从新到旧。行有三类：黑名单里的付款人（高风险，或被限时拉黑还没到期）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP、设备标识）。到期的行不再列出。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行。
+        礼卡购买黑名单与白名单，平台一份，一条一行，分页，按加入时间从新到旧。行有三类：黑名单里的付款人（高风险，或被限时拉黑还没到期）、白名单里的付款人、记入名单的内容（邮箱、买家姓名、下单 IP、设备标识）。到期的行不再列出。买家邮箱与收件人邮箱合成一行「邮箱」。同一付款人只出一行。
 
         按读处理，不落库、不挂幂等键。搜索词可能是名单里的值，走请求体。
       parameters:
@@ -2787,7 +2787,7 @@ components:
         | `expired` | 超过付款有效期未付 |
         | `failed` | 下单支付失败 |
         | `rejected` | 平台未受理；不在订单列表里，只在详情出现 |
-        | `closed` | 未付款即关闭；付款前被风控拦下的订单也是它（`paymentIntercepted` 为真），这类订单不在订单列表里，只在风险订单与顾客订单里出现 |
+        | `closed` | 未付款即关闭；付款前被风控拦下的订单也是它（`paymentIntercepted` 为真），其中首次下单就被拦下的不在订单列表里，只在风险订单与顾客订单里出现 |
     GiftcardOrderActions:
       type: object
       additionalProperties: false
@@ -2924,7 +2924,7 @@ components:
             paymentMethodFamily:
               allOf:
                 - $ref: '#/components/schemas/PaymentMethodFamily'
-              description: 支付方式（品牌）；没发起过支付不返回本键。付款前被风控拦下的订单例外：没有支付方式，本键是 `payerChannelUserId` 所属的钱包（`wechat` / `alipay`），`payerChannelUserId` 不返回时本键也不返回。
+              description: 支付方式（品牌）；没发起过支付不返回本键。首次下单就被风控拦下的订单例外：没有支付方式，本键是 `payerChannelUserId` 所属的钱包（`wechat` / `alipay`），`payerChannelUserId` 不返回时本键也不返回。
             issuedAt:
               allOf:
                 - $ref: '#/components/schemas/Timestamp'
@@ -2934,7 +2934,7 @@ components:
               description: 买家邮箱；没填不返回本键。
             payerChannelUserId:
               type: string
-              description: 付款人在支付渠道的标识，打码：前 2 位 + `****` + 后 4 位。付款前被风控拦下的订单取付款人名下的微信或支付宝身份，没有或不止一个时不返回本键；其他订单取通道返回的标识，通道没给时不返回本键。
+              description: 付款人在支付渠道的标识，打码：前 2 位 + `****` + 后 4 位。首次下单就被风控拦下的订单取付款人名下的微信或支付宝身份，没有或不止一个时不返回本键；其他订单取通道返回的标识，通道没给时不返回本键。
             customerIp:
               type: string
               description: 下单 IP；没取到时不返回本键。
@@ -3024,7 +3024,7 @@ components:
         score:
           type: integer
           minimum: 0
-          description: 订单风险分；因已在黑名单而直接拦下的为 0；未评估不返回本键。
+          description: 订单风险分；首次下单时因已在黑名单而直接拦下的为 0；未评估不返回本键。
         hits:
           type: array
           description: 命中项；未评估或未命中为空数组。
@@ -3099,7 +3099,7 @@ components:
         | `disposable_email` | 一次性邮箱 |
         | `qq` | QQ 邮箱 |
         | `order_time` | 深夜下单 |
-        | `linked_identities` | 一台设备多个付款人 |
+        | `linked_identities` | 一台设备多个买家 |
         | `recipient_fanin` | 同一收卡邮箱多人下单 |
         | `blocklist_hard` | 黑名单直接拦截 |
     GiftcardRiskRuleLabel:
@@ -3345,7 +3345,7 @@ components:
           description: 命中维度：`buyer_email` 买家邮箱 / `recipient_email` 收件人邮箱 / `buyer_name` 买家姓名 / `client_ip` 下单 IP。
         matchedContent:
           type: string
-          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`、`设备付款人 4`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱 / `device` 设备标识，多样按这个顺序用逗号隔开）。没有内容的不返回本键。
+          description: 命中内容，原样显示。带 `matchedCategory` 的是买家姓名、下单 IP 加国家码（如 `203.0.113.10 US`）、邮箱域名，或命中的是哪一样（`ip` / `name`，都命中的写 `ip,name`）；不带的是个数、字数、金额、钟点（如 `24h 7 / 30m 4`、`6`、`America/Vancouver 3:00`、`设备买家 4`），或在黑名单里的是哪一样（`buyer` 付款人 / `email` 邮箱 / `device` 设备标识，多样按这个顺序用逗号隔开）。没有内容的不返回本键。
     PayerId:
       type: string
       minLength: 1
@@ -3526,7 +3526,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而直接拦下的；没有这样的订单不返回本键。
+          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而拦下、分为 0 的；没有这样的订单不返回本键。
         remark:
           type: string
           minLength: 1
@@ -3636,7 +3636,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而直接拦下的；没有这样的订单不返回本键。
+          description: 最近一张中风险或被拦下订单的风险分，不看因已在黑名单而拦下、分为 0 的；没有这样的订单不返回本键。
         interceptCount:
           type: integer
           minimum: 0
@@ -3716,7 +3716,7 @@ components:
           $ref: '#/components/schemas/SalesOrderId'
         orderId:
           $ref: '#/components/schemas/OrderId'
-          description: 平台订单号；被拦下的订单也有号，但没有对应的支付订单。
+          description: 平台订单号；首次下单就被拦下的也有号，但没有对应的支付订单。
         merchant:
           $ref: '#/components/schemas/MerchantBrief'
         linkId:
@@ -3757,7 +3757,7 @@ components:
         riskScore:
           type: integer
           minimum: 0
-          description: 订单风险分；因已在黑名单而直接拦下的为 0；未评估不返回本键。
+          description: 订单风险分；首次下单时因已在黑名单而直接拦下的为 0；未评估不返回本键。
         hits:
           type: array
           description: 命中项；未评估或未命中为空数组。
@@ -3769,7 +3769,7 @@ components:
         paymentMethodFamily:
           allOf:
             - $ref: '#/components/schemas/PaymentMethodFamily'
-          description: 支付方式；没发起过支付（含被拦下的）不返回本键。
+          description: 支付方式；没发起过支付（含首次下单就被拦下的）不返回本键。
         customerIp:
           type: string
           description: 下单 IP；没取到时不返回本键。
@@ -3854,18 +3854,18 @@ components:
           description: |
             来源：
 
-            - `manual` 手动：手工添加的内容、白名单，以及没进过待核实而由平台运营设为高风险或手工加入黑名单的付款人。
-            - `risk` 自动：系统评为高风险，或商户在订单上升为高风险而记入的。
-            - `review` 审核：平台运营把进过待核实的付款人设为高风险或手工加入黑名单，以及处置付款人时连带记入的内容。
+            - `manual` 手动：在黑白名单页手工添加的，含白名单。
+            - `risk` 自动：系统评为高风险而记入的。
+            - `review` 审核：平台运营设为高风险，或在订单上升为高风险、加入黑名单（商户在订单上做的也算）而记入的。
 
-            同一内容有几种来源的，先取 `manual`、再取 `review`。
+            因付款人记入的内容，来源、原因与操作人同那位付款人。同一内容有几种来源的，先取 `manual`、再取 `review`。
         sourceSalesOrderId:
           allOf:
             - $ref: '#/components/schemas/SalesOrderId'
           description: 内容行由自动或审核记入时，来自哪张订单；没有不返回本键。
         reason:
           type: string
-          description: 原因；没填不返回本键。
+          description: 原因：手工添加或处置时填的说明；没填不返回本键。
         riskScore:
           type: integer
           minimum: 1
@@ -3875,13 +3875,15 @@ components:
             - $ref: '#/components/schemas/Timestamp'
           description: 有效期至：加名单时选的，或系统自动拉黑的到期时刻；到期后这一行不再列出；一直有效的不返回本键。
         createdAt:
-          $ref: '#/components/schemas/Timestamp'
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          description: 加入名单的时刻：解除或到期后再加入的取最近这一次，还在名单里时再加不变。
         updatedAt:
           $ref: '#/components/schemas/Timestamp'
         operator:
           allOf:
             - $ref: '#/components/schemas/UserRef'
-          description: 付款人行为最近处置或维护白名单的平台运营；内容行为手工添加它或处置付款人的平台运营。`source` 为 `risk` 的不返回本键，页面显示系统。
+          description: 付款人行为最近处置或维护白名单的平台运营；内容行为手工添加它或处置付款人的平台运营。`source` 为 `risk` 的不返回本键，页面显示系统；商户在订单上处置而记入的也不返回，页面显示「-」。
         operatorEmail:
           type: string
           format: email
