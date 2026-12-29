@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 统计分析 — 前端契约面
-  version: 2.15.0
+  version: 2.16.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -44,7 +44,7 @@ tags:
     description: BD 销售排行与导出。
   - name: statistics-filter-options
     x-displayName: 筛选候选
-    description: 报表的支付方式与通道筛选候选。
+    description: 报表的支付方式与通道筛选候选，在用的结算币种。
   - name: export-tasks
     x-displayName: 下载中心
     description: 按数据集建异步导出任务，看全部任务，取消、重试、删除与下载本人的任务。
@@ -1092,6 +1092,37 @@ paths:
                     channelName: 微信 CAD 服务商
                     settleCurrency: CAD
                     enabled: true
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /settlement-currencies:
+    get:
+      tags:
+        - statistics-filter-options
+      operationId: listSettlementCurrencies
+      x-required-privilege: session
+      summary: 在用的结算币种
+      description: |
+        激活过的商户用到的结算币种，含已关户与已删除的商户，按币种码排序，不分页；全平台一份，与当前用户的数据范围无关。还没有激活过的商户时 `items` 为空数组。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Currency'
+              example:
+                items:
+                  - CAD
+                  - USD
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
