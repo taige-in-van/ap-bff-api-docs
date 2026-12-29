@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.22.0
+  version: 2.23.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -897,7 +897,9 @@ paths:
       x-required-privilege: session
       summary: 清算记录（结算单列表）
       description: |
-        结算单，分页，按清算日从新到旧。日期范围按清算日：`from` / `to` 成对，跨度不超过允许的最大查询窗口（最长 90 天，含起止两端），超了 → `400`。`status` 只选 `PENDING` 时两端可都不带，即全部待出款的结算单；其余情况两端必填，缺一端 → `400`。`settlementDates` 在这个范围内再按清算日多选，候选取 `listSettlementDateOptions`。
+        结算单，分页，按清算日从新到旧。日期范围按清算日：`from` / `to` 成对，跨度不超过允许的最大查询窗口（最长 90 天，含起止两端），超了 → `400`。`status` 与 `payoutStage` 至少传一个，且 `status` 没选 `PENDING` 以外的、`payoutStage` 没选 `ACCEPTED` 时，两端可都不带，即不限清算日；其余情况两端必填，缺一端 → `400`。
+
+        `settlementDates` 在这个范围内再按清算日多选，候选取 `listSettlementDateOptions`。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
@@ -912,6 +914,7 @@ paths:
         - $ref: '#/components/parameters/SettlementBatchKeyword'
         - $ref: '#/components/parameters/SettlementBatchStatusFilter'
         - $ref: '#/components/parameters/SettlementBatchPendingStageFilter'
+        - $ref: '#/components/parameters/SettlementBatchPayoutStageFilter'
         - $ref: '#/components/parameters/SettlementBatchDatesFilter'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
@@ -1000,13 +1003,14 @@ paths:
       description: |
         有结算单的清算日，从新到旧，至多 400 个，超出时只留最近的；供清算记录按清算日多选。
 
-        - `from` / `to`、`status`、`pendingStage` 的含义与何时必填同 `listSettlementBatches`。
+        - `from` / `to`、`status`、`pendingStage`、`payoutStage` 的含义与何时必填同 `listSettlementBatches`。
         - 只算本人数据范围内商户的结算单；不随关键词、商户与已选的清算日变化。
       parameters:
         - $ref: '#/components/parameters/SettlementBatchFromDate'
         - $ref: '#/components/parameters/SettlementBatchToDate'
         - $ref: '#/components/parameters/SettlementBatchStatusFilter'
         - $ref: '#/components/parameters/SettlementBatchPendingStageFilter'
+        - $ref: '#/components/parameters/SettlementBatchPayoutStageFilter'
       responses:
         '200':
           description: OK
@@ -1640,6 +1644,7 @@ paths:
                   currency: CAD
                 cutoffTime: '15:00'
                 lastSyncedAt: '2026-11-02T19:04:00Z'
+                lastSyncFinishedAt: '2026-11-02T19:04:06Z'
                 needsVerification:
                   batchCount: 1
                   payoutAmount:
@@ -1656,9 +1661,11 @@ paths:
       x-required-privilege: clr:payout:manage
       summary: 可提交接口出款的结算单
       description: |
-        按清算记录的筛选条件取出现在能提交接口出款的结算单，按清算日、结算单号从小到大，至多 2000 张；只含本人数据范围内商户的结算单。
+        按清算记录的筛选条件取出现在能提交接口出款的结算单，按清算日、结算单号从小到大，至多 2000 张，候选更多时 `exceedsLimit` 为 `true`；只含本人数据范围内商户的结算单。
 
         `from` / `to` 可都不带，即全部清算日；要带须成对，跨度上限同 `listSettlementBatches`，超了 → `400`。
+
+        本接口没有状态类的筛选，取的都是等待提交的单。页面按状态筛、所选不含等待提交的单时，没有可提交的单，不调用本接口。
       parameters:
         - $ref: '#/components/parameters/SettlementBatchFromDate'
         - $ref: '#/components/parameters/SettlementBatchToDate'
@@ -1681,6 +1688,7 @@ paths:
                 totalAmount:
                   amount: '1224600'
                   currency: CAD
+                exceedsLimit: false
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -1742,7 +1750,7 @@ paths:
       x-required-privilege: clr:payout:manage
       summary: 立即同步打款状态
       description: |
-        立即触发一轮打款状态同步。`202` 只表示已受理，结果看 `getPayoutTransferOverview` 的 `lastSyncedAt` 与 `lastSyncFailed`。
+        立即触发一轮打款状态同步。`202` 只表示已受理；`getPayoutTransferOverview` 的 `lastSyncFinishedAt` 变了即有一轮已结束，成败看 `lastSyncFailed`。
 
         **什么时候拒绝**：`308661` 接口未连接。
 
@@ -3717,6 +3725,21 @@ components:
         type: array
         items:
           $ref: '#/components/schemas/SettlementBatchPendingStage'
+    SettlementBatchPayoutStageFilter:
+      name: payoutStage
+      in: query
+      required: false
+      description: |
+        按接口出款的阶段，可多选。
+
+        - 没传 `status` 时只按本参数取，`pendingStage` 不起作用。
+        - 与 `status` 同时传时，命中其一即列出；`pendingStage` 只约束 `status` 那一边。
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          $ref: '#/components/schemas/SettlementBatchPayoutStage'
     SettlementBatchDatesFilter:
       name: settlementDates
       in: query
@@ -4099,6 +4122,26 @@ components:
         - `SUBMITTING` 已提交接口出款、还没有结果
         - `NEEDS_VERIFICATION` 接口打款结果不明、未受理、已召回或已退回，还没放回
         - `AWAITING_FILE` 其余：还没装进出款文件，含等待提交接口出款的
+    SettlementBatchPayoutStage:
+      type: string
+      enum:
+        - ACCEPTED
+        - RECALLING
+        - DECLINED
+        - RETURNED
+        - UNKNOWN
+        - RECALLED
+      description: |
+        按接口出款的阶段筛结算单的取值，只用于筛选：
+
+        - `ACCEPTED` 已受理：出款中的结算单（含走出款文件的，召回中的除外），加上接口打款已交银行、打款状态仍是已受理的（已退回、召回中、已召回的都不算）
+        - `RECALLING` 召回中
+        - `DECLINED` 待核实，未受理
+        - `RETURNED` 待核实，已退回
+        - `UNKNOWN` 待核实，结果不明
+        - `RECALLED` 待核实，已召回
+
+        打款已放回的不算在内。
     PayoutBlocker:
       type: string
       enum:
@@ -4812,7 +4855,7 @@ components:
     SettlementBatchListFilter:
       type: object
       additionalProperties: false
-      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。「只看待出款时可不带清算日」与 `settlementDates` 只在列表上有，导出仍要 `from` / `to`。
+      description: 清算明细导出的筛选，与 `listSettlementBatches` 的同名查询参数同义；`from` / `to` 必填，其余不传的项不筛。`batchId` 只在导出上有：导出单张时带该单号，`from` / `to` 取该单的清算日。「可不带清算日」与 `settlementDates` 只在列表上有，导出仍要 `from` / `to`。
       required:
         - from
         - to
@@ -4838,6 +4881,11 @@ components:
           description: 同 `listSettlementBatches` 的 `pendingStage`。
           items:
             $ref: '#/components/schemas/SettlementBatchPendingStage'
+        payoutStage:
+          type: array
+          description: 同 `listSettlementBatches` 的 `payoutStage`。
+          items:
+            $ref: '#/components/schemas/SettlementBatchPayoutStage'
         status:
           type: array
           items:
@@ -4990,6 +5038,11 @@ components:
           minLength: 1
           maxLength: 500
           description: 召回原因；没召回过时不返回本键。
+        recallResultNote:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 登记召回已退回时填的说明；没登记或没填时不返回本键。
         acceptedAt:
           description: 确认受理的时刻；没受理过时不返回本键。
           allOf:
@@ -5019,7 +5072,7 @@ components:
       properties:
         enabled:
           type: boolean
-          description: 接口出款的提交、同步与余额要不要显示：加元默认平台出款格式是接口出款，或还有提交过接口、仍待出款的结算单。
+          description: 接口出款的提交、同步与余额要不要显示。以下任一即为 `true`：加元默认平台出款格式是接口出款；还有提交过接口、仍待出款的结算单；还有已受理没交银行或召回中的接口打款。
         connected:
           type: boolean
           description: 接口是否已连接。
@@ -5041,6 +5094,15 @@ components:
           description: 上次同步成功的时刻；没有时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
+        lastSyncFinishedAt:
+          description: 上次同步结束的时刻，不论成败；没有时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        lastSyncFailureMessage:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 上次同步失败的原因；上次同步成功时不返回本键。
         needsVerification:
           type: object
           additionalProperties: false
@@ -5064,6 +5126,7 @@ components:
       required:
         - items
         - totalAmount
+        - exceedsLimit
       properties:
         items:
           type: array
@@ -5088,6 +5151,9 @@ components:
           description: '`items` 的出款额合计（加元）。'
           allOf:
             - $ref: '#/components/schemas/Money'
+        exceedsLimit:
+          type: boolean
+          description: 符合条件的候选是否超过 2000 张；候选在逐张判能否提交之前数。为 `true` 时 `items` 只含前 2000 张候选里能提交的。
     PayoutTransferBatchSelection:
       type: object
       additionalProperties: false
@@ -5309,7 +5375,7 @@ components:
         - `PAYOUT_RETURNED` 接口打款已退回
         - `PAYOUT_RELEASED` 放回（标争议时随带的放回不单列）
 
-        `PAYOUT_DECLINED` 与 `PAYOUT_UNKNOWN` 只在打款当前仍是该结果时列出，时刻取发送时刻。
+        `PAYOUT_DECLINED` 与 `PAYOUT_UNKNOWN` 的时刻取发送时刻，结算单再次提交后仍列出；没再提交而后来查到新结果的，只列新结果。
     SettlementBatchEvent:
       type: object
       additionalProperties: false
