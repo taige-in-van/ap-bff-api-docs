@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.24.0
+  version: 2.25.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -1824,8 +1824,8 @@ paths:
 
         **什么时候拒绝**：
 
-        - `308662` 打款不在召回中，或 `payoutReference` 不是当前打款的（`context.reasonCode = STATUS_NOT_ALLOWED`）、到账金额不等于出款额（`AMOUNT_MISMATCH`），或到账流水号已登记过（`RECEIPT_REFERENCE_USED`）。
-        - `RETURNED` 缺 `receiptReference` 或 `receivedAmount`，`NOT_RECOVERED` 缺 `note` → `400`。
+        - `308662` 打款不在召回中，或 `payoutReference` 不是当前打款的（`context.reasonCode = STATUS_NOT_ALLOWED`）。
+        - `note` 缺或超过 500 字 → `400`。
         - 结算单不存在，或所属商户在本人数据范围外 → `404`。
 
         带状态前置，不挂幂等键。
@@ -1843,10 +1843,7 @@ paths:
                 value:
                   result: RETURNED
                   payoutReference: EFT20261104000231
-                  receiptReference: BR20261105000017
-                  receivedAmount:
-                    amount: '1224600'
-                    currency: CAD
+                  note: 收款行已退回，款项到账
               notRecovered:
                 summary: 追不回
                 value:
@@ -5042,7 +5039,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: 登记召回已退回时填的说明；没登记或没填时不返回本键。
+          description: 登记召回已退回时填的说明；没登记时不返回本键。
         acceptedAt:
           description: 确认受理的时刻；没受理过时不返回本键。
           allOf:
@@ -5240,6 +5237,7 @@ components:
       required:
         - result
         - payoutReference
+        - note
       properties:
         result:
           type: string
@@ -5252,20 +5250,11 @@ components:
           minLength: 1
           maxLength: 64
           description: 所登记的那笔打款的出款流水号，须是当前打款的。
-        receiptReference:
-          type: string
-          minLength: 1
-          maxLength: 64
-          description: 到账流水号；`RETURNED` 时必填。
-        receivedAmount:
-          description: 到账金额，须等于出款额；`RETURNED` 时必填。
-          allOf:
-            - $ref: '#/components/schemas/Money'
         note:
           type: string
           minLength: 1
           maxLength: 500
-          description: 说明；`NOT_RECOVERED` 时必填。
+          description: 说明。
     PayoutReleaseRequest:
       type: object
       additionalProperties: false
