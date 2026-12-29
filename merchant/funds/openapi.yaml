@@ -754,7 +754,7 @@ components:
       description: |
         结算单状态：`PENDING` 待出款 · `SETTLED` 已出款。
 
-        结算单建出来是 `PENDING`；平台开始向结算账户打款后转 `SETTLED`，是终态。0 元结算单建出来就是 `SETTLED`。
+        结算单建出来是 `PENDING`；平台开始向结算账户打款后转 `SETTLED`；打款被退回的回到 `PENDING`，重新打款后再转 `SETTLED`。0 元结算单建出来就是 `SETTLED`。
       enum:
         - PENDING
         - SETTLED
@@ -798,7 +798,7 @@ components:
         status:
           $ref: '#/components/schemas/SettlementStatus'
         payoutAccount:
-          description: 这张结算单出款打入的结算账户，是装入出款文件那一刻商户生效的结算账户，不随商户之后更换结算账户而变。还没装入出款文件，或是 0 元结算单（净额正好为 0、不出款）时不返回本键。
+          description: 这张结算单出款打入的结算账户，是装入出款文件或提交打款时记下的结算账户，商户之后更换结算账户不影响已记下的。还没装入出款文件、也没提交过打款，或是 0 元结算单（净额正好为 0、不出款）时不返回本键。
           allOf:
             - $ref: '#/components/schemas/PayoutAccount'
     PayoutAccount:

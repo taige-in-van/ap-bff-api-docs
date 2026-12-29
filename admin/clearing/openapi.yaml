@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.21.0
+  version: 2.22.0
   contact:
     name: 管理后台 BFF
   description: |
-    管理后台 SPA 消费的清算结算契约：对账与差异、待人工确认退款、清算日历与结算单、出款与通道结算、渠道方汇回、清算报告与 T&T 对账文件、商户结算控制与资金、月度对账单、服务费收款与返利。
+    管理后台 SPA 消费的清算结算契约：对账与差异、待人工确认退款、清算日历与结算单、出款（出款文件与接口出款）与通道结算、渠道方汇回、清算报告与 T&T 对账文件、商户结算控制与资金、月度对账单、服务费收款与返利。
 
     **本人动态码确认**：扣款、补偿与补偿入退款准备金、设置授信额度的请求体带 `totpCode`（操作人本人验证器上的当前 6 位动态码），码错 → `403`·`306004`，动作不执行。重试沿用同一幂等键时也要带当前有效的动态码。
 
@@ -40,6 +40,9 @@ tags:
   - name: payout-files
     x-displayName: 出款文件
     description: 出款文件与文件内结算单、原件下载（首次下载即出款中）、标记已付款。
+  - name: payout-transfers
+    x-displayName: 接口出款
+    description: 加元结算单经接口直接打款：概况、提交、立即同步、召回与放回。
   - name: channel-settlements
     x-displayName: 通道结算单
     description: 通道结算单与按通道小计，到账确认、撤销与差异说明。
@@ -1220,11 +1223,12 @@ paths:
       x-required-privilege: clr:settlement-terms:edit
       summary: 结算单标争议
       description: |
-        把这张结算单标为争议中并记下原因；该商户有争议中的结算单期间，出款作业跳过该商户。已在争议中的再标，本次原因覆盖原原因。不要动态码。
+        把这张结算单标为争议中并记下原因；该商户有争议中的结算单期间，出款作业跳过该商户，该商户的单也不能提交接口出款。已在争议中的再标，本次原因覆盖原原因。接口打款待核实的单，标争议等于同时放回这笔打款。不要动态码。
 
         **什么时候拒绝**：
 
-        - `308660` 结算单不是待出款，或已装入出款文件。
+        - `308660` 结算单不是待出款、已装入出款文件，或接口打款还在提交中。
+        - `308663` 接口打款结果不明且还不能放回。
         - `reason` 缺或超过 500 字 → `400`。
         - 结算单不存在，或所属商户在本人数据范围外 → `404`。
 
@@ -1246,6 +1250,7 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308660
+        - 308663
   /settlement-batches/{batchId}/dispute-resolutions:
     parameters:
       - $ref: '#/components/parameters/BatchIdPath'
@@ -1256,7 +1261,7 @@ paths:
       x-required-privilege: clr:settlement-terms:edit
       summary: 解除结算单争议
       description: |
-        解除这张结算单的争议并记下解除说明；解除后该商户的待出款结算单由下一次出款作业照常装入。结算单不在争议中时同样返回 `204`、不改结算单。不要动态码。
+        解除这张结算单的争议并记下解除说明；解除后该商户的待出款结算单由下一次出款作业照常装入，走接口出款的可再次提交。结算单不在争议中时同样返回 `204`、不改结算单。不要动态码。
 
         **什么时候拒绝**：
 
@@ -1609,6 +1614,282 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308659
+  /payout-transfer-overview:
+    get:
+      tags:
+        - payout-transfers
+      operationId: getPayoutTransferOverview
+      x-required-privilege: clr:settlement:view
+      summary: 接口出款概况
+      description: |
+        接口出款当前是否启用、是否已连接、是否已过截单时刻、可用余额、上次同步情况，以及待核实的结算单合计。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutTransferOverview'
+              example:
+                enabled: true
+                connected: true
+                cutoffPassed: false
+                lastSyncFailed: false
+                availableBalance:
+                  amount: '25000000'
+                  currency: CAD
+                cutoffTime: '15:00'
+                lastSyncedAt: '2026-11-02T19:04:00Z'
+                needsVerification:
+                  batchCount: 1
+                  payoutAmount:
+                    amount: '1224600'
+                    currency: CAD
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /payout-transfer-candidates:
+    get:
+      tags:
+        - payout-transfers
+      operationId: listSubmittableSettlementBatches
+      x-required-privilege: clr:payout:manage
+      summary: 可提交接口出款的结算单
+      description: |
+        按清算记录的筛选条件取出现在能提交接口出款的结算单，按清算日、结算单号从小到大，至多 2000 张；只含本人数据范围内商户的结算单。
+
+        `from` / `to` 可都不带，即全部清算日；要带须成对，跨度上限同 `listSettlementBatches`，超了 → `400`。
+      parameters:
+        - $ref: '#/components/parameters/SettlementBatchFromDate'
+        - $ref: '#/components/parameters/SettlementBatchToDate'
+        - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/SettlementBatchKeyword'
+        - $ref: '#/components/parameters/SettlementBatchDatesFilter'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmittableSettlementBatches'
+              example:
+                items:
+                  - batchId: SB261102000231
+                    payoutAmount:
+                      amount: '1224600'
+                      currency: CAD
+                totalAmount:
+                  amount: '1224600'
+                  currency: CAD
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /payout-transfers:
+    post:
+      tags:
+        - payout-transfers
+      operationId: submitPayoutTransfers
+      x-required-privilege: clr:payout:manage
+      summary: 提交接口出款
+      description: |
+        把 `batchIds` 列出的结算单提交接口出款。不能提交的单跳过并随响应列出，其余照常提交，打入账户取提交那一刻商户当前生效的结算账户（曾结果不明、现在仍是结果不明或未受理的沿用原账户）；`200` 只表示已提交，打款结果由后续同步得出。本人数据范围外的单号按不存在处理。
+
+        **什么时候拒绝**（一张都不提交）：
+
+        - `batchIds` 缺失、为空或超过 2000 个 → `400`。
+        - `308661` 接口未连接、已过截单时刻，或可用余额低于本次合计（跳过的不计）加已提交还没发出的合计。
+        - `308664` 调接口失败、取不到可用余额。
+
+        带状态前置，不挂幂等键；重复提交时已提交的单会被跳过。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutTransferBatchSelection'
+            example:
+              batchIds:
+                - SB261102000231
+                - SB261102000232
+      responses:
+        '200':
+          description: 提交结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutTransferSubmissionResult'
+              example:
+                submittedCount: 1
+                totalAmount:
+                  amount: '1224600'
+                  currency: CAD
+                skipped:
+                  - batchId: SB261102000232
+                    blockers:
+                      - SETTLEMENT_PAUSED
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308661
+        - 308664
+  /payout-transfer-syncs:
+    post:
+      tags:
+        - payout-transfers
+      operationId: syncPayoutTransfers
+      x-required-privilege: clr:payout:manage
+      summary: 立即同步打款状态
+      description: |
+        立即触发一轮打款状态同步。`202` 只表示已受理，结果看 `getPayoutTransferOverview` 的 `lastSyncedAt` 与 `lastSyncFailed`。
+
+        **什么时候拒绝**：`308661` 接口未连接。
+
+        重复触发只是多同步一轮，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '202':
+          description: 已受理
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308661
+  /settlement-batches/{batchId}/payout-recalls:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags:
+        - payout-transfers
+      operationId: recallPayoutTransfer
+      x-required-privilege: clr:payout:manage
+      summary: 召回接口打款
+      description: |
+        召回这张结算单已受理的接口打款。先查一次最新状态：还没交银行的撤销，返回 `RECALLED`；已交银行或对方答复不能撤的转召回中，返回 `RECALLING`，由人追款后用 `recordPayoutRecallResult` 登记。
+
+        **什么时候拒绝**：
+
+        - `308661` 接口未连接。
+        - `308662` 打款当前状态不能召回（`context.reasonCode = STATUS_NOT_ALLOWED`），或查到已退回、已撤销（`ALREADY_RETURNED`，已按查到的结果处理、不再撤销）。
+        - `308664` 查单或撤销请求超时、报错；打款状态不变，撤销结果由下一轮同步查出。
+        - `reason` 缺或超过 500 字 → `400`。
+        - 结算单不存在，或所属商户在本人数据范围外 → `404`。
+
+        带状态前置，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutRecallRequest'
+            example:
+              reason: 商户反馈打入账户已停用
+      responses:
+        '200':
+          description: 召回后的打款状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutRecallOutcome'
+              example:
+                transferStatus: RECALLED
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308661
+        - 308662
+        - 308664
+  /settlement-batches/{batchId}/payout-recall-results:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags:
+        - payout-transfers
+      operationId: recordPayoutRecallResult
+      x-required-privilege: clr:payout:manage
+      summary: 登记召回结果
+      description: |
+        登记召回中打款的人工追款结果。`RETURNED`：款已退回，结算单回到待出款、受理时记的账原样反向；`NOT_RECOVERED`：追不回，打款回到已受理、不动账。
+
+        **什么时候拒绝**：
+
+        - `308662` 打款不在召回中，或 `payoutReference` 不是当前打款的（`context.reasonCode = STATUS_NOT_ALLOWED`）、到账金额不等于出款额（`AMOUNT_MISMATCH`），或到账流水号已登记过（`RECEIPT_REFERENCE_USED`）。
+        - `RETURNED` 缺 `receiptReference` 或 `receivedAmount`，`NOT_RECOVERED` 缺 `note` → `400`。
+        - 结算单不存在，或所属商户在本人数据范围外 → `404`。
+
+        带状态前置，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutRecallResult'
+            examples:
+              returned:
+                summary: 款已退回
+                value:
+                  result: RETURNED
+                  payoutReference: EFT20261104000231
+                  receiptReference: BR20261105000017
+                  receivedAmount:
+                    amount: '1224600'
+                    currency: CAD
+              notRecovered:
+                summary: 追不回
+                value:
+                  result: NOT_RECOVERED
+                  payoutReference: EFT20261104000231
+                  note: 收款行答复款项已入账无法追回
+      responses:
+        '204':
+          description: 已登记
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308662
+  /settlement-batches/{batchId}/payout-releases:
+    parameters:
+      - $ref: '#/components/parameters/BatchIdPath'
+    post:
+      tags:
+        - payout-transfers
+      operationId: releasePayoutTransfer
+      x-required-privilege: clr:payout:manage
+      summary: 放回接口打款
+      description: |
+        放回这张结算单待核实的接口打款（结果不明、未受理、已召回或已退回），放回后可再次提交。
+
+        **什么时候拒绝**：
+
+        - `308662` 这张单没有待核实的打款（`context.reasonCode = STATUS_NOT_ALLOWED`）。
+        - `308663` 打款结果不明且还不能放回。
+        - `note` 缺或超过 500 字 → `400`。
+        - 结算单不存在，或所属商户在本人数据范围外 → `404`。
+
+        带状态前置，不挂幂等键。
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PayoutReleaseRequest'
+            example:
+              note: 已核实对方没有收到这笔打款
+      responses:
+        '204':
+          description: 已放回
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes:
+        - 308662
+        - 308663
   /channel-settlements:
     get:
       tags:
@@ -2068,7 +2349,7 @@ paths:
       x-required-privilege: clr:report:view
       summary: 某清算日应发清算报告的商户
       description: |
-        某清算日应发清算报告的商户，每个商户一行，分页，按商户码排序。应发 = 当天有出款额大于 0 的结算单、且不属 T&T 商户组。
+        某清算日应发清算报告的商户，每个商户一行，分页，按商户码排序。应发 = 当天有出款额大于 0 的结算单（走接口出款、还没受理过的结算单不算）、且不属 T&T 商户组。
 
         本接口不带投递结果；投递结果在通知投递记录（`listNotificationDeliveries`）里，场景为 `settlement_report.issued`。
       parameters:
@@ -2131,7 +2412,7 @@ paths:
         **什么时候拒绝**：
 
         - `308616` 该商户属 T&T 商户组，不发清算报告。
-        - 该商户该清算日没有出款额大于 0 的结算单（只有 0 元结算单也算没有）、商户不存在，或商户在本人数据范围外 → `404`。
+        - 该商户该清算日没有出款额大于 0 的结算单（只有 0 元结算单、或走接口出款还没受理过的结算单也算没有）、商户不存在，或商户在本人数据范围外 → `404`。
 
         每次调用都发一封，不挂幂等键。
       parameters:
@@ -3796,14 +4077,28 @@ components:
         - PENDING
         - PAYING
         - PAID
-      description: 结算单状态（运营端呈现，按结算单自身互斥推导）：`PENDING` 待出款（含已装进出款文件、文件还没被下载的，以及文件已下载但本张还没过账的）· `PAYING` 出款中（本张已出款，所在出款文件还没标记已付款）· `PAID` 已付款（本张已出款且所在出款文件已标记已付款，或 0 元结算单）。
+      description: |
+        结算单状态（运营端呈现，按结算单自身互斥推导）：
+
+        - `PENDING` 待出款（含已装进出款文件、文件还没被下载的，以及文件已下载但本张还没过账的；接口打款退回或召回成功后回到本状态）
+        - `PAYING` 出款中（本张已出款，所在出款文件还没标记已付款；或接口打款已受理还没交银行、召回中）
+        - `PAID` 已付款（本张已出款且所在出款文件已标记已付款，接口打款已交银行且不在召回中，或 0 元结算单）
     SettlementBatchPendingStage:
       type: string
       enum:
         - AWAITING_FILE
         - FILED
         - DISPUTED
-      description: 待出款结算单的细分，三类互斥：`AWAITING_FILE` 还没装进出款文件、不在争议中 · `FILED` 已装进出款文件、本张还没过账 · `DISPUTED` 争议中（都还没装进出款文件）。
+        - SUBMITTING
+        - NEEDS_VERIFICATION
+      description: |
+        待出款结算单的细分，五类互斥，按下列次序判，前面命中的不再往后看：
+
+        - `DISPUTED` 争议中（都还没装进出款文件）
+        - `FILED` 已装进出款文件、本张还没过账
+        - `SUBMITTING` 已提交接口出款、还没有结果
+        - `NEEDS_VERIFICATION` 接口打款结果不明、未受理、已召回或已退回，还没放回
+        - `AWAITING_FILE` 其余：还没装进出款文件，含等待提交接口出款的
     PayoutBlocker:
       type: string
       enum:
@@ -3816,7 +4111,7 @@ components:
         - ACCOUNT_INVALID
         - CHANNEL_SUB_MERCHANT_ID_INVALID
       description: |
-        结算单没装进出款文件的原因：
+        结算单没装进出款文件、或不能提交接口出款的原因：
 
         - `SETTLEMENT_PAUSED` 商户结算已暂停
         - `MERCHANT_FROZEN` 商户已冻结
@@ -3824,7 +4119,7 @@ components:
         - `COMPLIANCE_BLOCKED` 商户合规结论为拦截
         - `MERCHANT_IN_DISPUTE` 商户有争议中的结算单（不一定是这一张）
         - `NO_SETTLEMENT_ACCOUNT` 商户没有生效的结算账户
-        - `ACCOUNT_INVALID` 商户当前生效的结算账户不满足出款文件格式的要求
+        - `ACCOUNT_INVALID` 商户当前生效的结算账户不满足出款文件格式的要求；接口出款只收加拿大本地账户
         - `CHANNEL_SUB_MERCHANT_ID_INVALID` 由渠道方出款，商户在该通道未解绑的签约里的子商户号不是恰好一个（一个都没有，或有几个不同的）；要改的是服务开通里的子商户号，不是结算账户
     PayoutFileFormat:
       type: string
@@ -4607,7 +4902,7 @@ components:
           minimum: 0
           description: 退款明细条数。
         settledAt:
-          description: 出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，0 元结算单为建批的时刻；待出款时不返回本键。
+          description: 出款结果时刻：所在出款文件首次下载（渠道方执行为首次投递成功）的时刻，接口出款为打款受理的时刻，0 元结算单为建批的时刻；待出款时不返回本键。
           allOf:
             - $ref: '#/components/schemas/Timestamp'
         payoutFileId:
@@ -4616,7 +4911,7 @@ components:
           maxLength: 32
           description: 所在出款文件；还没装进出款文件或是 0 元结算单时不返回本键。
         payoutAccount:
-          description: 打入账户。已装进出款文件的，是装进那一刻该商户生效的结算账户，之后不随商户换账户而变；待出款、还没装进出款文件的，是该商户当前生效的结算账户，装进文件时以当时生效的为准。商户没有生效的结算账户，或是 0 元结算单时不返回本键。
+          description: 打入账户。已装进出款文件或提交过接口出款的，是装进文件或提交时记下的结算账户，之后不随商户换账户而变；其余待出款的，是该商户当前生效的结算账户，装进文件或提交时以当时生效的为准。商户没有生效的结算账户，或是 0 元结算单时不返回本键。
           allOf:
             - $ref: '#/components/schemas/SettlementPayoutAccount'
         disputeReason:
@@ -4627,9 +4922,296 @@ components:
         payoutBlockers:
           type: array
           minItems: 1
-          description: 还没装进出款文件的原因：待出款、还没装进出款文件、且下一次生成出款文件时按现在的情况会跳过它的结算单返回，命中几种给几种，按枚举所列次序；没有原因，或已装进出款文件、已出款的不返回本键。按查询时的情况现算。
+          description: 还没装进出款文件、或不能提交接口出款的原因：待出款、还没装进出款文件、且按现在的情况下一次生成出款文件会跳过它（走接口出款的为不能提交）的结算单返回，命中几种给几种，按枚举所列次序；没有原因，或已装进出款文件、接口打款还没放回、已出款的不返回本键。按查询时的情况现算。
           items:
             $ref: '#/components/schemas/PayoutBlocker'
+        payoutTransfer:
+          description: 接口打款；没提交过接口出款时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/SettlementBatchPayoutTransfer'
+    PayoutTransferStatus:
+      type: string
+      enum:
+        - PENDING_SEND
+        - SENDING
+        - UNKNOWN
+        - DECLINED
+        - ACCEPTED
+        - RECALLING
+        - RECALLED
+        - RETURNED
+      description: |
+        接口打款状态：
+
+        - `PENDING_SEND` 待发送
+        - `SENDING` 发送中
+        - `UNKNOWN` 结果不明
+        - `DECLINED` 未受理
+        - `ACCEPTED` 已受理
+        - `RECALLING` 召回中
+        - `RECALLED` 已召回
+        - `RETURNED` 已退回
+    SettlementBatchPayoutTransfer:
+      type: object
+      additionalProperties: false
+      description: 结算单的接口打款。
+      required:
+        - transferStatus
+        - attemptCount
+        - submittedAt
+      properties:
+        transferStatus:
+          $ref: '#/components/schemas/PayoutTransferStatus'
+        attemptCount:
+          type: integer
+          minimum: 1
+          description: 这张结算单累计提交次数。
+        submittedAt:
+          description: 最近一次提交时刻。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        payoutReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 出款流水号；没受理过时不返回本键。
+        failureCode:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 拒绝或退回代码；没有时不返回本键。
+        failureMessage:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 拒绝、退回或结果不明的说明；没有时不返回本键。
+        recallReason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 召回原因；没召回过时不返回本键。
+        acceptedAt:
+          description: 确认受理的时刻；没受理过时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        bankSubmittedAt:
+          description: 查到已交银行的时刻；还没交银行时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        returnedAt:
+          description: 确认退回或召回成功的时刻；没退回时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        releasedAt:
+          description: 放回时刻；没放回、或放回后又提交时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+    PayoutTransferOverview:
+      type: object
+      additionalProperties: false
+      description: 接口出款概况。
+      required:
+        - enabled
+        - connected
+        - cutoffPassed
+        - lastSyncFailed
+        - needsVerification
+      properties:
+        enabled:
+          type: boolean
+          description: 接口出款的提交、同步与余额要不要显示：加元默认平台出款格式是接口出款，或还有提交过接口、仍待出款的结算单。
+        connected:
+          type: boolean
+          description: 接口是否已连接。
+        cutoffPassed:
+          type: boolean
+          description: 是否已过截单时刻。
+        lastSyncFailed:
+          type: boolean
+          description: 上次同步是否失败。
+        availableBalance:
+          description: 接口出款账户的可用余额；未连接或没取到时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        cutoffTime:
+          type: string
+          pattern: ^([01]\d|2[0-3]):[0-5]\d$
+          description: 截单时刻 `HH:mm`（平台运营时区）；没配置不返回本键。
+        lastSyncedAt:
+          description: 上次同步成功的时刻；没有时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+        needsVerification:
+          type: object
+          additionalProperties: false
+          description: 本人数据范围内待核实的结算单合计。
+          required:
+            - batchCount
+            - payoutAmount
+          properties:
+            batchCount:
+              type: integer
+              minimum: 0
+              description: 结算单张数。
+            payoutAmount:
+              description: 出款额合计（加元）。
+              allOf:
+                - $ref: '#/components/schemas/Money'
+    SubmittableSettlementBatches:
+      type: object
+      additionalProperties: false
+      description: 现在能提交接口出款的结算单。
+      required:
+        - items
+        - totalAmount
+      properties:
+        items:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - batchId
+              - payoutAmount
+            properties:
+              batchId:
+                type: string
+                minLength: 1
+                maxLength: 32
+                description: 结算单号。
+              payoutAmount:
+                description: 出款额。
+                allOf:
+                  - $ref: '#/components/schemas/Money'
+        totalAmount:
+          description: '`items` 的出款额合计（加元）。'
+          allOf:
+            - $ref: '#/components/schemas/Money'
+    PayoutTransferBatchSelection:
+      type: object
+      additionalProperties: false
+      description: '`submitPayoutTransfers` 请求。'
+      required:
+        - batchIds
+      properties:
+        batchIds:
+          type: array
+          minItems: 1
+          maxItems: 2000
+          description: 结算单号。
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
+    PayoutTransferSubmissionResult:
+      type: object
+      additionalProperties: false
+      description: 提交接口出款的结果。
+      required:
+        - submittedCount
+        - totalAmount
+        - skipped
+      properties:
+        submittedCount:
+          type: integer
+          minimum: 0
+          description: 本次提交的结算单张数；全部被跳过时为 0。
+        totalAmount:
+          description: 本次提交的出款额合计（加元）。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        skipped:
+          type: array
+          description: 跳过的结算单。
+          items:
+            $ref: '#/components/schemas/SkippedSettlementBatch'
+    SkippedSettlementBatch:
+      type: object
+      additionalProperties: false
+      description: 一张跳过不提交的结算单。
+      required:
+        - batchId
+      properties:
+        batchId:
+          type: string
+          minLength: 1
+          maxLength: 32
+          description: 结算单号。
+        blockers:
+          type: array
+          minItems: 1
+          description: 命中的全部原因；不返回本键 = 这张单现在不走接口出款（不存在、已出款、已装入出款文件、打款未了结、币种或商户组不走接口）。
+          items:
+            $ref: '#/components/schemas/PayoutBlocker'
+    PayoutRecallRequest:
+      type: object
+      additionalProperties: false
+      description: '`recallPayoutTransfer` 请求。'
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 召回原因。
+    PayoutRecallOutcome:
+      type: object
+      additionalProperties: false
+      description: '`recallPayoutTransfer` 响应。'
+      required:
+        - transferStatus
+      properties:
+        transferStatus:
+          description: 本次召回后的打款状态：`RECALLED` 已撤销，`RECALLING` 需人工追款。
+          allOf:
+            - $ref: '#/components/schemas/PayoutTransferStatus'
+    PayoutRecallResult:
+      type: object
+      additionalProperties: false
+      description: '`recordPayoutRecallResult` 请求。'
+      required:
+        - result
+        - payoutReference
+      properties:
+        result:
+          type: string
+          enum:
+            - RETURNED
+            - NOT_RECOVERED
+          description: 追款结果：`RETURNED` 款已退回，`NOT_RECOVERED` 追不回。
+        payoutReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 所登记的那笔打款的出款流水号，须是当前打款的。
+        receiptReference:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 到账流水号；`RETURNED` 时必填。
+        receivedAmount:
+          description: 到账金额，须等于出款额；`RETURNED` 时必填。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 说明；`NOT_RECOVERED` 时必填。
+    PayoutReleaseRequest:
+      type: object
+      additionalProperties: false
+      description: '`releasePayoutTransfer` 请求。'
+      required:
+        - note
+      properties:
+        note:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: 放回说明。
     SettlementBatchDisputeWrite:
       type: object
       additionalProperties: false
@@ -4697,6 +5279,16 @@ components:
         - PAYOUT_FILE_MARKED_PAID
         - DISPUTED
         - DISPUTE_RESOLVED
+        - PAYOUT_SUBMITTED
+        - PAYOUT_ACCEPTED
+        - PAYOUT_DECLINED
+        - PAYOUT_UNKNOWN
+        - PAYOUT_BANK_SUBMITTED
+        - PAYOUT_RECALL_REQUESTED
+        - PAYOUT_RECALLED
+        - PAYOUT_RECALL_FAILED
+        - PAYOUT_RETURNED
+        - PAYOUT_RELEASED
       description: |
         结算单处理流水的一步：
 
@@ -4706,6 +5298,18 @@ components:
         - `PAYOUT_FILE_MARKED_PAID` 所在出款文件标记已付款
         - `DISPUTED` 标记争议，或改争议原因
         - `DISPUTE_RESOLVED` 解除争议
+        - `PAYOUT_SUBMITTED` 提交接口出款
+        - `PAYOUT_ACCEPTED` 接口打款已受理
+        - `PAYOUT_DECLINED` 接口打款未受理
+        - `PAYOUT_UNKNOWN` 接口打款结果不明
+        - `PAYOUT_BANK_SUBMITTED` 接口打款已交银行
+        - `PAYOUT_RECALL_REQUESTED` 发起召回
+        - `PAYOUT_RECALLED` 接口打款已召回
+        - `PAYOUT_RECALL_FAILED` 登记追不回
+        - `PAYOUT_RETURNED` 接口打款已退回
+        - `PAYOUT_RELEASED` 放回（标争议时随带的放回不单列）
+
+        `PAYOUT_DECLINED` 与 `PAYOUT_UNKNOWN` 只在打款当前仍是该结果时列出，时刻取发送时刻。
     SettlementBatchEvent:
       type: object
       additionalProperties: false
@@ -4728,7 +5332,7 @@ components:
           type: string
           minLength: 1
           maxLength: 500
-          description: '`DISPUTED` 为争议原因，`DISPUTE_RESOLVED` 为解除说明；其余不返回本键。'
+          description: '`DISPUTED` 为争议原因，`DISPUTE_RESOLVED` 为解除说明；`PAYOUT_DECLINED` / `PAYOUT_UNKNOWN` / `PAYOUT_RETURNED` 为拒绝、结果不明、退回的说明，`PAYOUT_RECALL_REQUESTED` 为召回原因，`PAYOUT_RELEASED` 为放回说明，`PAYOUT_RECALLED` / `PAYOUT_RECALL_FAILED` 为登记召回结果时填的说明；没有内容的不返回本键。'
     SettlementBatchDetail:
       description: 结算单详情：列表行的字段，加收款额与退款额、月结手续费、商户法定名称、打入账户详情、所在出款文件与处理流水。
       allOf:
@@ -4776,7 +5380,7 @@ components:
                 - $ref: '#/components/schemas/SettlementBatchPayoutFile'
             events:
               type: array
-              description: 处理流水，按时刻从早到晚；标记与解除争议的记录在操作后稍有延迟才出现。
+              description: 处理流水，按时刻从早到晚；标记与解除争议、接口出款各项操作的记录在操作后稍有延迟才出现。
               items:
                 $ref: '#/components/schemas/SettlementBatchEvent'
     SettlementLineType:
@@ -5309,9 +5913,9 @@ components:
         batchCount:
           type: integer
           minimum: 1
-          description: 该商户当天出款额大于 0 的结算单张数，不含 0 元结算单。
+          description: 该商户当天出款额大于 0 的结算单张数，不含 0 元结算单，也不含走接口出款、还没受理过的结算单。
         payoutAmount:
-          description: 该商户当天的出款额合计，结算币种。
+          description: 该商户当天的出款额合计，结算币种；走接口出款、还没受理过的结算单不算。
           allOf:
             - $ref: '#/components/schemas/Money'
     MerchantReconFile:
