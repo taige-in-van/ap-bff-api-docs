@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 清算结算 — 前端契约面
-  version: 2.23.0
+  version: 2.24.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -5355,6 +5355,7 @@ components:
         - PAYOUT_RECALL_FAILED
         - PAYOUT_RETURNED
         - PAYOUT_RELEASED
+        - MERCHANT_NOTIFIED
       description: |
         结算单处理流水的一步：
 
@@ -5374,8 +5375,11 @@ components:
         - `PAYOUT_RECALL_FAILED` 登记追不回
         - `PAYOUT_RETURNED` 接口打款已退回
         - `PAYOUT_RELEASED` 放回（标争议时随带的放回不单列）
+        - `MERCHANT_NOTIFIED` 已通知商户
 
         `PAYOUT_DECLINED` 与 `PAYOUT_UNKNOWN` 的时刻取发送时刻，结算单再次提交后仍列出；没再提交而后来查到新结果的，只列新结果。
+
+        `MERCHANT_NOTIFIED` 的时刻取列有本单的清算报告第一次成功发给商户的时刻；只列一次，还没发成的不列。按通知投递记录取：记录过了保留期清理后不再列；首次发送的记录已清理、补发的还在时，取补发的时刻。
     SettlementBatchEvent:
       type: object
       additionalProperties: false
@@ -5397,8 +5401,18 @@ components:
         note:
           type: string
           minLength: 1
-          maxLength: 500
-          description: '`DISPUTED` 为争议原因，`DISPUTE_RESOLVED` 为解除说明；`PAYOUT_DECLINED` / `PAYOUT_UNKNOWN` / `PAYOUT_RETURNED` 为拒绝、结果不明、退回的说明，`PAYOUT_RECALL_REQUESTED` 为召回原因，`PAYOUT_RELEASED` 为放回说明，`PAYOUT_RECALLED` / `PAYOUT_RECALL_FAILED` 为登记召回结果时填的说明；没有内容的不返回本键。'
+          maxLength: 600
+          description: |
+            这一步的说明；没有内容的不返回本键：
+
+            - `DISPUTED` 争议原因
+            - `DISPUTE_RESOLVED` 解除说明
+            - `PAYOUT_ACCEPTED` 那一次受理的出款流水号
+            - `PAYOUT_DECLINED` / `PAYOUT_UNKNOWN` 拒绝、结果不明的说明
+            - `PAYOUT_RETURNED` 退回代码与退回说明，用「 · 」连接，只有一个时给那一个
+            - `PAYOUT_RECALL_REQUESTED` 召回原因
+            - `PAYOUT_RELEASED` 放回说明
+            - `PAYOUT_RECALLED` / `PAYOUT_RECALL_FAILED` 登记召回结果时填的说明
     SettlementBatchDetail:
       description: 结算单详情：列表行的字段，加收款额与退款额、月结手续费、商户法定名称、打入账户详情、所在出款文件与处理流水。
       allOf:
