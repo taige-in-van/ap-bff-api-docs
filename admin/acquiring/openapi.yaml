@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 通道进件与产品配置 — 前端契约面
-  version: 2.31.0
+  version: 2.32.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -168,7 +168,8 @@ paths:
         - `308410` 所选通道不能签给该商户（结算币种不符、与已有签约的出款方式不一致，或通道未就绪）。
         - `308406` 填的比例费率超过平台上限，`context.capPercentage` 是当时的上限（小数）。
         - `308419` 填的子商户号与同一通道商户号下该商户其他签约已有的子商户号不同；签约不建。
-        - 字段格式不对、比例不大于 0 或小数超过 4 位、支付方式是信用卡（走 `connectMerchantCardAcquirer`），或给子商户号按规则生成、不需要子商户号的通道填了子商户号 → `400`，`details` 定位字段。
+        - `308402` 所选通道需要商户令牌，填了子商户号，而同一通道商户号下该商户其他签约与本次请求都没有令牌；签约不建。
+        - 字段格式不对、比例不大于 0 或小数超过 4 位、支付方式是信用卡（走 `connectMerchantCardAcquirer`），给子商户号按规则生成、不需要子商户号的通道填了子商户号，或给不需要令牌的通道填了令牌 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
         - $ref: '#/components/parameters/IdempotencyKey'
@@ -195,6 +196,7 @@ paths:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes:
         - 308201
+        - 308402
         - 308403
         - 308406
         - 308410
@@ -208,13 +210,14 @@ paths:
         - channels
       operationId: updateMerchantChannelContract
       x-required-privilege: chcfg:channel:manage
-      summary: 改签约（启停、随场景整组开关、子商户号、MCC、银联 Express）
+      summary: 改签约（启停、随场景整组开关、子商户号、令牌、MCC、银联 Express）
       description: |
         只提交要改的字段，并带上读到的 `updatedAt`；一次提交全部生效或全部不生效。
 
         - `enabled`：单独启停这份签约，同时清掉它的 `enabledBeforeSceneClose`。
         - `sceneOpen`：整组关掉或打开门店、网站场景时，对该场景的每份签约各提交一次，只能单独带（连同 `updatedAt`）。`false` = 把此刻是否启用记进 `enabledBeforeSceneClose` 并停用，已有记录的按此刻重记；`true` = 按记录恢复并清掉记录，没有记录的不变。
         - `subMerchantId`：同一通道商户号下该商户的其他签约共用子商户号，一并写入。由空录入为有值，这些签约随之启用并清掉记录（本次同时带了 `enabled` 的，这份签约按带的值；其余的，场景整组关着，即按本次写之前的签约看，有记录、且该场景没有一份签约启用着，不启用、只把记录改为 `true`）；已有子商户号再改值不改启停；`null` = 清空，这些签约随之停用，有记录的把记录改为 `false`。
+        - `channelMerchantToken`：同一通道商户号下该商户的其他签约一并写入，只能替换、不能清空；单独写它不改启停。
         - `mcc`：`null` = 清空。
         - `expressPayEnabled`：只改本签约；签约未启用时开关值保留但不生效。
 
@@ -223,9 +226,9 @@ paths:
         **什么时候拒绝**：
 
         - `308401` 签约在你读取后已被他人改过，签约不变。
-        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用，也不能按记录恢复为启用。
+        - `308402` 该签约的通道需要报备、子商户号尚未就位，不能启用，也不能按记录恢复为启用；或通道需要商户令牌、还没录令牌，本次录了子商户号而没带令牌。
         - `308410` 要启用（含按记录恢复为启用），而该签约的出款方式与该商户其他已启用签约不一致。
-        - `sceneOpen` 与其他要改的字段同时带、或用在信用卡签约上，非银联在线签约带了 `expressPayEnabled`、不需要报备的通道上的签约带了 `subMerchantId`、字段格式不对 → `400`，`details` 定位字段。
+        - `sceneOpen` 与其他要改的字段同时带、或用在信用卡签约上，不返回 `expressPayEnabled` 的签约带了它、不需要报备的通道上的签约带了 `subMerchantId`、不需要令牌的通道上的签约带了 `channelMerchantToken`、字段格式不对 → `400`，`details` 定位字段。
       parameters:
         - $ref: '#/components/parameters/CsrfToken'
       requestBody:
@@ -3552,7 +3555,7 @@ components:
           description: 该签约的通道是否要报备才能拿到子商户号；为是且没有子商户号时，待报备成功或录入子商户号后才能启用。
         expressPayEnabled:
           type: boolean
-          description: 银联 Express 开关；只银联在线签约返回本键。
+          description: 银联 Express 开关；只签在银联直连的银联在线签约返回本键。
         subApps:
           type: array
           description: 已登记的线上平台标识；没有为空数组。
@@ -3609,7 +3612,7 @@ components:
         channels:
           type: array
           minItems: 1
-          description: 可选的通道，已剔除被其他通道接替的；只有一条时直接用它，不必让人选。
+          description: 能签给该商户的通道，已剔除被其他通道接替的；只有一条时直接用它，不必让人选。
           items:
             $ref: '#/components/schemas/SignableChannel'
         standardRate:
@@ -3652,6 +3655,11 @@ components:
           minLength: 1
           maxLength: 64
           description: 子商户号；只有需要报备的通道可传，不传 = 待报备回写。同一通道商户号下该商户其他签约已有子商户号的须与之相同，都没有的一并写入。
+        channelMerchantToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+          description: 商户在该通道的令牌；只有需要它的通道可传，返回里不带。
         mcc:
           $ref: '#/components/schemas/Mcc'
           description: MCC；不传 = 不设。
@@ -3691,6 +3699,11 @@ components:
           minLength: 1
           maxLength: 64
           description: 子商户号；只有需要报备的通道上的签约可传，`null` = 清空，签约随之停用。
+        channelMerchantToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+          description: 商户在该通道的令牌；只有需要它的通道可传，返回里不带。
         mcc:
           oneOf:
             - $ref: '#/components/schemas/Mcc'
@@ -3698,7 +3711,7 @@ components:
           description: MCC；`null` = 清空。
         expressPayEnabled:
           type: boolean
-          description: 银联 Express 开关；只银联在线签约可带。
+          description: 银联 Express 开关；只返回本键的签约可带。
         updatedAt:
           $ref: '#/components/schemas/Timestamp'
           description: 读到的 `updatedAt`，原样带回（含微秒）。
@@ -4337,6 +4350,7 @@ components:
       required:
         - name
         - price
+        - soldQuantity
       properties:
         name:
           type: string
