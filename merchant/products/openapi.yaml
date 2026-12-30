@@ -994,7 +994,7 @@ paths:
       description: |
         部分更新：没带的字段不变。只带 `enabled` 即启停；`bannerFileId: null` 移除 Banner。内容段只能带与链接类型一致的那个（`giftcard` / `product` / `ticket`），否则 `400`；不收 `fulfillmentMode`。
 
-        - 条目（商品 / 票档 / 面值档）的改、增、下架看各项 `itemId`。`quantityLimit` 不能低于该项的 `committedQuantity`，否则 `409`·`208031`（`details` 指到出错那一项的上限字段，`context.committedQuantity` 是该项的下界；只报第一处）。
+        - 条目（商品 / 票档 / 面值档）的改、增、下架看各项 `itemId`。`quantityLimit` 改动后的值不能低于该项的 `committedQuantity`，否则 `409`·`208031`（`details` 指到出错那一项的上限字段，`context.committedQuantity` 是该项的下界；只报第一处）；原样带回现值不受此限。
         - 标价币种创建后不可改：`currency` 可不传，传了须等于链接当前的标价币种（相同即无变化），不同 → `400`；只给内容段时各项金额币种须等于链接当前的标价币种，否则 `400`。
         - 支付方式与采集项的校验同 `createProductLink`（`208007` / `208030`）。已选着、后来停用的项可以原样带回，但带了 `checkoutOptions` 时整组里至少要有一项已开通，否则 → `409`·`208007`。
         - 礼卡：切换 `enabled` 会让该活动的限购计数重新开始。
@@ -2122,7 +2122,7 @@ components:
             - integer
             - 'null'
           minimum: 0
-          description: 销售数量上限，仅兑换券模式；`null` = 不限。不能低于 `committedQuantity`（`409`·`208031`），改成不限永远可以。
+          description: 销售数量上限，仅兑换券模式；`null` = 不限。改动后的值不能低于 `committedQuantity`（`409`·`208031`），原样带回现值不受此限，改成不限永远可以。
         stock:
           type: integer
           minimum: 0
@@ -2309,7 +2309,7 @@ components:
             - integer
             - 'null'
           minimum: 0
-          description: 库存；`null` = 不限。不能低于 `committedQuantity`（`409`·`208031`），改成不限永远可以。
+          description: 库存；`null` = 不限。改动后的值不能低于 `committedQuantity`（`409`·`208031`），原样带回现值不受此限，改成不限永远可以。
         committedQuantity:
           $ref: '#/components/schemas/SalesItemCommittedQuantity'
     ProductItemRead:
@@ -2374,7 +2374,7 @@ components:
             - integer
             - 'null'
           minimum: 0
-          description: 该票档的容量；`null` = 不限。不能低于 `committedQuantity`（`409`·`208031`），改成不限永远可以。
+          description: 该票档的容量；`null` = 不限。改动后的值不能低于 `committedQuantity`（`409`·`208031`），原样带回现值不受此限，改成不限永远可以。
         committedQuantity:
           $ref: '#/components/schemas/SalesItemCommittedQuantity'
         saleWindow:

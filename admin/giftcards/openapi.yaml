@@ -353,7 +353,7 @@ paths:
         - `308411` 带了 `wechat`、`alipay` 以外的支付方式，新加的支付方式该商户未开通或不支持标价币种，或带了 `checkoutOptions` 时整组里没有一项已开通。
         - `308412` 采集项缺了必填项，或自撰标题以 `sys:` 开头、去首尾空格后重复。
         - `308414` 活动在你读取后已被删除。
-        - `400`·`904001`（`details` 指到字段）：`itemId` 不是本活动未下架的面值档；`quantityLimit` 低于该项 `committedQuantity`（另带 `context.committedQuantity`，只报第一处）；`currency` 与活动当前的标价币种不同，或面值档的金额币种与之不一致；`campaignEndDate` 早于商户当地今天（没带即不校验）；只改开始日期或截止日其中一个，与已存的另一个比出现开始晚于截止。
+        - `400`·`904001`（`details` 指到字段）：`itemId` 不是本活动未下架的面值档；`quantityLimit` 改动后的值低于该项 `committedQuantity`（另带 `context.committedQuantity`，只报第一处；原样带回现值不受此限）；`currency` 与活动当前的标价币种不同，或面值档的金额币种与之不一致；`campaignEndDate` 早于商户当地今天（没带即不校验）；只改开始日期或截止日其中一个，与已存的另一个比出现开始晚于截止。
         - `400` `bonusTerms` 为 `custom` 却没给 `bonusNotes`、折扣额不小于标价、请求里同时给了开始日期与截止日且开始晚于截止，以及项数或长度超限。
         - `404` 活动不存在、不属于路径里的商户、不是礼卡，或商户在数据可见范围外。
 
@@ -4079,7 +4079,7 @@ components:
             - integer
             - 'null'
           minimum: 0
-          description: 销售数量上限，仅兑换券模式；`null` = 不限。不能低于 `committedQuantity`。
+          description: 销售数量上限，仅兑换券模式；`null` = 不限。改动后的值不能低于 `committedQuantity`，原样带回现值不受此限。
         committedQuantity:
           type: integer
           minimum: 0
