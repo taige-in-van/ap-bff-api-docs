@@ -1,13 +1,13 @@
 openapi: 3.1.0
 info:
   title: 商户后台 资金 — 前端契约面
-  version: 2.4.1
+  version: 2.5.0
   contact:
     name: 商户后台 BFF
   description: |
     商户后台 React SPA 消费的资金契约：账户余额与退款准备金的充值、取回，结算单与逐笔结算明细，月对账单。
 
-    **金额**：最小币种单位整数加币种，都是商户的结算币种；导出一张结算单的文件里，明细的标价金额与小费是标价币种。
+    **金额**：最小币种单位整数加币种，都是商户的结算币种；结算单导出文件里，逐笔明细的标价金额与小费是标价币种。
 
     **幂等口径**：两个资金动作（准备金充值、取回）必带 `Idempotency-Key`，同键同内容重发返回首次结果，不会划两次。发验证码不挂幂等键。
 servers:
@@ -309,12 +309,16 @@ paths:
       x-required-privilege: orders:settlement:view
       summary: 导出结算单列表（xlsx）
       description: |
-        按当前筛选、搜索与排序导出结算单 Excel，同步返回文件流。每张结算单一行，列与列表行的字段相同，另加一列商户名；末尾一行合计。
+        按当前筛选、搜索与排序导出结算单 Excel，同步返回文件流。一个工作表是结算单，每张一行，列与列表行的字段相同，另加一列商户名，末尾一行合计。
+
+        另一个工作表是这些结算单的全部逐笔明细，列与设备列的留空规则同 `exportSettlementDetails` 的明细，另加结算单号。明细行数超过单个工作表容量时分成多个工作表。
+
+        起止日期必填，按结算日；跨度不超过 90 天（含首尾），超出与缺日期同样回参数错误。
 
         服务端生成文件有时限，短于页面等文件下载的时长：时限内没写完就放弃这次导出、不出文件，也不在后台接着写，回 `500`、`code` 为 `905001`；缩小日期范围或增加筛选条件后重试。
       parameters:
-        - $ref: '#/components/parameters/SettlementFrom'
-        - $ref: '#/components/parameters/SettlementTo'
+        - $ref: '#/components/parameters/SettlementExportFrom'
+        - $ref: '#/components/parameters/SettlementExportTo'
         - $ref: '#/components/parameters/SettlementStatusFilter'
         - $ref: '#/components/parameters/SettlementKeyword'
         - $ref: '#/components/parameters/SettlementSortField'
@@ -649,6 +653,20 @@ components:
       schema:
         $ref: '#/components/schemas/LocalDate'
       description: 结算日的截止日期（含当日）。不传即不设上界。
+    SettlementExportFrom:
+      name: from
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/LocalDate'
+      description: 结算日的起始日期（含当日）。与 `to` 成对必填，起止跨度不超过 90 天（含首尾）。
+    SettlementExportTo:
+      name: to
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/LocalDate'
+      description: 结算日的截止日期（含当日）。与 `from` 成对必填，起止跨度不超过 90 天（含首尾）。
     SettlementStatusFilter:
       name: status
       in: query
