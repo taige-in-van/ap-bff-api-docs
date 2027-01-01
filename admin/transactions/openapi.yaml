@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.11.0
+  version: 2.12.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -57,6 +57,7 @@ paths:
         - $ref: '#/components/parameters/SortOrder'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/KnownTotal'
       responses:
         '200':
           description: OK
@@ -382,6 +383,7 @@ paths:
         - $ref: '#/components/parameters/PaymentSourceFilter'
         - $ref: '#/components/parameters/PageNum'
         - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/KnownTotal'
       responses:
         '200':
           description: OK
@@ -854,7 +856,7 @@ components:
       name: keyword
       in: query
       required: false
-      description: 完整的订单编号（平台订单号）、商户订单号或通道流水号命中时，只取命中的订单，不受 `from` / `to` 限制，其余筛选照常。没有命中时，在 `from` / `to` 区间内按订单编号、商户订单号、通道流水号、商户码、商户名模糊匹配；是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时另按行上的 `amount` 精确匹配，不分币种。
+      description: 完整的订单编号（平台订单号）、商户订单号或通道流水号命中的订单，不受 `from` / `to` 限制；关键词是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时，`from` / `to` 区间内行上的 `amount` 与它相等的订单也算命中，不分币种。有命中时只取命中的订单，其余筛选照常；一条都没有命中时，在 `from` / `to` 区间内按订单编号、商户订单号、通道流水号、商户码、商户名模糊匹配。
       schema:
         type: string
         minLength: 1
@@ -958,6 +960,19 @@ components:
         type: array
         items:
           $ref: '#/components/schemas/RefundFailureReason'
+    KnownTotal:
+      name: knownTotal
+      in: query
+      required: false
+      description: |
+        上一次同条件查询返回的 `total`，翻页时带上。带了就不重新计数，响应的 `total` 原样返回这个数；不带照常计数。
+
+        只在同一组筛选与关键词下翻页时带；换筛选、换关键词、刷新、回到第 1 页都不带。靠后的页从另一头取，跳过多少行由总数算出，总数与当前筛选对不上会取到错的页。
+
+        翻页期间有记录进来或离开当前筛选，相邻两页之间可能漏或重复几行，不超过期间变化的条数；回到第 1 页即恢复。
+      schema:
+        type: integer
+        minimum: 0
     SortOrder:
       name: sortOrder
       in: query
