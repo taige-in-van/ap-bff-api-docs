@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 管理后台 交易与退款 — 前端契约面
-  version: 2.12.0
+  version: 2.15.0
   contact:
     name: 管理后台 BFF
   description: |
@@ -16,7 +16,7 @@ security:
 tags:
   - name: payments
     x-displayName: 交易
-    description: 跨商户的支付订单：列表、即时合计、详情与导出。
+    description: 跨商户的支付订单：列表、页头合计与计数、详情与导出。
   - name: refunds
     x-displayName: 退款单
     description: 跨商户的退款单：列表、详情与导出。
@@ -40,11 +40,11 @@ paths:
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
         - 持 `txadm:payment:view`。
-        - 带 `merchantId`（只查一个商户，即商户详情订单页签）且持 `mops:merchant:view`。
+        - 只带一个 `merchantId`（即商户详情订单页签）且持 `mops:merchant:view`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
-        - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/PaymentMerchantFilter'
         - $ref: '#/components/parameters/PartnerFilter'
         - $ref: '#/components/parameters/PaymentKeyword'
         - $ref: '#/components/parameters/PaymentStatusFilter'
@@ -108,6 +108,7 @@ paths:
                     product: invoice
                     channelTradeType: WEB
                     createdAt: '2026-07-19T02:40:00Z'
+                    confirmedAt: '2026-07-19T02:40:05Z'
                     hasReviewingRefund: true
                     preauthOrder: false
                     settlementHoldActive: false
@@ -128,6 +129,7 @@ paths:
                     source: product_link
                     product: product_code
                     createdAt: '2026-07-19T01:05:00Z'
+                    confirmedAt: '2026-07-19T01:05:00Z'
                     hasReviewingRefund: false
                     preauthOrder: false
                     settlementHoldActive: false
@@ -140,28 +142,26 @@ paths:
         - payments
       operationId: getPaymentSummary
       x-required-privilege: session
-      summary: 交易列表即时合计（按结算币种分组）
+      summary: 订单页页头合计（按结算币种分组）
       description: |
-        与 `listPayments` 用同一组筛选参数、基于同一批订单的合计，按结算币种每个币种一组，一个结算币种只要有命中订单就有一组；没有命中的订单时 `items` 为空数组。
+        所选日期内的交易金额、退款金额、净交易额与退款笔数，按结算币种每个币种一组；与运营首页同一口径。没有数据时 `items` 为空数组。
 
-        金额三项（`grossSales`、`refundAmount`、`netSales`）与 `transactions` 只算 `PAID` / `PARTIALLY_REFUNDED` / `REFUNDED` / `PREAUTH_HOLDING` 四种状态；结算额待定的笔计入笔数、不计入金额合计。`refundAmount` 是这批订单至今已退的金额，不按退款发生日。`orders` 计命中的全部订单；`refundedOrders` 计 `PARTIALLY_REFUNDED` 与 `REFUNDED`；`failedOrders` 计 `FAILED`。
+        日期按平台运营日：收款按支付成功的日期，退款按通道受理成功的日期，受理后失败的按扣回的日期。
+
+        不带 `merchantId` 时含当前用户看不到的 KA 商户；带了就只算其中当前用户看得到的商户。
 
         **谁能调**（满足其一，否则 `403`·`906003`）：
 
         - 持 `txadm:payment:view`。
-        - 带 `merchantId`（只查一个商户，即商户详情订单页签）且持 `mops:merchant:view`。
+        - 只带一个 `merchantId`（即商户详情订单页签）且持 `mops:merchant:view`。
       parameters:
         - $ref: '#/components/parameters/FromDate'
         - $ref: '#/components/parameters/ToDate'
-        - $ref: '#/components/parameters/MerchantFilter'
+        - $ref: '#/components/parameters/PaymentMerchantFilter'
         - $ref: '#/components/parameters/PartnerFilter'
-        - $ref: '#/components/parameters/PaymentKeyword'
-        - $ref: '#/components/parameters/PaymentStatusFilter'
-        - $ref: '#/components/parameters/PaymentMethodFamilyFilter'
         - $ref: '#/components/parameters/PaymentMethodFilter'
         - $ref: '#/components/parameters/PaymentSourceFilter'
         - $ref: '#/components/parameters/PreauthOrderFilter'
-        - $ref: '#/components/parameters/SettlementHoldActiveFilter'
       responses:
         '200':
           description: OK
@@ -180,10 +180,7 @@ paths:
                       $ref: '#/components/schemas/PaymentTotals'
               example:
                 items:
-                  - orders: 50
-                    transactions: 42
-                    refundedOrders: 3
-                    failedOrders: 5
+                  - refundCount: 3
                     grossSales:
                       amount: '700000'
                       currency: CAD
@@ -193,10 +190,7 @@ paths:
                     netSales:
                       amount: '688000'
                       currency: CAD
-                  - orders: 6
-                    transactions: 5
-                    refundedOrders: 0
-                    failedOrders: 1
+                  - refundCount: 0
                     grossSales:
                       amount: '86000'
                       currency: USD
@@ -206,6 +200,50 @@ paths:
                     netSales:
                       amount: '86000'
                       currency: USD
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
+  /payments/order-counts:
+    get:
+      tags:
+        - payments
+      operationId: getPaymentOrderCounts
+      x-required-privilege: txadm:payment:view
+      summary: 订单页页头计数（按结算币种分组）
+      description: |
+        所选日期内创建的订单总数与支付失败的笔数，按结算币种每个币种一组；没有订单时 `items` 为空数组。收款过程中的中间状态不计，与 `listPayments` 相同。
+
+        不带 `merchantId` 时含当前用户看不到的 KA 商户；带了就只算其中当前用户看得到的商户。
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+        - $ref: '#/components/parameters/PaymentMerchantFilter'
+        - $ref: '#/components/parameters/PartnerFilter'
+        - $ref: '#/components/parameters/PaymentMethodFilter'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    description: 每个结算币种一组，按币种码排序。
+                    items:
+                      $ref: '#/components/schemas/PaymentOrderCounts'
+              example:
+                items:
+                  - settleCurrency: CAD
+                    orders: 50
+                    failedOrders: 5
+                  - settleCurrency: USD
+                    orders: 6
+                    failedOrders: 1
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
@@ -322,6 +360,75 @@ paths:
         default:
           $ref: '#/components/responses/AdminBffDefaultError'
       x-error-codes: []
+  /payment-merchant-options:
+    get:
+      tags:
+        - payments
+      operationId: listPaymentMerchantOptions
+      x-required-privilege: txadm:payment:view
+      summary: 商户候选（按商户筛交易用）
+      description: |
+        按关键字或按商户 ID，列出当前用户看得到、激活过的商户，含已删除的，按名称排序。
+
+        `keyword` 与 `merchantId` 传且只传一个，都不传或都传 → `400`。
+
+        - 按关键字：至多 50 条，超过时只给前 50 条。
+        - 按商户 ID：看不到的、没激活过的、不存在的不返回，也不报错。
+      parameters:
+        - name: keyword
+          in: query
+          required: false
+          description: 按商户码、商户名称、法定名称包含匹配。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - name: merchantId
+          in: query
+          required: false
+          description: 按商户 ID 取，可多个，至多 50 个。
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 50
+            items:
+              $ref: '#/components/schemas/MerchantId'
+        - name: partnerId
+          in: query
+          required: false
+          description: 只列这个机构名下的商户，按商户当前的所属机构。
+          schema:
+            $ref: '#/components/schemas/PartnerId'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PaymentMerchantOption'
+              example:
+                items:
+                  - merchantId: mch_9020
+                    merchantCode: D7KQ21
+                    merchantName: Lotus Tea House
+                    settleCurrency: USD
+                  - merchantId: mch_8812
+                    merchantCode: C3BM68
+                    merchantName: Maple Coffee
+                    settleCurrency: CAD
+        default:
+          $ref: '#/components/responses/AdminBffDefaultError'
+      x-error-codes: []
   /payment-exports:
     post:
       tags:
@@ -334,7 +441,7 @@ paths:
 
         **什么时候拒绝**：
 
-        - 不带 `merchantId`（跨商户导出，即全局交易查询的导出）且不持 `txadm:payment:view` → `403`·`906003`，不出文件；带 `merchantId`（商户详情订单页签）只需本接口的权限点。
+        - 不是恰好带一个 `merchantId`（跨商户导出，即全局交易查询的导出）且不持 `txadm:payment:view` → `403`·`906003`，不出文件；恰好带一个（商户详情订单页签）只需本接口的权限点。
         - 命中行数超过导出上限 → `409`·`308503`，不出文件；`context.maxRows` 带当时的上限。
         - 日期范围缺一端、`to` 早于 `from`、跨度超过允许的最大查询窗口（最长 90 天，含起止两端）、字段格式不对 → `400`。
         - 本人一小时内的列表导出与下载次数已到上限 → `429`·`906004`，不出文件。
@@ -352,7 +459,8 @@ paths:
             example:
               from: '2026-07-01'
               to: '2026-07-19'
-              merchantId: mch_8812
+              merchantId:
+                - mch_8812
               status:
                 - PAID
                 - PARTIALLY_REFUNDED
@@ -828,7 +936,7 @@ components:
       name: from
       in: query
       required: true
-      description: 起始日期（含当日）：交易接口按订单创建日期，退款单接口按退款单创建日期。跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
+      description: 起始日期（含当日）：`getPaymentSummary` 按其说明里的平台运营日，其余交易接口按订单创建日期，退款单接口按退款单创建日期。跨度超过允许的最大查询窗口（最长 90 天，含起止两端）→ `400`。
       schema:
         $ref: '#/components/schemas/LocalDate'
     ToDate:
@@ -845,6 +953,18 @@ components:
       description: 只看这个商户（订单所属商户）。
       schema:
         $ref: '#/components/schemas/MerchantId'
+    PaymentMerchantFilter:
+      name: merchantId
+      in: query
+      required: false
+      description: 只看这些商户（订单所属商户），可多选，至多 50 家。
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 50
+        items:
+          $ref: '#/components/schemas/MerchantId'
     PartnerFilter:
       name: partnerId
       in: query
@@ -856,7 +976,7 @@ components:
       name: keyword
       in: query
       required: false
-      description: 完整的订单编号（平台订单号）、商户订单号或通道流水号命中的订单，不受 `from` / `to` 限制；关键词是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时，`from` / `to` 区间内行上的 `amount` 与它相等的订单也算命中，不分币种。有命中时只取命中的订单，其余筛选照常；一条都没有命中时，在 `from` / `to` 区间内按订单编号、商户订单号、通道流水号、商户码、商户名模糊匹配。
+      description: 完整的订单编号（平台订单号）、商户订单号或通道流水号命中的订单，不受 `from` / `to` 限制；关键词是个金额（按界面显示的单位写，可带小数点，如 `126.50`）时，`from` / `to` 区间内行上的 `amount` 与它相等的订单也算命中，不分币种。只取命中的订单，其余筛选照常；没有命中时列表为空。
       schema:
         type: string
         minLength: 1
@@ -1205,7 +1325,10 @@ components:
         to:
           $ref: '#/components/schemas/LocalDate'
         merchantId:
-          $ref: '#/components/schemas/MerchantId'
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/MerchantId'
         partnerId:
           $ref: '#/components/schemas/PartnerId'
         keyword:
@@ -1320,6 +1443,10 @@ components:
             - $ref: '#/components/schemas/ChannelTradeType'
         createdAt:
           $ref: '#/components/schemas/Timestamp'
+        confirmedAt:
+          description: 确认时间；已收款的订单即支付时间。没有时不返回本键。
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
         hasReviewingRefund:
           type: boolean
           description: 这张订单是否有审核中的退款。
@@ -1334,42 +1461,64 @@ components:
       additionalProperties: false
       description: 一个结算币种的合计；`grossSales`、`refundAmount`、`netSales` 三项金额都是这个币种。口径见 `getPaymentSummary`。
       required:
-        - orders
-        - transactions
-        - refundedOrders
-        - failedOrders
         - grossSales
         - refundAmount
+        - refundCount
         - netSales
       properties:
+        grossSales:
+          description: 交易金额：成功收款的金额合计。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        refundAmount:
+          description: 退款金额：受理成功的退款减受理后失败的回冲，可为负。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+        refundCount:
+          type: integer
+          description: 退款笔数：受理成功的退款笔数减受理后失败的回冲笔数，可为负。
+        netSales:
+          description: 净交易额：`grossSales` − `refundAmount`，可为负。
+          allOf:
+            - $ref: '#/components/schemas/Money'
+    PaymentOrderCounts:
+      type: object
+      additionalProperties: false
+      description: 一个结算币种的订单计数。
+      required:
+        - settleCurrency
+        - orders
+        - failedOrders
+      properties:
+        settleCurrency:
+          $ref: '#/components/schemas/Currency'
         orders:
           type: integer
           minimum: 0
-          description: 订单总数：命中筛选的全部订单，任何状态都算。
-        transactions:
-          type: integer
-          minimum: 0
-          description: 交易笔数：计入合计的订单数。
-        refundedOrders:
-          type: integer
-          minimum: 0
-          description: 退款笔数：状态为 `PARTIALLY_REFUNDED` 或 `REFUNDED` 的订单数。
+          description: 订单总数：任何状态都算。
         failedOrders:
           type: integer
           minimum: 0
           description: 失败笔数：状态为 `FAILED` 的订单数。
-        grossSales:
-          description: 交易金额：计入订单的成交金额合计。
-          allOf:
-            - $ref: '#/components/schemas/Money'
-        refundAmount:
-          description: 退款金额：这批订单至今已退的金额。
-          allOf:
-            - $ref: '#/components/schemas/Money'
-        netSales:
-          description: 净交易额：`grossSales` − `refundAmount`。
-          allOf:
-            - $ref: '#/components/schemas/Money'
+    PaymentMerchantOption:
+      type: object
+      additionalProperties: false
+      description: 按商户筛交易时的一个候选商户。
+      required:
+        - merchantId
+        - merchantCode
+        - merchantName
+        - settleCurrency
+      properties:
+        merchantId:
+          $ref: '#/components/schemas/MerchantId'
+        merchantCode:
+          $ref: '#/components/schemas/MerchantCode'
+        merchantName:
+          type: string
+          minLength: 1
+        settleCurrency:
+          $ref: '#/components/schemas/Currency'
     RefundRef:
       type: object
       additionalProperties: false
@@ -1446,10 +1595,6 @@ components:
               description: 承载这笔支付的通道标识；没发起过支付时不返回本键。
             acceptanceMode:
               $ref: '#/components/schemas/AcceptanceMode'
-            confirmedAt:
-              description: 确认时间；还没到终态时不返回本键。
-              allOf:
-                - $ref: '#/components/schemas/Timestamp'
             channelSuccessAt:
               description: 通道回报的支付成功时间；通道没回报时不返回本键。
               allOf:
