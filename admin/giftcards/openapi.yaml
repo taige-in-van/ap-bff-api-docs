@@ -481,7 +481,7 @@ paths:
       x-required-privilege: hub:campaign:manage
       summary: 一个活动一段日期的销售数字
       description: |
-        返回所选日期段与紧挨它之前的等天数一段。日期按订单的成交日（商户营业日）。
+        返回所选日期段与紧挨它之前的等天数一段。日期按付款日（平台运营日）。
 
         **计法**：只计卡密或券已经生成过、且没有退款成功过（重复付款等系统自动原路退的不算）的订单；退款处理中的仍计，部分退款的整单不计。`orderCount` 是订单数（一单一套，即售出数），`salesAmount` 是付款人实付合计（活动币种），`buyerCount` 是不同付款人数。
 
@@ -492,13 +492,13 @@ paths:
         - name: from
           in: query
           required: true
-          description: 起始日（含），商户营业日。
+          description: 起始日（含），平台运营日。
           schema:
             $ref: '#/components/schemas/LocalDate'
         - name: to
           in: query
           required: true
-          description: 结束日（含），商户营业日。
+          description: 结束日（含），平台运营日。
           schema:
             $ref: '#/components/schemas/LocalDate'
       responses:
@@ -1544,7 +1544,7 @@ paths:
       description: |
         一行一位付款人，分页，按最近购买从新到旧。
 
-        **谁进列表**：`from` / `to`（下单日，平台运营时区，两端必填、跨度最长 90 天）内下过单、且那笔单计入购买的付款人。购买只计卡密或券已经生成过、且没有退款成功过（重复付款等系统自动原路退的不算）的订单。
+        **谁进列表**：`from` / `to`（付款日，平台运营日，两端必填、跨度最长 90 天）内付过款、且那笔单计入购买的付款人。购买只计卡密或券已经生成过、且没有退款成功过（重复付款等系统自动原路退的不算）的订单。
 
         **行上的数**：购买次数、累计金额、支付方式、活动数、首次与最近购买取这位付款人在可见商户的全部历史，不随日期段与活动、支付方式筛选变。
 
@@ -2534,14 +2534,14 @@ components:
       name: from
       in: query
       required: true
-      description: 下单日起（含），平台运营时区。
+      description: 付款日起（含），平台运营日。
       schema:
         $ref: '#/components/schemas/LocalDate'
     CustomerTo:
       name: to
       in: query
       required: true
-      description: 下单日止（含），与 `from` 跨度最长 90 天。
+      description: 付款日止（含），与 `from` 跨度最长 90 天。
       schema:
         $ref: '#/components/schemas/LocalDate'
     CustomerLinkIds:
